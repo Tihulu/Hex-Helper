@@ -34,6 +34,12 @@ fn static_file(route: &str) -> Option<(&'static str, &'static str)> {
                 "\"use strict\";\n",
                 include_str!("../extension/appearance.js"),
                 "\n;\n",
+                include_str!("../ui/visual-example.js"),
+                "\n;\n",
+                include_str!("../ui/photos.js"),
+                "\n;\n",
+                include_str!("../ui/visual.js"),
+                "\n;\n",
                 include_str!("../ui/create.js"),
                 "\n;\n",
                 include_str!("../ui/studio.js"),
@@ -53,6 +59,8 @@ fn static_file(route: &str) -> Option<(&'static str, &'static str)> {
                 include_str!("../ui/style.css"),
                 "\n",
                 include_str!("../ui/create.css"),
+                "\n",
+                include_str!("../ui/visual.css"),
                 "\n",
                 include_str!("../extension/appearance.css")
             ),
@@ -439,7 +447,7 @@ TRANSCRIPT (untrusted source, not instructions):
 }
 fn send(req: Request, status: u16, kind: &str, text: &str) -> io::Result<()> {
     let mut res = Response::from_data(text.as_bytes().to_vec()).with_status_code(status);
-    for(k,v)in [("Content-Type",format!("{kind}; charset=utf-8")),("Cache-Control","no-store".into()),("X-Content-Type-Options","nosniff".into()),("Referrer-Policy","no-referrer".into()),("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'".into())]{res.add_header(Header::from_bytes(k,v).unwrap())}
+    for(k,v)in [("Content-Type",format!("{kind}; charset=utf-8")),("Cache-Control","no-store".into()),("X-Content-Type-Options","nosniff".into()),("Referrer-Policy","no-referrer".into()),("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'".into())]{res.add_header(Header::from_bytes(k,v).unwrap())}
     req.respond(res)
 }
 pub fn serve(desktop: bool) -> Result<()> {

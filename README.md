@@ -1,6 +1,15 @@
-# Hex Helper 0.11.6
+# Hex Helper 0.11.7
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
+
+## 0.11.7 · Research-driven visual creation
+
+- Keep transcript research before creation, or let the selected model draft, identify evidence gaps, search approved providers and revise during creation. Both stages can be enabled; bounded search and explicit consent apply.
+- Enhance the current draft with the selected local or cloud model; use Research & enhance for an additional evidence-driven revision. The prior draft remains restorable.
+- Interactive HTML and the desktop preview render validated process diagrams, bar comparisons and line charts with data-point sliders and animated playback. PowerPoint exports editable shapes, labels, and full speaker notes. The model supplies structured visual data. Add your own photos in Edit or separately approve a Wikimedia Commons search. Photos are embedded locally. Numerical visuals need cited evidence or an explicit illustrative label.
+- The File Queue includes both research stages and visual enhancements.
+
+Try **Create → Source → Open interactive example** without connecting a model. Select **Interactive** to play the process or change a chart reference. Select **Slides** for the editable PowerPoint export.
 
 ## 0.11.6 · Verified installers
 
@@ -19,7 +28,7 @@ See [Meeting setup and platform limitations](hex-helper/README.md#meeting-captio
 ## Linux x86_64 · One-line installation
 
 ```bash
-curl -fsSL https://github.com/Tihulu/Hex-Helper/releases/download/v0.11.6/Hex-Helper-0.11.6-install.sh | bash
+curl -fsSL https://github.com/Tihulu/Hex-Helper/releases/download/v0.11.7/Hex-Helper-0.11.7-install.sh | bash
 ```
 
 Finish any recording, save your captions and stop caption sessions before upgrading. The script verifies the source code and builds the application in your user account without changing system packages. Bash, curl, tar, xz, sha256sum and a C compiler are required. Existing speech models are preserved. If CMake and a C++ compiler are available, the first installation also prepares Whisper and a small starter model. After installation, reload Hex Helper at `brave://extensions` and refresh the video tab. For the first installation, enable Developer mode and load the unpacked extension directory.
@@ -31,7 +40,7 @@ Use **Aa Style** to adjust the typeface, font size, weight, text shadow or outli
 - Accounts with a permitted text-model catalog automatically discover compatible models when connected. A real model ID is selected from the provider's response; a failed catalog remains visible with retry/manual entry instead of silently assuming a model. Account authorization is not proof of model access.
 - AI Market lists registered cloud models; the Assistant, Translation Studio, Creation Studio and File Queue share those connections. Summary, action items, cleanup, questions and opt-in live assistance can use the selected cloud or local model; semantic indexing remains local.
 - The queue offers independent document formats (including interactive HTML, Markdown and editable JSON), separate or combined files, writing styles, sections, instructions, slide theme, all five enhancement goals, optional masking and additional assistant outputs. Documents use the same validated draft generator as Creation Studio.
-- Research can be reviewed and shared across the queue or reviewed separately after each transcription. Search sends only explicitly approved terms. Select Wikipedia, Crossref and OpenAI native web search if the chosen OpenAI connection/model supports it. All connected models can suggest reviewed search queries. Only checked source excerpts are included in document generation; account/API usage and search failure are reported, not silently replaced.
+- Research can be reviewed and shared across the queue or reviewed separately after each transcription. Review terms manually or approve automatic research for the chosen providers. Select Wikipedia, Crossref and OpenAI native web search if the chosen OpenAI connection/model supports it. All connected models can suggest reviewed search queries. Only checked source excerpts are included in document generation; account/API usage and search failure are reported, not silently replaced.
 - API keys remain session-only. Existing OAuth accounts can be reused. Native provider access, billing and supported models vary.
 
 ## 0.11.2 · Cloud model discovery in workflows

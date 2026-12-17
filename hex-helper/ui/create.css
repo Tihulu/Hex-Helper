@@ -174,3 +174,18 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .researchTopic{padding:7px 0;border-top:1px solid #35504d;display:grid;gap:3px;overflow-wrap:anywhere}
 .researchTopic strong{color:var(--text);font-size:13px;font-weight:600}
 @media(max-width:650px){.researchAuto{grid-template-columns:1fr}.researchAuto>button{width:100%}}
+.draftPhoto{margin:18px 0;display:grid;gap:8px;min-width:0}
+.draftPhoto img{display:block;width:100%;height:auto;max-height:430px;object-fit:contain;border-radius:8px}
+.draftPhoto figcaption{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.draftPhoto figcaption :is(span,a){display:block;font-size:.9em;color:inherit;margin-top:3px}
+#creator .studioPhotoTools{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+#creator .previewFrame.hasPhoto ol{width:42%}
+#creator .previewFrame.hasPhoto .draftPhoto{position:absolute;inset:30% 5.5% 13% 51%;margin:0;gap:4px;grid-template-rows:minmax(0,1fr) auto}
+#creator .previewFrame.hasPhoto .draftPhoto img{height:100%;min-height:0;max-height:none;object-fit:contain}
+#creator .previewFrame.hasPhoto .draftPhoto figcaption{color:var(--faint);font-size:1.35cqw;line-height:1.25;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+#creator .researchAuto .researchChoice{grid-column:1/-1}
+#creator .researchAuto>button{grid-column:1/-1;justify-self:start}
+#creator .illustrationChoice{grid-column:1/-1}
+#creator .researchReceipt{padding:9px 14px;border:1px solid var(--line);border-radius:8px;font-size:13px;margin:10px 0 15px}
+.researchReceipt summary{cursor:pointer;color:var(--teal)}
+.researchReceipt p{font-size:13px;overflow-wrap:anywhere}

@@ -114,5 +114,5 @@ jobs:
           if gh release view "v$version" >/dev/null 2>&1; then
             echo "Version already released; artifacts retained for inspection."
           else
-            gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Hex Helper $version" --notes "Native build previews. Includes the verified version-pinned Linux source installer. A Flatpak bundle is included if its runtime smoke checks pass. macOS is ad-hoc signed, not notarized. See the portable guide for FFmpeg and optional model runtime requirements." packages/*
+            gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Hex Helper $version" --notes "Native build previews. Includes the verified version-pinned Linux source installer. See the README for research-driven visual creation and other changes. A Flatpak bundle is included if its runtime smoke checks pass. macOS is ad-hoc signed, not notarized. See the portable guide for FFmpeg and optional model runtime requirements." packages/*
           fi

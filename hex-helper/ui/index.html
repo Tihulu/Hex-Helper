@@ -319,6 +319,8 @@
             </fieldset>
             <div class="researchAuto">
               <label class="researchChoice"><input type="checkbox" id="researchAuto"><span data-tr="Üretimden önce transkripti araştır">Research transcript before generating</span></label>
+              <label class="researchChoice"><input type="checkbox" id="researchDuring"><span data-tr="Üretim sırasında araştır ve geliştir">Research and refine during creation</span></label>
+              <small data-tr="Önce taslak oluşturulur; AI eksikleri araştırır, bulunan kaynaklarla taslağı yeniden geliştirir.">Builds a draft first, then researches gaps and revises using the results.</small>
               <button id="researchTranscript" class="outline" data-tr="Transkripti araştır">Research transcript now</button>
               <small data-tr="Model kanıt gerektiren konuları belirler, en fazla dört sorgu oluşturur ve seçilen kaynaklarda arar.">The model identifies evidence gaps, creates up to four queries and searches selected sources.</small>
               <div id="researchPlanTopics" hidden></div>
@@ -340,6 +342,9 @@
             <label class="researchChoice"><input id="enhanceCompare" type="checkbox"><span data-tr="Karşılaştırmalar ve belirsizlik">Comparisons & uncertainty</span></label>
             <label class="researchChoice"><input id="enhanceSlides" type="checkbox"><span data-tr="Sunum anlatım notları">Presentation speaker notes</span></label>
             <label class="researchChoice"><input id="enhanceWeb" type="checkbox"><span data-tr="İnteraktif öğrenme ve quiz">Interactive learning & quiz</span></label>
+            <label class="researchChoice"><input id="enhanceVisuals" type="checkbox"><span data-tr="Grafikler, diagramlar ve animasyonlu keşif">Charts, diagrams & animated exploration</span></label>
+            <label class="researchChoice illustrationChoice"><input id="illustrate" type="checkbox"><span><span data-tr="Wikimedia Commons’ta fotoğraf bul">Find photos on Wikimedia Commons</span><small data-tr="AI uygun bölümler için iki arama yapabilir. Kendi görsellerini Düzenle sekmesinden ekleyebilirsin.">AI can search twice for suitable sections. You can also add your own photos in Edit.</small></span></label>
+            <button id="visualExample" class="outline" type="button" data-tr="İnteraktif örneği aç">Open interactive example</button>
             <p id="enhancementHint"></p>
           </fieldset>
           <p id="sendInfo"></p>

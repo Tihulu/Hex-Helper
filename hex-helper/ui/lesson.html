@@ -2,7 +2,7 @@
 <html lang="tr"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Hex Helper · Studio</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f6f4ed;color:#152e32;font:17px/1.6 system-ui,sans-serif;--accent:#116b60;--line:#cfd9d4;--ink:#152e32;--muted:#54676b}
@@ -36,6 +36,19 @@ body.show main{grid-template-columns:1fr;max-width:1050px}body.show nav{display:
  body.show .lead{font-size:1.14rem}
 }
 @media print{body{background:white;font-size:11pt}main,header,footer,progress{display:none}#print{display:block}#print article{min-height:auto;break-inside:avoid}h1{font-size:20pt}details{border:none;padding:0}details.quiz{background:none;color:inherit}button{display:none}}
+@@VISUAL_CSS@@
+main>div,nav,article{min-width:0}
+.draftPhoto{margin:1.6rem 0}.draftPhoto img{display:block;width:100%;max-height:460px;object-fit:contain;border-radius:12px}
+.draftPhoto figcaption{color:var(--muted);font-size:.86rem;padding-top:10px}
+.draftPhoto figcaption :is(span,a){display:block;font-size:.81rem}
+.tour{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px;margin:1.8rem 0}
+.tour button{width:100%;text-align:left;background:#fffdf7;display:grid;grid-template-columns:minmax(0,1fr) 1.1em;align-items:center;gap:8px 18px;font-size:1rem;padding:17px;border-radius:14px;min-width:0;overflow-wrap:anywhere;line-height:1.36}
+.tour small{grid-column:1/-1;color:var(--accent);font-size:.78rem}.tour button:hover{border-color:var(--accent);background:#e5f3ed}
+.tour b{min-width:0;font-weight:600}.tour button:after{content:"→";color:var(--accent)}
+@media(prefers-reduced-motion:no-preference){#slide>div{animation:appear .24s ease-out}@keyframes appear{from{opacity:.42;transform:translateY(5px)}to{opacity:1;transform:none}}}
+@media(min-width:781px){nav{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 60px);overflow:auto}}
+@media print{.tour{display:none}.draftPhoto{break-inside:avoid}}
+
 </style></head>
 <body>
 <header><div class="brand"><div class="wave" id="wave" aria-hidden="true"></div>HEX HELPER</div><div class="grow"></div><button id="speak"></button><button id="present"></button><button id="paper"></button></header>
@@ -44,6 +57,10 @@ body.show main{grid-template-columns:1fr;max-width:1050px}body.show nav{display:
 <footer><button id="prev">←</button><span id="counter"></span><div class="grow" id="status" role="status"></div><button id="next" class="solid">→</button></footer></div></main>
 <div id="print"></div>
 <script id="data" type="application/json">@@DATA@@</script>
+<script>
+@@PHOTO_JS@@
+@@VISUAL_JS@@
+</script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id),doc=JSON.parse($("data").textContent),tr=(a,b)=>doc.lang==="tr"?a:b;
@@ -59,6 +76,19 @@ for(let n of [10,18,29,14,26,34,21,10]){let i=make("i");i.style.height=n+"px";$(
 function page(p,i){
  const box=make("div");box.append(make("span","HEX     /     "+pad(i+1)+"     ·     "+pad(pages.length),"label"),make("h1",p.title));
  if(p.body)box.append(make("p",p.body,"lead"));
+ if(p.intro){
+   const tour=make("div",null,"tour");
+   doc.sections.forEach((s,index)=>{
+    if(!s.visual&&!s.photo)return;
+    const jump=make("button"),label={bar:tr("Karşılaştır","Compare"),line:tr("Değişimi incele","Explore the trend"),process:tr("Adımları izle","Follow the steps")};
+    jump.append(make("small",label[s.visual?.kind]||tr("Fotoğrafı gör","See photo")),make("b",s.visual?.title||s.title));
+    jump.onclick=()=>{go(index+1);const target=$("slide").querySelector("figure");if(target)target.scrollIntoView({block:"center"})};
+    tour.append(jump)
+   });
+   if(tour.childElementCount)box.append(tour)
+ }
+ if(p.photo)box.append(draftPhoto(p.photo));
+ if(p.visual){const visual=studioVisual(p.visual,doc.lang,true);if(visual)box.append(visual)}
  p.points.forEach((v,k)=>{if(p.body?.includes(v)&&!document.body.classList.contains("show"))return;
  const line=make(p.actions?"label":"div","","point");if(p.actions){const check=make("input");check.type="checkbox";check.checked=checked.has(k);check.onchange=()=>{if(check.checked)checked.add(k);else checked.delete(k)};line.append(check)}else line.append(make("b",pad(k+1),"num"));
  line.append(make("span",v));box.append(line)});
@@ -104,6 +134,6 @@ $("present").onclick=()=>{const show=document.body.classList.toggle("show");$("p
 $("paper").onclick=()=>window.print();
 window.onbeforeprint=()=>{$("print").replaceChildren(...pages.map((p,i)=>{const x=make("article");x.append(page(p,i));x.querySelectorAll("details").forEach(d=>d.open=true);return x}))};
 window.onafterprint=()=>$("print").replaceChildren();
-window.onkeydown=e=>{if(e.altKey||e.ctrlKey||e.metaKey)return;if(e.key==="ArrowLeft")go(curr-1);if(e.key==="ArrowRight")go(curr+1)};
+window.onkeydown=e=>{if(e.altKey||e.ctrlKey||e.metaKey||["INPUT","BUTTON","SELECT"].includes(e.target?.tagName))return;if(e.key==="ArrowLeft")go(curr-1);if(e.key==="ArrowRight")go(curr+1)};
 window.onpagehide=stop;go(0)
 </script></body></html>

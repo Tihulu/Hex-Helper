@@ -458,7 +458,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.6")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.7")
         desktop=self.root/"data/applications/io.github.Tihulu.HexHelper.desktop"
         self.assertIn(str(app),desktop.read_text())
         desktop_text=desktop.read_text()
@@ -982,7 +982,7 @@ with wave.open(sys.argv[2]) as w:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.11.6")
+        self.assertEqual(hello["version"],"0.11.7")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)
@@ -1631,6 +1631,64 @@ else:
                     for part in f.namelist():
                         if part.endswith((".xml",".rels")): ET.fromstring(f.read(part))
                     self.assertIn(b"example.org/study",b"".join(f.read(n) for n in f.namelist()))
+
+    def test_creation_research_and_visual_enhancement(self):
+        import zipfile,xml.etree.ElementTree as ET
+        seen=[]
+        visual=dict(kind="line",title="Measured trend",unit="ms",illustrative=False,caption="Compare measured values",
+                    items=[dict(label="A",value=10,detail="First"),dict(label="B",value=20,detail="Second")])
+        class Model(Mock):
+            def do_POST(self):
+                b=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                prompt=b["messages"][0]["content"];seen.append(prompt)
+                if "Inspect this preliminary draft" in prompt:
+                    response={"queries":[{"query":"public research topic","reason":"evidence"}]}
+                else:
+                    response=dict(title="Measured values",summary="Compare",sections=[dict(title="Trend",body="A 10 ms; B 20 ms.",
+                        points=["B is larger than A"],refs=[1],notes="Values",visual=visual)])
+                self.send(dict(choices=[dict(message=dict(content=json.dumps(response)))]))
+        def production(**args):
+            job=self.api("compose",**args)
+            for _ in range(160):
+                state=self.api("production",ticket=job["ticket"])
+                if state["state"]!="running":return state
+                time.sleep(.025)
+            self.fail("Generation timed out")
+        with mock_server(Model) as port:
+            a=dict(provider="local",model="model",port=port,source="A 10 ms; B 20 ms.",output="web",enhancements=["visuals"],researchEngines=["openai"])
+            self.assertEqual(production(**a,researchDuring=True)["state"],"error")
+            self.assertFalse(seen)
+            # OpenAI search deliberately has no credentials in this fixture.
+            # The first draft must survive even when research is unavailable.
+            result=production(**a,researchDuring=True,allowResearchDuring=True)
+            self.assertEqual(result["state"],"ready",result)
+            self.assertEqual(result["researchQueries"][0]["query"],"public research topic")
+            self.assertTrue(result["warnings"])
+            self.assertIn("Inspect this preliminary draft",seen[1])
+            draft=result["draft"]
+            self.assertEqual(draft["sections"][0]["visual"]["kind"],"line")
+            refined=production(**a,refine=draft)
+            self.assertEqual(refined["state"],"ready",refined)
+            self.assertIn("Refine this existing document",seen[-1])
+            self.assertEqual(refined["draft"]["sources"],draft["sources"])
+        draft["sections"][0]["visual"]["kind"]="script"
+        self.assertIsNone(self.api("draft",draft=draft)["sections"][0]["visual"])
+        draft["sections"][0]["visual"]=visual
+        for kind in ("web","slides"):
+            path=Path(self.api("publish-file",draft=draft,format=kind,folder=str(self.root),evidence=True)["path"])
+            if kind=="web":
+                page=path.read_text()
+                self.assertIn("studioVisual",page)
+                self.assertIn("Measured trend",page)
+                self.assertIn("slider.oninput",page)
+                self.assertNotIn("@@VISUAL_JS@@",page)
+            else:
+                with zipfile.ZipFile(path) as f:
+                    xml=f.read("ppt/slides/slide2.xml")
+                    self.assertIn(b"Measured trend",xml)
+                    self.assertIn(b"p:cxnSp",xml)
+                    for n in f.namelist():
+                        if n.endswith((".xml",".rels")): ET.fromstring(f.read(n))
 
     def test_openai_login_challenge_and_denial(self):
         from urllib.parse import urlparse,parse_qs

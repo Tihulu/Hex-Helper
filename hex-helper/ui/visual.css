@@ -1,0 +1,106 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.studioVisual{
+ --vis-accent:var(--spot,var(--teal,#106f63));
+ --vis-rule:color-mix(in srgb,currentColor 18%,transparent);
+ --vis-wash:color-mix(in srgb,var(--vis-accent) 10%,transparent);
+ --vis-paper:var(--fill,var(--surface,#f6f4ed));
+ container-type:inline-size;min-width:0;overflow-wrap:anywhere;line-height:1.42;
+ margin:1.2em 0;padding:clamp(12px,2.4vw,25px);border:1px solid var(--vis-rule);
+ border-radius:14px;background:color-mix(in srgb,currentColor 2%,transparent)
+}
+.studioVisual h3{margin:0 0 .7em;font-size:1.16em;line-height:1.25;letter-spacing:-.02em}
+.studioVisual figcaption,.visualNote,.visualStatus{display:block;font-size:.83em;opacity:.86}
+.studioVisual figcaption{margin-top:.9em}
+.studioVisual .visualNote{color:var(--vis-accent);margin-bottom:.5em}
+.studioVisual button{color:inherit;white-space:normal;line-height:1.35}
+.studioVisual button:hover{background:var(--vis-wash);color:var(--vis-accent)}
+.studioVisual :focus-visible{outline:2px solid var(--vis-accent);outline-offset:2px}
+.visualCompare,.visualControls{display:flex;align-items:center;gap:12px;margin:12px 0}
+.studioVisual .visualCompare label{display:flex;align-items:center;gap:9px;min-width:0;flex:1;margin:0;font-size:.85em;color:inherit;white-space:nowrap}
+.studioVisual .visualCompare select{flex:1 1 0;min-width:0;width:100%;height:auto;padding:8px 10px;text-overflow:ellipsis;border:1px solid var(--vis-rule);color:inherit}
+.studioVisual .visualPlay,.studioVisual .visualDelta{border:1px solid var(--vis-rule);font-size:.84em;padding:8px 12px}
+.studioVisual .visualDelta[aria-pressed=true]{color:var(--vis-accent);background:var(--vis-wash)}
+.visualControls input[type=range]{width:100%;min-width:44px;flex:1;accent-color:var(--vis-accent);cursor:pointer;padding:0;border:none;height:26px;background:none}
+.visualStatus,.visualAmount,.visualChange,.visualTicks{font-variant-numeric:tabular-nums}
+.visualDetail{display:grid;gap:4px;padding:.9em 1em;font-size:.95em;background:var(--vis-wash);border-radius:8px;align-content:start}
+.visualExplanation,.visualChange{font-size:.93em}.visualChange{color:var(--vis-accent);font-weight:550}
+.studioVisual .visualItem{display:grid;min-width:0;padding:9px 10px;align-items:center;gap:5px 12px;text-align:left;font-size:.9em;line-height:1.32;border:1px solid transparent;border-radius:8px;transition:background .22s}
+.studioVisual button.visualItem.active{background:var(--vis-wash);border-color:var(--vis-accent)}
+.visualIndex,.visualDot{display:grid;place-items:center;line-height:1;font-size:.85em;background:var(--vis-paper);color:var(--vis-accent);border:1px solid currentColor;width:1.9em;height:1.9em;border-radius:50%;font-weight:650}
+.visualProcess{display:grid;gap:8px;position:relative}
+.visualProcess:before{content:"";position:absolute;left:calc(11px + .73em);top:1.4em;bottom:1.4em;border-left:1.5px solid var(--vis-rule)}
+.studioVisual .visualStep{grid-template-columns:auto minmax(0,1fr);position:relative}
+.visualStep.past .visualIndex,.visualStep.active .visualIndex,.visualDot.active,.visualValues .active .visualIndex{background:var(--vis-accent);color:var(--vis-paper);border-color:var(--vis-accent)}
+.visualStep.past:after{content:"";position:absolute;top:50%;bottom:calc(-50% - 10px);left:calc(9px + .805em);width:2px;background:var(--vis-accent);transform-origin:top;animation:visualAdvance .3s ease-out}
+.visualIndex{position:relative;z-index:1}
+.visualPrintDetail{display:none;grid-column:2;opacity:.85}
+.visualStatic .visualPrintDetail{display:block}
+.visualBars,.visualValues{display:grid;gap:4px;min-width:0}
+.studioVisual .visualBars .visualItem{grid-template-columns:minmax(0,1fr) minmax(0,1.7fr) minmax(0,.8fr)}
+.visualTrack{height:1.22em;background:color-mix(in srgb,currentColor 6%,transparent);position:relative;grid-column:2;grid-row:1;border-radius:4px}
+.visualZero,.visualMark{position:absolute;height:100%;top:0;transition:left .32s ease,width .32s ease}
+.visualZero{background:currentColor;opacity:.5;width:1px}.visualMark{background:var(--vis-accent);opacity:.48;border-radius:3px}
+.active .visualMark,.visualStatic .visualMark{opacity:1}
+.visualAmount{text-align:right;font-size:.95em}
+.visualPlot{display:flex;gap:1.4em;margin:1.8em 1em 1.8em .1em;height:clamp(120px,32cqw,210px);font-size:.88em}
+.visualTicks{display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:.87em;opacity:.85}
+.visualAxisHigh{transform:translateY(-50%)}.visualAxisLow{transform:translateY(50%)}
+.visualInner{position:relative;min-width:0;flex:1;background:repeating-linear-gradient(to bottom,var(--vis-rule) 0 1px, transparent 1px 25%);border-bottom:1px solid var(--vis-rule)}
+.visualInner svg{display:block;width:100%;height:100%;overflow:visible}
+.visualAxis{stroke:currentColor;opacity:.38;stroke-width:1}.visualLine{stroke:var(--vis-accent);fill:none;stroke-width:2.5;stroke-linejoin:round}
+.visualDot{position:absolute;transform:translate(-50%,50%);transition:bottom .32s ease,color .2s,background .2s;cursor:pointer}
+.visualDot.reference{outline:2px dotted var(--vis-accent);outline-offset:2px}
+.studioVisual .visualValues .visualItem{grid-template-columns:auto minmax(0,1fr) minmax(0,.6fr);padding-block:5px}
+.visualValues{grid-template-columns:repeat(2,minmax(0,1fr))}
+.visualStatic .visualDot{cursor:default}
+@keyframes visualAdvance{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+@keyframes visualExplain{from{opacity:.3;transform:translateY(2px)}to{opacity:1;transform:none}}
+.visualDetail>*{animation:visualExplain .22s ease-out}
+@container(max-width:520px){
+ .visualValues{grid-template-columns:minmax(0,1fr)}
+ .visualCompare{flex-wrap:wrap;gap:6px}
+ .studioVisual .visualCompare label{flex:1 0 100%}
+ .studioVisual .visualDelta{width:100%}
+ .studioVisual .visualBars .visualItem{grid-template-columns:minmax(0,1fr) minmax(0,.7fr)}
+ .visualTrack{grid-column:1/-1;grid-row:2;height:.8em}
+ .visualControls{gap:7px}.visualStatus{white-space:nowrap}
+}
+@container(max-width:300px){
+ .visualPlot{font-size:.73em;gap:1.1em}
+ .visualCompare label{flex-direction:column;align-items:stretch}
+ .studioVisual .visualCompare select{flex:auto}
+}
+/* Existing deck uses absolute positioning within a fixed 16:9 canvas.
+   Keep chart and points in disjoint columns and size both to that canvas. */
+.previewFrame.hasVisual ol{width:42%;top:31%;height:55%}
+.previewFrame.hasVisual li{gap:1.8cqw;font-size:1.93cqw}
+.previewFrame.hasVisual li span{-webkit-line-clamp:3}
+.previewFrame.hasVisual .studioVisual{
+ position:absolute;top:30%;bottom:13%;right:5.5%;width:43%;margin:0;
+ font-size:1.5cqw;line-height:1.2;padding:.65cqw;border:0;background:none;
+ container-type:normal;display:flex;flex-direction:column;gap:.45em;justify-content:center;overflow:auto
+}
+.previewFrame.hasVisual .studioVisual h3,.previewFrame.hasVisual .studioVisual figcaption,
+.previewFrame.hasVisual .visualNote{margin:0;flex:none;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2}
+.previewFrame.hasVisual .visualChart{min-height:0;flex:1;display:flex;flex-direction:column;justify-content:center}
+.previewFrame.hasVisual .visualBars,.previewFrame.hasVisual .visualProcess{display:flex;flex-direction:column;gap:.4em;justify-content:center;min-height:0}
+.previewFrame.hasVisual .visualBars .visualItem{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr) minmax(0,.85fr)}
+.previewFrame.hasVisual .visualTrack{grid-column:2;grid-row:1}
+.previewFrame.hasVisual .visualValues{grid-template-columns:repeat(2,minmax(0,1fr));gap:.3em}
+.previewFrame.hasVisual .visualItem{font-size:.95em;gap:.5em;padding:0;border:0}
+.previewFrame.hasVisual .visualLabel,.previewFrame.hasVisual .visualAmount,.previewFrame.hasVisual .visualStep strong{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.previewFrame.hasVisual .visualPrintDetail,.previewFrame.hasVisual .visualStep.past:after{display:none}
+.previewFrame.hasVisual .visualProcess{flex:0 1 auto}
+.previewFrame.hasVisual .visualProcess:before{left:.76em;top:.8em;bottom:.8em}
+.previewFrame.hasVisual .visualPlot{flex:1;min-height:3em;height:auto;margin:1em 1em 1.25em .1em}
+.previewFrame.hasVisual .visualIndex{font-size:.8em}
+@media(prefers-reduced-motion:reduce){
+ .studioVisual *,.visualStep.past:after{transition:none!important;animation:none!important}
+}
+@media print{
+ .visualControls,.visualCompare,.visualDetail{display:none}
+ .visualPrintDetail{display:block}
+ .studioVisual{break-inside:avoid}
+ .studioVisual .visualItem{color:inherit;border:0;box-shadow:none;background:none}
+ .visualTrack,.visualDot,.visualIndex{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+}

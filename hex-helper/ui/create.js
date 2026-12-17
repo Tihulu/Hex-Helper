@@ -219,7 +219,7 @@ function saveSourceComments(){
 function lockMaker(value){
  maker.busy=value;$("makeFields").disabled=value;
  $("createDoc").hidden=value;$("cancelDoc").hidden=!value;
- for(const id of ["searchWeb","researchQuery","researchSuggest","researchTranscript","researchAuto","makeIntent","docSource","docTitle","instructions","useRows","appendNote","useDemo","loadDoc","redact"])$(id).disabled=value;
+ for(const id of ["searchWeb","researchQuery","researchSuggest","researchTranscript","researchAuto","researchDuring","makeIntent","docSource","docTitle","instructions","useRows","appendNote","useDemo","loadDoc","redact"])$(id).disabled=value;
  $("researchChoices").disabled=value;$("enhancementChoices").disabled=value;paintSources();syncResearch();refreshCount()
 }
 async function draftFromProduction(state,src,lang){
@@ -286,34 +286,42 @@ async function researchTranscript(automatic=false){
   }
   if(!(r.plan.queries||[]).length)panel.append(el("small",tr("The model found no useful external research topics.","Model yararlı bir dış araştırma konusu bulmadı.")));
   maker.sources=initial.filter(x=>x.on);
-  for(const item of r.items)if(maker.sources.length<16&&!maker.sources.some(x=>x.item.url===item.url))maker.sources.push({item,on:true});
+  for(const item of r.items)if(maker.sources.length<($("researchDuring").checked?12:16)&&!maker.sources.some(x=>x.item.url===item.url))maker.sources.push({item,on:true});
   maker.researchKey=key;paintSources();makeStatus(tr("Research complete. Found ","Araştırma tamamlandı. Bulunan ")+r.items.length+tr(" sources. Review the selected evidence."," kaynak. Seçili kanıtları denetle.")+(r.errors.length?" · "+r.errors.join(" · "):""),!!r.errors.length);
   return true
  }finally{maker.researchBusy=false;syncResearch();refreshCount()}
 }
-async function generate(){
+async function generate(refine=false,forceResearch=false){
  if(maker.busy||maker.researchBusy)return;
- if(maker.tab!=="source"){showPanel("source");makeStatus(tr("Review the source and generate again.","Kaynağı kontrol et, sonra yeniden oluştur."));return}
+ if(!refine&&maker.tab!=="source"){showPanel("source");makeStatus(tr("Review the source and generate again.","Kaynağı kontrol et, sonra yeniden oluştur."));return}
  const kind=modelKind(),opts=providerArgs();
  if(kind!=="offline"&&!opts.model)throw Error(tr("Choose a model first.","Önce bir model seç."));
- if(maker.draft&&!confirm(tr("Replace the current draft when ready?","Yeni sonuç hazır olduğunda mevcut taslak değiştirilsin mi?")))return;
- if($("researchAuto")?.checked&&kind!=="offline"){
+ if(!refine&&maker.draft&&!confirm(tr("Replace the current draft when ready?","Yeni sonuç hazır olduğunda mevcut taslak değiştirilsin mi?")))return;
+ if(!refine&&$("researchAuto")?.checked&&kind!=="offline"){
   if(!await researchTranscript(true))return;
  }
+ if(refine&&kind==="offline")throw Error(tr("Connect a model to enhance the existing draft.","Mevcut taslağı geliştirmek için model bağla."));
+ const previous=refine?maker.draft:null;
+ const during=kind!=="offline"&&(forceResearch||$("researchDuring").checked);
+ const illustrate=kind!=="offline"&&$("illustrate").checked;
+ if(illustrate&&!confirm(tr("Let the model suggest up to two public photo searches on Wikimedia Commons? Search terms leave this device. Review relevance and credits before sharing.","Model Wikimedia Commons’ta en fazla iki fotoğraf sorgusu oluştursun mu? Arama terimleri cihazdan çıkar. Paylaşmadan önce görselleri ve kaynaklarını kontrol et.")))return;
+ const engines=researchOptions.filter(([id])=>$(id).checked&&!$(id).disabled).map(([,value])=>value);
+ if(during&&!engines.length)throw Error(tr("Select a research source first.","Önce araştırma kaynağı seç."));
+ if(during&&(!confirm(tr("Allow the model to research gaps during creation? Up to four automatic public search queries will be sent to selected providers; review sensitive details first. Additional requests and charges may apply.","Model üretim sırasında eksikleri araştırsın mı? Seçili sağlayıcılara en fazla dört otomatik arama sorgusu gönderilir; önce hassas bilgileri denetle. Ek istek ve ücret oluşabilir.")+"\n"+engines.join(", "))))return;
  const input=sourceArgs();
- const src=await api("prepare",input);
+ const src=refine?{...input,source:previous.sources.join("\n"),web:[...(previous.web||[]),...input.web.filter(x=>!(previous.web||[]).some(w=>w.url===x.url))].slice(0,16),calls:1}:await api("prepare",input);
  if(kind!==modelKind()||JSON.stringify(input)!==JSON.stringify(sourceArgs())||
     JSON.stringify(opts)!==JSON.stringify(providerArgs())||maker.busy||!$("creator").open)return;
  const remote=kind in remoteHosts;
  const total=src.source.length+(src.web||[]).reduce((n,x)=>n+x.title.length+x.text.length,0);
  const target=remote?remoteHosts[kind]:"127.0.0.1:"+opts.port;
- if(kind!=="offline"&&!confirm(tr("Send the reviewed text to ","İncelenen metin şuraya gönderilsin mi?\n")+
+ if(kind!=="offline"&&!confirm((refine?tr("Send the current draft and cited excerpts for enhancement to ","Mevcut taslak ve alıntılar geliştirilmek üzere şuraya gönderilsin mi?\n"):tr("Send the reviewed text to ","İncelenen metin şuraya gönderilsin mi?\n"))+
    target+" · "+opts.model+"\n"+total+tr(" source characters · "," kaynak karakteri · ")+
-   src.calls+tr(" requests\n"," istek\n")+saveSourceComments()))return;
+   (src.calls+(during?2:0)+(illustrate?1:0))+tr(" model requests (estimate)\n"," model isteği (tahmini)\n")+saveSourceComments()))return;
  lockMaker(true);makeStatus(tr("Preparing…","Hazırlanıyor…"));
  try{
   const result=await api("compose",{...opts,...src,size:Number(val("makeSize")),lang:val("makeLang"),
-     mode:val("makeMode"),allowCloud:remote});
+     mode:val("makeMode"),allowCloud:remote,refine:previous,illustrate,allowIllustrations:illustrate,researchDuring:during,allowResearchDuring:during,researchEngines:engines});
   maker.ticket=result.ticket;
   while(maker.ticket===result.ticket){
    await new Promise(resolve=>setTimeout(resolve,kind==="offline"?75:650));
@@ -321,12 +329,14 @@ async function generate(){
    const state=await api("production",result);
    if(maker.ticket!==result.ticket)return;
    if(state.state==="running"){
-    makeStatus(tr("Preparing draft","Taslak hazırlanıyor")+" · "+Math.max(1,state.step)+" / "+state.total);
+    const phases={illustrate:tr("Finding photos","Görseller aranıyor"),plan:tr("Finding evidence gaps","Kanıt eksikleri aranıyor"),search:tr("Researching during creation","Üretim sırasında araştırılıyor"),refine:tr("Enhancing draft","Taslak geliştiriliyor")};
+    makeStatus((phases[state.phase]||tr("Preparing draft","Taslak hazırlanıyor"))+" · "+Math.max(1,state.step)+" / "+state.total);
     continue
    }
    if(state.state==="error")throw Error(state.message);
    if(state.state==="ready"){
     maker.previous=maker.draft;
+    maker.researchReceipt=[...(state.researchQueries||[]).map(x=>x.query),...(state.photoQueries||[]).map(x=>"Wikimedia Commons · "+x)];
     if(state.unstructured){
       maker.draft=await draftFromProduction(state,src,val("makeLang"));
       maker.raw=state.unstructured;
@@ -334,10 +344,12 @@ async function generate(){
         "Model düz metin döndürdü. Bölümleri gözden geçir ve düzenle. Tam yanıt aşağıda."),true)
     }else{
      maker.draft=state.draft;maker.raw="";
+     if(during||refine){maker.sources=(maker.draft.web||[]).map(item=>({item,on:true}));paintSources()}
      makeStatus(kind==="offline"?tr("Sentence selection ready. Edit before sharing.","Cümle seçkisi hazır. Paylaşmadan önce düzenleyebilirsin."):
         tr("Draft ready. Verify the claims against source excerpts.","Taslak hazır. İddiaları kaynak satırlarıyla karşılaştır."))
     }
     maker.page=0;maker.files=[];showPanel(maker.intent||"brief");
+    if(state.warnings?.length)makeStatus(state.warnings.join(" · "),true);
    }
    break
   }
@@ -368,9 +380,15 @@ function showPanel(name){
  if(name==="edit"){editDraft(body,d);return}
  if(["brief","report","slides","web"].includes(name)){
   const bar=el("div",null,"enhanceToolbar");
-  controlButton(bar,tr("Research & enhance","Araştır ve zenginleştir"),()=>{maker.intent=maker.output=name;showPanel("source");$("researchBox").open=true;if(!val("researchQuery"))$("researchQuery").value=val("docTitle").slice(0,350);$("makeIntent").value=name;if(name==="slides")$("enhanceSlides").checked=true;if(name==="web")$("enhanceWeb").checked=true;syncResearch();$("researchQuery").focus()},"outline");
-  if(maker.previous){controlButton(bar,tr("Restore previous draft","Önceki taslağı geri al"),()=>{const old=maker.draft;maker.draft=maker.previous;maker.previous=old;maker.files=[];maker.page=0;resetResearch(maker.draft.web||[],true);$("docTitle").value=maker.draft.title;$("docSource").value=maker.draft.sources.join("\n");refreshCount();showPanel(name)})}
+  controlButton(bar,tr("Enhance with AI","AI ile geliştir"),async()=>{maker.intent=maker.output=name; $("makeIntent").value=name;if(name==="slides"||name==="web")$("enhanceVisuals").checked=true;showPanel("source");syncResearch();await generate(true)},"primary");
+  controlButton(bar,tr("Research & enhance","Araştır ve zenginleştir"),async()=>{maker.intent=maker.output=name;$("makeIntent").value=name;if(name==="slides"||name==="web")$("enhanceVisuals").checked=true;showPanel("source");$("researchBox").open=true;syncResearch();await generate(true,true)},"outline");
+  if(maker.previous){controlButton(bar,tr("Restore previous draft","Önceki taslağı geri al"),()=>{const old=maker.draft;maker.draft=maker.previous;maker.previous=old;maker.researchReceipt=[];maker.files=[];maker.page=0;resetResearch(maker.draft.web||[],true);$("docTitle").value=maker.draft.title;$("docSource").value=maker.draft.sources.join("\n");refreshCount();showPanel(name)})}
   body.append(bar);
+  if(maker.researchReceipt?.length){
+   const log=el("details",null,"researchReceipt");log.append(el("summary",tr("Searches during creation","Üretim sırasındaki aramalar")+" · "+maker.researchReceipt.length));
+   for(const q of maker.researchReceipt)log.append(el("p",q));
+   body.append(log)
+  }
  }
  if(name==="slides"){deckPreview(body,d);return}
  if(name==="web"){interactivePreview(body,d);return}
@@ -420,8 +438,9 @@ function chapters(d){
  if(d.actions.length)parts.push({title:tr("Next steps","Sonraki adımlar"),points:d.actions,notes:"",refs:[]});
  for(const s of parts){
   const lines=s.points.length?s.points:[s.body];
-  for(let n=0;n<lines.length;n+=4)pages.push({...s,points:lines.slice(n,n+4),
+  for(let n=0;n<lines.length;n+=4)pages.push({...s,visual:n?null:s.visual,photo:n||s.visual?null:s.photo,points:lines.slice(n,n+4),
    title:s.title+(lines.length>4?" · "+(1+n/4):"")})
+  if(s.visual&&s.photo)pages.push({...s,visual:null,points:[s.photo.alt||s.body]})
  }
  return pages
 }
@@ -445,7 +464,7 @@ function deckPreview(body,d){
    const p=deck[maker.page],cover=!maker.page;
    label.textContent=(maker.page+1)+" / "+deck.length;
    prev.disabled=cover;next.disabled=maker.page===deck.length-1;
-   frame.className="previewFrame "+maker.theme+(cover?" cover":"");
+   frame.className="previewFrame "+maker.theme+(cover?" cover":"")+(p.visual?" hasVisual":"")+(p.photo?" hasPhoto":"");
    const head=el("div",null,"previewHead");
    head.append(el("b","HEX HELPER     /     JARVIS"),el("span",label.textContent));
    const pageTitle=el("h1",p.title);
@@ -458,9 +477,9 @@ function deckPreview(body,d){
    }else{
     const list=el("ol");
     p.points.forEach((v,i)=>{const li=el("li");li.append(el("b",String(i+1).padStart(2,"0")),el("span",v));list.append(li)});
-    frame.append(list)
+    frame.append(list);if(p.photo)frame.append(draftPhoto(p.photo));if(p.visual){const visual=studioVisual(p.visual,d.lang,false);if(visual)frame.append(visual)}
    }
-   frame.append(el("small",p.refs.map(n=>"["+n+"]").join(" ")));
+   frame.append(el("small",[...p.refs.map(n=>"["+n+"]"),...(p.webRefs||[]).map(n=>"[W"+n+"]")].join(" ")));
    notes.replaceChildren(el("h2",tr("Speaker notes","Konuşmacı notları")),
       el("p",p.notes||p.body||p.points.join("\n")))
  }
@@ -469,8 +488,8 @@ function deckPreview(body,d){
   if(["ArrowLeft","ArrowRight"].includes(ev.key)){ev.preventDefault();go(ev.key==="ArrowLeft"?-1:1)}
  };
  viewer.append(frame,toolbar);body.append(viewer,notes,
-    el("p",tr("Outline preview. Long slide text is shortened in PowerPoint. The full text stays in the speaker notes.",
-      "Taslak önizlemesi. PowerPoint’te uzun metinler kısaltılır. Tam metin konuşmacı notlarına eklenir."),"fineprint"));
+    el("p",tr("Slide preview. Visuals export as editable PowerPoint shapes. Full text remains in speaker notes.",
+      "Slayt önizlemesi. Grafikler düzenlenebilir PowerPoint şekilleri olarak dışa aktarılır. Tam metin konuşmacı notlarında kalır."),"fineprint"));
  drawSlide();viewer.focus()
 }
 function editorField(parent,title,value,fn,lines,limit){
@@ -499,6 +518,8 @@ function editDraft(body,d){
   editorField(block,tr("Slide points · one per line, up to 6","Slayt maddeleri · her satıra bir, en fazla 6"),
     s.points.join("\n"),v=>s.points=many(v),4,2705);
   editorField(block,tr("Speaker notes","Konuşmacı notları"),s.notes,v=>s.notes=v,3,2400);
+  editStudioPhoto(block,d,s,()=>redraw(i));
+  if(s.visual){const v=studioVisual(s.visual,d.lang,false);if(v)block.append(v);controlButton(block,tr("Remove visual","Görseli kaldır"),()=>{s.visual=null;redraw(i)})}
   editorField(block,tr("Study question","Çalışma sorusu"),s.question||"",v=>s.question=v,2,400);
   editorField(block,tr("Answer","Yanıt"),s.answer||"",v=>s.answer=v,3,1100);
   if(d.web?.length)editorField(block,tr("Web source numbers","İnternet kaynak numaraları"),(s.webRefs||[]).join(", "),v=>s.webRefs=[...new Set((v.match(/\d+/g)||[]).map(Number).filter(n=>n>0&&n<=d.web.length))],0,70);
@@ -615,7 +636,7 @@ async function loadSourceFile(){
   const obj=JSON.parse(data);
   if(obj.version!==1)throw Error(tr("Unknown draft version","Bilinmeyen taslak sürümü"));
   if(maker.draft&&!confirm(tr("Replace the open draft?","Açık taslak değiştirilsin mi?")))return;
-  maker.draft=await api("draft",{draft:obj.draft});maker.previous=null;
+  maker.draft=await api("draft",{draft:obj.draft});maker.previous=null;maker.researchReceipt=[];
   maker.page=0;maker.files=[];maker.raw="";
   resetResearch(maker.draft.web||[]);replaceSource(maker.draft.sources.join("\n"),maker.draft.title);showPanel("report")
  }else{
@@ -634,7 +655,7 @@ async function openMaker(){
  if(!maker.busy&&maker.bound!==view){
   if(first||!val("docSource").trim()&&!maker.draft||confirm(tr("Use the selected session instead of the current studio content?",
       "Stüdyodaki mevcut içeriğin yerine seçili oturumu yüklemek ister misin?"))){
-    maker.draft=null;maker.previous=null;maker.files=[];maker.raw="";maker.folder=folderOfSession();maker.bound=view;
+    maker.draft=null;maker.previous=null;maker.researchReceipt=[];maker.files=[];maker.raw="";maker.folder=folderOfSession();maker.bound=view;
     resetResearch();$("instructions").value="";replaceSource(snapshotText(),session?.title||"");makeStatus()
   }
  }
@@ -666,7 +687,7 @@ function makeBind(){
  $("researchSelectAll").onchange=()=>{const checked=$("researchSelectAll").checked;maker.sources.forEach((s,i)=>s.on=checked&&i<16);paintSources()};
  for(const id of ["makeKey","makeModel"])$(id).addEventListener("input",syncResearch);
  $("makeChoices").addEventListener("change",()=>queueMicrotask(syncResearch));
- $("makeIntent").onchange=()=>{maker.intent=maker.output=val("makeIntent");if(maker.intent==="slides")$("enhanceSlides").checked=true;if(maker.intent==="web"){$("enhanceWeb").checked=true;$("researchBox").open=true}syncResearch()};
+ $("makeIntent").onchange=()=>{maker.intent=maker.output=val("makeIntent");if(maker.intent==="slides"||maker.intent==="web")$("enhanceVisuals").checked=true;if(maker.intent==="slides")$("enhanceSlides").checked=true;if(maker.intent==="web"){$("enhanceWeb").checked=true;$("researchBox").open=true}syncResearch()};
  syncResearch();
  $("researchQuery").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("searchWeb").click()}};
  hook("make",openMaker);hook("makeFromAI",openMakerFromAssistant);hook("closeMaker",()=>{leaveCloudConnector();$("creator").close();$("makeKey").value=""});
@@ -688,11 +709,12 @@ function makeBind(){
  hook("loadDoc",()=>$("sourceFile").click());$("sourceFile").onchange=protect(loadSourceFile);
  hook("appendNote",addSession);
  hook("useRows",()=>{replaceSource(snapshotText(),session?.title||"");maker.bound=view;maker.folder=folderOfSession()});
+ hook("visualExample",()=>openExplorationExample());
  hook("useDemo",()=>{resetResearch([],true);replaceSource(tr(
   "We tested two microphone positions. The first recording had a strong echo.\nMoving the microphone closer reduced the echo. The second sample was easier to understand.\nNext time, repeat both trials at the same input level and save the comparison.",
   "İki farklı mikrofon konumunu denedik. İlk kayıtta güçlü bir yankı vardı.\nMikrofonu yaklaştırınca yankı azaldı. İkinci örnekte konuşma daha anlaşılırdı.\nBir sonraki denemede iki ölçümü aynı giriş seviyesinde tekrarlayıp sonuçları kaydedeceğiz."),
   tr("Microphone placement","Mikrofon konumunun etkisi"))});
- hook("createDoc",generate);hook("cancelDoc",stopGeneration)
+ hook("createDoc",()=>generate(false));hook("cancelDoc",stopGeneration)
 }
 
 function focusConnector(){
@@ -772,7 +794,7 @@ async function saveWorkspaceCloud(){
 }
 function resetResearch(source=[],keepIntent=false){
  maker.sources=source.map(item=>({item,on:true}));if(!keepIntent){maker.intent="";$("makeIntent").value="brief";}
- $("researchQuery").value="";maker.researchKey="";$("researchPlanTopics").replaceChildren();$("researchPlanTopics").hidden=true;$("researchAuto").checked=false;$("researchBox").open=maker.intent==="web";paintSources()
+ $("researchQuery").value="";maker.researchKey="";$("researchPlanTopics").replaceChildren();$("researchPlanTopics").hidden=true;$("researchAuto").checked=false;$("researchDuring").checked=false;$("illustrate").checked=false;$("researchBox").open=maker.intent==="web";paintSources()
 }
 function sourceLink(item,i){
  const a=el("a","[W"+i+"]  "+item.title+" ↗","sourceLink");
@@ -780,7 +802,7 @@ function sourceLink(item,i){
  a.target="_blank";a.rel="noopener noreferrer";return a
 }
 const researchOptions=[["researchWiki","wiki","Wikipedia"],["researchCrossref","crossref","Crossref"],["researchOpenAI","openai","OpenAI Web Search"]];
-const enhancementOptions=[["enhanceEvidence","evidence"],["enhanceExamples","examples"],["enhanceCompare","compare"],["enhanceSlides","slides"],["enhanceWeb","interactive"]];
+const enhancementOptions=[["enhanceEvidence","evidence"],["enhanceExamples","examples"],["enhanceCompare","compare"],["enhanceSlides","slides"],["enhanceWeb","interactive"],["enhanceVisuals","visuals"]];
 function syncResearch(){
  const available=canUseNativeSearch(providerArgs());
  $("researchOpenAI").disabled=!available;if(!available)$("researchOpenAI").checked=false;
@@ -791,6 +813,8 @@ function syncResearch(){
  $("researchSuggest").disabled=maker.busy||maker.researchBusy||modelKind()==="offline";
  $("researchTranscript").disabled=maker.busy||maker.researchBusy||modelKind()==="offline"||!n;
  $("researchAuto").disabled=maker.busy||maker.researchBusy||modelKind()==="offline"||!n;
+ $("researchDuring").disabled=$("researchAuto").disabled;
+ $("illustrate").disabled=maker.busy||maker.researchBusy||modelKind()==="offline";
  const e=enhancementOptions.filter(([id])=>$(id).checked).length;
  $("enhanceAll").checked=e===enhancementOptions.length;$("enhanceAll").indeterminate=e>0&&e<enhancementOptions.length;
  set("enhancementHint",modelKind()==="offline"?tr("Offline mode extracts source passages. A connected model is needed for new explanations, speaker notes and quizzes.","Çevrimdışı mod kaynak metni seçer; yeni açıklama, anlatım notu ve quiz için model bağla."):tr("Checked goals guide the model. Review citations before sharing.","İşaretli hedefler modeli yönlendirir. Paylaşmadan önce kaynakları denetle."));
@@ -802,6 +826,8 @@ function interactivePreview(body,d){
   const block=el("section",null,"interactiveSection");
   block.append(el("h2",s.title),el("p",s.body));
   const list=el("ul");for(const p of s.points||[])list.append(el("li",p));block.append(list);
+  if(s.photo)block.append(draftPhoto(s.photo));
+  if(s.visual){const visual=studioVisual(s.visual,d.lang,true);if(visual)block.append(visual)}
   if(s.question){const q=el("details",null,"citations");q.append(el("summary",s.question),el("p",s.answer||""));block.append(q)}
   for(const id of s.webRefs||[])if(d.web?.[id-1])block.append(sourceLink(d.web[id-1],id));
   main.append(block)
@@ -848,7 +874,7 @@ async function researchWeb(){
   makeStatus(tr("Searching selected sources…","Seçilen kaynaklar aranıyor…"));
   const r=await api("research",params);if(initial!==maker.sources||maker.busy)return;
   maker.sources=initial.filter(x=>x.on);
-  for(const item of r.items)if(maker.sources.length<16&&!maker.sources.some(x=>x.item.url===item.url))maker.sources.push({item,on:false});
+  for(const item of r.items)if(maker.sources.length<($("researchDuring").checked?12:16)&&!maker.sources.some(x=>x.item.url===item.url))maker.sources.push({item,on:false});
   paintSources();const errors=(r.errors||[]).map(x=>x.engine+": "+x.message).join(" · ");
   makeStatus(tr("Review and select results. Only checked sources enter the draft.","Sonuçları incele. Taslağa yalnız işaretli kaynaklar girer.")+(errors?" · "+errors:""),!!errors)
  }finally{maker.researchBusy=false;syncResearch();refreshCount()}
@@ -866,6 +892,7 @@ async function fromAction(kind,scoped=false){
  if(input&&input!==val("docSource")&&(!val("docSource")||confirm(tr("Refresh the source from the current recording?","Kaynak metni güncel kayıttan yenilemek ister misin?"))))replaceSource(input,session?.title);
  maker.intent=maker.output=kind;$("makeIntent").value=kind;showPanel("source");
  if(scoped&&val("output")&&val("output")!=="auto")$("makeLang").value=val("output");
+ if(kind==="slides"||kind==="web")$("enhanceVisuals").checked=true;
  if(kind==="slides")$("enhanceSlides").checked=true;
  if(kind==="web"){
   $("enhanceWeb").checked=true;

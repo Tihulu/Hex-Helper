@@ -83,7 +83,7 @@ const context=vm.createContext({
 });
 const evaluate=s=>vm.runInContext(s,context);
 (async()=>{
- evaluate(source("create.js"));
+ evaluate(source("visual-example.js"));evaluate(source("photos.js"));evaluate(source("visual.js"));evaluate(source("create.js"));
  evaluate(source("../extension/appearance.js"));
  evaluate(source("studio.js"));
  evaluate(source("market.js"));
@@ -311,7 +311,8 @@ const evaluate=s=>vm.runInContext(s,context);
  fields.researchSelectAll.checked=true;fields.researchSelectAll.onchange();
  assert.equal(evaluate("sourceArgs().web.length"),1);
  fields.enhanceAll.checked=true;fields.enhanceAll.onchange();
- assert.equal(evaluate("sourceArgs().enhancements.length"),5);
+ assert.equal(evaluate("sourceArgs().enhancements.length"),6);
+ assert(fields.enhanceVisuals.checked);
  assert.equal(evaluate("sourceArgs().output"),"web");
  await fields.webTab.onclick();
  assert(fields.draftView.children.some(n=>n.className==="reportPage interactivePreview"));
