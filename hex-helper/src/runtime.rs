@@ -7,9 +7,52 @@ pub fn interpreter(root: &Path) -> PathBuf {
     root.join(if cfg!(windows) { "Scripts/python.exe" } else { "bin/python3" })
 }
 
+// Explicit Enable checks installed interpreters before downloading packages.
+// The reference is app-owned; no scripts are written into another app's venv.
+fn candidates(root: &Path) -> Vec<PathBuf> {
+    let mut list=vec![interpreter(root)];
+    for (home,cfg) in crate::media::profiles() {
+        for base in [home.join(".local/share/tihulu-tv-center"),PathBuf::from(cfg.s("model_dir"))] {
+            for name in ["ai-runtime","cuda-faster-whisper","faster-whisper-runtime","translation-runtime",".venv","venv"] {
+                list.push(interpreter(&base.join(name)));
+            }
+        }
+    }
+    for name in ["translation-runtime-v1","neural-runtime-v1","faster-whisper-runtime-v1"] {
+        list.push(interpreter(&data().join(name)));
+    }
+    if let Some(py)=exe("python3").or_else(||exe("python")){list.push(py);}
+    list.retain(|p|p.is_absolute()&&executable(p));
+    list
+}
+pub fn selected(root: &Path) -> Option<PathBuf> {
+    if root.join(".hex-ready").is_file() && executable(&interpreter(root)) {return Some(interpreter(root));}
+    let reference=read_json(&root.with_extension("reuse.json")).ok()?;
+    let py=PathBuf::from(reference.s("python"));
+    // A symlinked venv interpreter must keep its original path for sys.prefix.
+    candidates(root).into_iter().find(|p|*p==py)
+}
+fn probe(py:&Path, imports:&str)->bool {
+    command(Command::new(py).args(["-I","-c",&format!("{imports};print('HEX_RUNTIME_OK')")]),60,None)
+        .is_ok_and(|(rc,out,_)|rc==0 && out.lines().any(|line|line.trim()=="HEX_RUNTIME_OK"))
+}
 pub fn setup(root: &Path, packages: &[&str], imports: &str, timeout: u64) -> Result<()> {
-    ensure!(!root.exists() && !root.is_symlink(),"Incomplete model runtime. Move the existing folder aside and retry.");
-    let system=exe("python3").or_else(||exe("python")).context("Install Python 3 (with venv) first")?;
+    if selected(root).is_some(){return Ok(());}
+    ensure!(!root.is_symlink(),"Runtime directory is a symbolic link");
+    for py in candidates(root) {
+        if probe(&py,imports) {
+            if py==interpreter(root){atomic(&root.join(".hex-ready"),b"1")?;}
+            else{atomic(&root.with_extension("reuse.json"),&serde_json::to_vec(&json!({"python":py}))?)?;}
+            return Ok(());
+        }
+    }
+    // Preserve incomplete environments while allowing an explicit retry.
+    if root.exists(){fs::rename(root,root.with_extension(format!("incomplete-{}",hex_id(8))))?;}
+    let initial=exe("python3").or_else(||exe("python")).context("Install Python 3 (with venv) first")?;
+    let version=command(Command::new(&initial).args(["-I","-c","import sys;print(sys.version_info.minor)"]),10,None).ok().and_then(|(_,out,_)|out.trim().parse::<u32>().ok());
+    let system=if version.is_some_and(|v|!(10..=12).contains(&v)) {
+        ["python3.12","python3.11","python3.10"].into_iter().find_map(exe).or_else(||["/usr/bin/python3.12","/usr/bin/python3.11","/usr/bin/python3.10"].into_iter().map(PathBuf::from).find(|p|executable(p))).unwrap_or(initial)
+    }else{initial};
     // The target stays at its final path. Venv scripts embed that path.
     fs::create_dir(root)?;
     let result=(||->Result<()>{

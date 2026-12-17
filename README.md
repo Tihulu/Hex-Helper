@@ -1,4 +1,4 @@
-# Hex Helper 0.11.3
+# Hex Helper 0.11.4
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
 

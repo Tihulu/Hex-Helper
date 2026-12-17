@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::common::*;
-use crate::runtime::interpreter;
 pub fn python() -> Option<PathBuf> {
-    let rt=data().join("neural-runtime-v1");
-    if rt.join(".hex-ready").is_file() && executable(&interpreter(&rt)) {return Some(interpreter(&rt));}
-    None
+    crate::runtime::selected(&data().join("neural-runtime-v1"))
 }
 fn complete(path:&Path)->bool{
     path.join("config.json").is_file()

@@ -2,12 +2,14 @@
 // This script runs only in the authenticated desktop, never on a video page.
 function marketInstallPrompt(id,summary){
   const item=summary.items.find(m=>m.id===id),gpu=id==="gpu-runtime";
+  const faster=id==="faster-whisper-runtime";
   const neural=["nllb","madlad","neural-runtime"].includes(id);
   const argos=id==="translation-runtime"||!!(item&&!item.speech);
   const runtime=argos&&!summary.localTranslation;
   const existingNeural=(summary.neural||[]).find(m=>m.id===id);
   const parts=[gpu?tr("Build a GPU backend from verified whisper.cpp sources? This takes several minutes and needs Make and C++. A temporary CMake will be downloaded if missing.","Doğrulanan whisper.cpp kaynaklarından GPU motoru derlensin mi? İşlem birkaç dakika sürebilir. Make ve C++ gerekir. CMake yoksa geçici olarak indirilir."):
    item&&!item.installed?tr("Download","İndir")+" · "+item.title+"  ("+item.mb+" MB)":""];
+  if(faster)parts.push(tr("Reuse a compatible CUDA Faster-Whisper runtime or install only missing Python libraries. Existing speech model weights are not downloaded. NVIDIA CUDA libraries may be required.","Uyumlu CUDA Faster-Whisper motorunu kullan veya eksik Python kütüphanelerini kur. Mevcut model ağırlıkları indirilmez. NVIDIA CUDA kütüphaneleri gerekebilir."));
   if(runtime)parts.push(tr("Set up CTranslate2 and SentencePiece with Python in a private environment from PyPI. Existing language files will be reused.","CTranslate2 ve SentencePiece, PyPI üzerinden özel Python ortamına kurulacak. Mevcut dil dosyaları kullanılacak."));
   if(neural)parts.push(existingNeural?.path?
     tr("Enable the PyTorch/Transformers runtime if missing. The existing model weights will be reused.","Eksikse PyTorch/Transformers motorunu kur. Mevcut model ağırlıkları kullanılacak."):
@@ -21,7 +23,7 @@ async function openMarket(){
  const notice=el("div",null,"marketNotice"),pane=el("div",null,"marketPane");
  notice.setAttribute("role","status");
  wrap.append(banner,tabs,notice,pane);
- let page="installed",inProgress=false,refreshing=false;
+ let page="installed",inProgress=false,refreshing=false,issue=null;
  const installed=tr("Installed","Kurulu"),local=tr("Local models","Yerel modeller");
  const choices=[["installed",local],["download",tr("Get models","Model ekle")],["hardware",tr("GPU & runtime","GPU ve motor")],["chat",tr("Chat models","Sohbet modelleri")]];
  function message(text,warning=false){
@@ -44,16 +46,28 @@ async function openMarket(){
   if(inProgress)return;
   const gpu=id==="gpu-runtime";
   if(!confirm(marketInstallPrompt(id,setup.media.market)))return;
-  inProgress=true;
+  inProgress=true;issue={id,text:tr("Preparing…","Hazırlanıyor…")};
   message(gpu?tr("Building the GPU backend…","GPU motoru derleniyor…"):tr("Preparing and verifying local files…","Yerel dosyalar hazırlanıp doğrulanıyor…"));
   renderMarket();
   try{
    const r=await api("market-install",{id});
    message(r.reused?tr("Existing model reused.","Mevcut model kullanıldı."):gpu?tr("Build complete. Run the GPU test now.","Derleme tamamlandı. Şimdi GPU testini çalıştır."):tr("Ready. Choose your model in Local models.","Hazır. Yerel modellerden seçebilirsin."));
-   await refresh()
-  }catch(e){message(e.message,true)}
+   issue=null;await refresh()
+  }catch(e){issue={id,text:e.message};message(e.message,true)}
   finally{inProgress=false;renderMarket()}
  }
+ async function testTranslation(id,source,target,engine){
+  if(inProgress)return;
+  inProgress=true;issue={id,text:tr("Testing actual translation…","Gerçek çeviri deneniyor…")};message(issue.text);renderMarket();
+  const examples={tr:"Merhaba, bugün hava çok güzel.",en:"Hello, the weather is very nice today.",de:"Hallo, heute ist das Wetter sehr schön.",fr:"Bonjour, il fait très beau aujourd’hui."};
+  try{
+   const r=await api("translate-text",{source,target,engine,performance:"light",text:examples[source]||"Hello."});
+   if(!r.text?.trim())throw Error(tr("Empty translation","Boş çeviri"));
+   issue={id,text:r.text,ok:true};message(engine+" · "+r.text)
+  }catch(e){issue={id,text:e.message};message(e.message,true)}
+  finally{inProgress=false;renderMarket()}
+ }
+ function modelIssue(row,id){if(issue?.id===id)row.children[0].append(el("small",issue.text,issue.ok?"":"modelIssue"))}
  function renderMarket(){
   const m=setup.media||{},list=m.models||[],a=m.translation||{},summary=m.market||{items:[]};
   const known=Object.keys(summary.files||{}),pairs=[...new Set([...(a.pairs||[]),...known])];
@@ -119,19 +133,25 @@ async function openMarket(){
    for(const model of list){
     const r=row(pane,model.name,model.id.replace(setup.home,"~"));
     const kinds=[model.cpu&&"CPU",model.gpu&&tr("GPU candidate","GPU adayı")].filter(Boolean);
-    chip(r,kinds.join(" / ")||tr("Runtime missing","Motor eksik"),!!kinds.length)
+    if(!kinds.length&&model.kind==="ct2"){
+     chip(r,tr("Runtime missing","Motor eksik"),false);
+     button(r,tr("Enable","Etkinleştir"),()=>install("faster-whisper-runtime")).disabled=lock
+    }else chip(r,kinds.join(" / ")||tr("Runtime missing","Motor eksik"),!!kinds.length);
+    modelIssue(r,"faster-whisper-runtime")
    }
    section(tr("Translation models","Çeviri modelleri"));
    if(a.whisperEnglish)chip(row(pane,"Whisper → EN",tr("Uses multilingual speech weights","Çok dilli ses modelini paylaşır")),installed);
    for(const key of pairs){
     const good=a.pairs?.includes(key);
     const r=row(pane,"Argos · "+key.toUpperCase().replace("-"," → "),summary.files[key]?.replace(setup.home,"~")||"Media Center");
-    if(good)chip(r,installed);else button(r,tr("Enable","Etkinleştir"),()=>install("translation-runtime")).disabled=lock
+    if(good){chip(r,installed);const [source,target]=key.split("-");if(["tr","en","de","fr"].includes(source))button(r,tr("Test","Dene"),()=>testTranslation(key,source,target,"argos")).disabled=lock||active()}else button(r,tr("Enable","Etkinleştir"),()=>install("translation-runtime")).disabled=lock;
+    modelIssue(r,good?key:"translation-runtime")
    }
    for(const name of ["nllb","madlad"]){
     const model=(summary.neural||[]).find(x=>x.id===name);
     const r=row(pane,name==="nllb"?"NLLB 600M":"MADLAD 400",model?.path||tr("Not downloaded","İndirilmedi"));
-    if(a[name])chip(r,installed);else button(r,model?.path?tr("Enable","Etkinleştir"):tr("Download","İndir"),()=>install(name)).disabled=lock
+    if(a[name]){chip(r,installed);button(r,tr("Test","Dene"),()=>testTranslation(name,"tr","en",name)).disabled=lock||active()}else button(r,model?.path?tr("Enable","Etkinleştir"):tr("Download","İndir"),()=>install(name)).disabled=lock;
+    modelIssue(r,name)
    }
    if(!pairs.length&&!a.whisperEnglish&&!a.nllb&&!a.madlad)pane.append(el("p",tr("Choose a language pair in Get models.","Model ekle bölümünden dil çifti seç.")))
   }else if(page==="download"){

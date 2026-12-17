@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   duration INTEGER DEFAULT 0, error TEXT DEFAULT '', backend TEXT DEFAULT '');
 CREATE TABLE IF NOT EXISTS entries (
   seq INTEGER PRIMARY KEY, session TEXT REFERENCES sessions(id) ON DELETE CASCADE,
-  start INTEGER, end INTEGER, kind TEXT, text TEXT);
+  start INTEGER, end INTEGER, kind TEXT, text TEXT, language TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS idx_entries ON entries(session,seq);
 CREATE TABLE IF NOT EXISTS memory (
   session TEXT REFERENCES sessions(id) ON DELETE CASCADE,

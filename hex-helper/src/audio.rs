@@ -215,7 +215,7 @@ pub struct Job {
 impl Job {
     fn snapshot(&self) -> V {
         let s = self.state.lock().unwrap();
-        json!({"id":self.id,"state":s.mode,"elapsed":s.elapsed,"level":s.level,"lag":s.lag,"silence":s.silence,"partial":s.partial,"draft":s.draft,"backend":s.name,"error":s.error,"owner":self.owner,"buffer":self.seconds,"available":s.tail.len()/32,"input":self.cfg["input"],"delay":self.cfg["delay"]})
+        json!({"id":self.id,"state":s.mode,"elapsed":s.elapsed,"level":s.level,"lag":s.lag,"silence":s.silence,"partial":s.partial,"draft":s.draft,"backend":s.name,"error":s.error,"owner":self.owner,"buffer":self.seconds,"available":s.tail.len()/32,"input":self.cfg["input"],"delay":self.cfg["delay"],"language":self.cfg["language"]})
     }
     fn halt(&self) {
         for p in self.processes.lock().unwrap().iter_mut() {
@@ -688,7 +688,7 @@ impl Backend {
                 job.set_name(&dec.name, false)?;
             }
             let end = *start + buf.len() as i64 / 32;
-            job.writer.lock().unwrap().add(*start, end, &text, false)?;
+            job.writer.lock().unwrap().add_language(*start, end, &text, false,dec.detected.as_deref().unwrap_or(job.cfg.s("language")))?;
             *start = end;
             buf.clear();
             *quiet = 0;
@@ -757,7 +757,7 @@ impl Segments {
                 .writer
                 .lock()
                 .unwrap()
-                .add(a, b, s.s("text"), false)?;
+                .add_language(a, b, s.s("text"), false,if s.s("language").is_empty(){self.job.cfg.s("language")}else{s.s("language")})?;
             self.job.state.lock().unwrap().draft.clear()
         }
         Ok(())

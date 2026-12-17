@@ -19,10 +19,10 @@ function buttonState(node,txt){
 function applyFloatingStyle(){
  if(!hasCaptions())return;
  const f=floating;
- for(const [box,ink] of [[f.box,f.ink],[f.translation,f.translated]]){
-  HexAppearance.apply(f.sheet,box,ink,captionStyle,"clamp(16px,3.7vw,32px)")
+ for(const [sheet,box,ink] of [[f.sheet,f.box,f.ink],[f.translationSheet,f.translation,f.translated]]){
+  HexAppearance.apply(sheet,box,ink,captionStyle,"clamp(16px,3.7vw,32px)")
  }
- f.sheet.scrollTop=f.sheet.scrollHeight;
+ f.sheet.scrollTop=f.sheet.scrollHeight;f.translationSheet.scrollTop=f.translationSheet.scrollHeight;
  f.larger.disabled=!captionStyle.auto&&captionStyle.size>=44;
  f.smaller.disabled=!captionStyle.auto&&captionStyle.size<=10
 }
@@ -46,18 +46,18 @@ function captionStyleDialog(){
 }
 function resizeCaptions(step){
  const measured=captionStyle.auto&&floating.win.getComputedStyle?
-  Math.round(parseFloat(floating.win.getComputedStyle(floating.sheet).fontSize)*.75):captionStyle.size;
+  Math.round(parseFloat(floating.win.getComputedStyle(floatingSettings().mode==="translated"?floating.translationSheet:floating.sheet).fontSize)*.75):captionStyle.size;
  changeCaptionStyle({...captionStyle,auto:false,size:measured+step},true)
 }
 function floatingSettings(){
  return {mode:cfg.desktopCaptionMode||"original",source:cfg.desktopCaptionSource||"auto",
          target:cfg.desktopCaptionTarget||"en",engine:cfg.desktopCaptionEngine||"offline"}
 }
-function localCaptionFingerprint(){return val("port")+"|"+val("model").trim()}
+function localCaptionFingerprint(){return val("port")+"|"+val("model").trim()+"|"+val("key")}
 function stopCaptionWork(f,clear=false){
  const task=f.task;f.task=null;
  if(task){task.abort?.abort();if(task.token)api("desktop-caption-stop",{token:task.token}).catch(()=>{})}
- if(clear){f.cache.clear();f.error="";f.last=""}
+ if(clear){f.cache.clear();f.error="";f.retryAt=0;f.failures=0;f.last=""}
 }
 function visibleCaptionRows(){
  const delay=ongoing()?(job.delay||0)*1000:0,until=delay?job.elapsed-delay:Infinity;
@@ -71,7 +71,7 @@ function captionTranslationOptions(root,done){
  const cur=floatingSettings();
  const wrap=el("div",null,"captionTranslateOptions");root.append(wrap);
  const languages=[...langs,["sk","Slovenčina"],["bg","Български"],["hr","Hrvatski"],["sr","Српски"],["ca","Català"],["he","עברית"]];
- const mode=field(wrap,tr("Display","Görüntüleme"),cur.mode,[["original",tr("Original only","Yalnız orijinal")],["translated",tr("Translation only","Yalnız çeviri")],["both",tr("Original + translation","Orijinal + çeviri")]]);
+ const mode=field(wrap,tr("Display","Görüntüleme"),(cur.mode==="original"?"both":cur.mode),[["original",tr("Original only","Yalnız orijinal")],["translated",tr("Translation only","Yalnız çeviri")],["both",tr("Original + translation","Orijinal + çeviri")]]);
  const source=field(wrap,tr("Spoken language","Konuşma dili"),cur.source,[["auto",tr("Auto-detect","Otomatik algıla")],...languages]);
  const target=field(wrap,tr("Target language","Hedef dil"),cur.target,languages);
  const engine=field(wrap,tr("Translation engine","Çeviri motoru"),cur.engine,[...engines,["local",tr("Local chat model","Yerel sohbet modeli")]]);
@@ -89,6 +89,7 @@ function captionTranslationOptions(root,done){
  };
  for(const x of [mode,source,target,engine])x.onchange=explain;
  explain();
+ api("media").then(fresh=>{Object.assign(setup,fresh);explain()}).catch(()=>{});
  const actions=el("div",null,"captionOptionActions");wrap.append(actions);
  button(actions,tr("AI Market","AI Market"),()=>{if(hasCaptions())closeCaptions();$("marketPanel").click()});
  button(actions,tr("Apply","Uygula"),async()=>{
@@ -108,6 +109,13 @@ function captionTranslationOptions(root,done){
 function captionTranslationDialog(){
  captionTranslationOptions(dialog(tr("Caption translation","Altyazı çevirisi")),closeDialog)
 }
+function captionFailure(f,e){
+ f.error=e.message||String(e);
+ stopCaptionWork(f);
+ f.failures=(f.failures||0)+1;
+ f.retryAt=/stopped|busy|timed out|network|fetch|connection/i.test(f.error)&&f.failures<=4?Date.now()+Math.min(15000,1000*2**f.failures):0;
+ if(hasCaptions())captionDraw()
+}
 async function captionTick(){
  if(!hasCaptions())return;
  const f=floating,opt=floatingSettings();
@@ -115,7 +123,10 @@ async function captionTick(){
   if(f.task)stopCaptionWork(f);
   return
  }
- if(f.error)return;
+ if(f.error){
+  if(!f.retryAt||Date.now()<f.retryAt)return;
+  f.error="";f.retryAt=0
+ }
  if(opt.engine==="local"&&opt.source!==opt.target&&captionLocalApproval!==localCaptionFingerprint()){
   stopCaptionWork(f);f.error=tr("Confirm the local model in caption translation settings.","Altyazı çevirisi ayarlarında yerel modeli onayla.");captionDraw();return
  }
@@ -127,33 +138,33 @@ async function captionTick(){
         performance:val("performance"),...(opt.engine==="local"?localArgs():{})});
    if(!hasCaptions()||floating!==f||f.task!==task){api("desktop-caption-stop",{token:lease.token}).catch(()=>{});return}
    task.token=lease.token;
-  }catch(e){if(f.task===task){f.error=e.message;stopCaptionWork(f)}return}
+  }catch(e){if(f.task===task)captionFailure(f,e);return}
   finally{task.busy=false;captionDraw()}
  }
  if(!task.token||f.task!==task)return;
  if(Date.now()-task.heart>4000){
   task.heart=Date.now();
   api("desktop-caption-heartbeat",{token:task.token}).catch(e=>{
-   if(f.task===task){f.error=e.message;stopCaptionWork(f);captionDraw()}
+   if(f.task===task)captionFailure(f,e)
   })
  }
  if(task.busy)return;
  const recent=[];for(let i=rows.length-1;i>=0&&recent.length<8;i--)if(rows[i].kind==="speech")recent.unshift(rows[i]);
  // Translate the newest displayed lines first and prefetch upcoming delayed lines.
- const priorities=[...visibleCaptionRows().reverse(),...recent];
+ const priorities=[...visibleCaptionRows(),...recent];
  const row=priorities.find(r=>!f.cache.has(r.seq));
  if(!row)return;
  task.busy=true;task.abort=new AbortController();
  try{
   const result=await api("desktop-caption-translate",{token:task.token,seq:row.seq},task.abort.signal);
   if(f.task!==task||floating!==f)return;
-  f.cache.set(row.seq,result);
+  f.cache.set(row.seq,{...result,seq:row.seq,end:row.end});f.failures=0;
   while(f.cache.size>128)f.cache.delete(f.cache.keys().next().value);
  }catch(e){
   if(f.task===task){
    // Very short auto-detection failures should not wedge the live session.
-   if(e.message.includes("Source language uncertain"))f.cache.set(row.seq,{text:"",error:e.message});
-   else{f.error=e.message;stopCaptionWork(f)}
+   if(e.message.includes("Source language uncertain"))f.cache.set(row.seq,{seq:row.seq,end:row.end,text:"",error:e.message});
+   else captionFailure(f,e)
   }
  }finally{task.busy=false;if(floating===f)captionDraw()}
 }
@@ -166,7 +177,9 @@ function captionDraw(){
  const delay=live?(job.delay||0)*1000:0;
  const original=lines.map(r=>r.text).join(" ").slice(-520);
  const pending=live&&!delay?job.draft||"":"";
- const translations=lines.map(r=>f.cache.get(r.seq)).filter(Boolean);
+ const until=delay?job.elapsed-delay:Infinity;
+ const available=[...f.cache.values()].filter(r=>r.end<=until).sort((a,b)=>a.seq-b.seq);
+ const translations=available.filter(r=>r.text).slice(-3);
  const output=translations.map(r=>r.text).filter(Boolean).join(" ").slice(-750);
  const waiting=tr("Waiting for translated speech…","Çevrilmiş konuşma bekleniyor…");
  const latest=[language,opt.mode,opt.target,original,pending,output].join("|");
@@ -174,11 +187,11 @@ function captionDraw(){
   f.last=latest;
   f.source.textContent=original||pending?original:tr("Waiting for speech…","Konuşma bekleniyor…");
   f.draft.textContent=pending?" "+pending:"";
-  f.box.hidden=opt.mode==="translated";
+  f.box.hidden=f.originalPane.hidden=opt.mode==="translated";
   f.translationLine.hidden=opt.mode==="original";
   f.translated.hidden=opt.mode==="original";
   f.translated.textContent=opt.mode==="original"?"":output||waiting;
-  f.sheet.scrollTop=f.sheet.scrollHeight;
+  f.sheet.scrollTop=f.sheet.scrollHeight;f.translationSheet.scrollTop=f.translationSheet.scrollHeight;
  }
  const status=live?job.state:session?.state||"idle";
  f.state.textContent=connected?stateLabel(status)+"  "+clock(live?job.elapsed:session?.duration):tr("Offline","Bağlantı yok");
@@ -188,10 +201,13 @@ function captionDraw(){
  f.pause.textContent=status==="paused"?"▶":"Ⅱ";
  f.pause.title=status==="paused"?tr("Resume","Sürdür"):tr("Pause","Duraklat");
  f.pause.setAttribute("aria-label",f.pause.title);
- f.langButton.textContent=opt.mode==="original"?"⇄":opt.target.toUpperCase()+" ⇄";
+ f.langButton.textContent=opt.mode==="original"?tr("Translate","Çevir"):opt.target.toUpperCase()+" ⇄";
+ f.targetLabel.textContent=tr("Translation","Çeviri")+" · "+opt.target.toUpperCase();
+ f.originalLabel.textContent=tr("Original","Orijinal");
+ f.retry.hidden=!f.error||opt.mode==="original";
  f.langButton.classList.toggle("on",opt.mode!=="original");
  f.notice.hidden=opt.mode==="original";
- const lastTranslation=translations.at(-1), missing=translations.find(x=>x.error);
+ const lastTranslation=translations.at(-1), missing=available.at(-1)?.error?available.at(-1):null;
  f.notice.textContent=f.error||missing?.error||opt.target.toUpperCase()+" · "+(f.task?.busy?tr("Translating…","Çevriliyor…"):lastTranslation?.engine||tr("Waiting for speech","Konuşma bekleniyor"));
  f.notice.classList.toggle("error",!!(f.error||missing?.error));
  $("captions").classList.add("on")
@@ -200,10 +216,10 @@ async function toggleCaptions(){
  if(hasCaptions()){closeCaptions();$("captions").classList.remove("on");return}
  let win;
  if(window.documentPictureInPicture){
-  try{win=await window.documentPictureInPicture.requestWindow({width:625,height:220})}catch{}
+  try{win=await window.documentPictureInPicture.requestWindow({width:625,height:340})}catch{}
  }
  if(!win){
-  win=window.open("","_blank","popup,width=625,height=220");
+  win=window.open("","_blank","popup,width=625,height=340");
   if(!win)throw Error(tr("Allow pop-ups or use Focus.","Açılır pencereye izin ver veya Odak modunu kullan."));
   notify(tr("Opened a regular window. Pin it in your window manager if supported.",
      "Normal pencere açıldı. Destekleniyorsa pencere yöneticisinden üste sabitle."))
@@ -212,7 +228,7 @@ async function toggleCaptions(){
  doc.title="Hex Helper · "+tr("Captions","Altyazı");
  const link=doc.createElement("link");link.rel="stylesheet";link.href=location.origin+"/style.css";doc.head.append(link);
  const css=doc.createElement("link");css.rel="stylesheet";css.href=location.origin+"/appearance.css";doc.head.append(css);
- const head=el("div",null,"captionHead"),state=el("div",null,"badge"),sheet=el("div",null,"captionSheet");
+ const head=el("div",null,"captionHead"),state=el("div",null,"badge"),sheet=el("div",null,"captionSheet"),panes=el("div",null,"captionPanes");
  head.append(state,el("div",null,"spacer"));
  const add=(symbol,title,fn)=>{
   const b=button(head,symbol,fn,"mini");
@@ -222,11 +238,11 @@ async function toggleCaptions(){
  const larger=add("A+",tr("Larger text","Yazıyı büyüt"),()=>resizeCaptions(2));
  const panel=el("div",null,"captionPanel");panel.hidden=true;
  const look=add("Aa",tr("Caption style","Altyazı görünümü"),()=>showPanel("style"));
- const langButton=add("⇄",tr("Caption translation","Altyazı çevirisi"),()=>showPanel("translation"));
+ const langButton=add(tr("Translate","Çevir"),tr("Caption translation","Altyazı çevirisi"),()=>showPanel("translation"));
  let panelKind="";
  function showPanel(kind){
   const next=panelKind===kind?"":kind;
-  panelKind=next;panel.hidden=!next;sheet.hidden=!!next;
+  panelKind=next;panel.hidden=!next;panes.hidden=!!next;
   floating.editor=null;panel.replaceChildren();
   look.setAttribute("aria-expanded",String(next==="style"));look.textContent=next==="style"?"‹ Aa":"Aa";
   langButton.setAttribute("aria-expanded",String(next==="translation"));
@@ -241,11 +257,15 @@ async function toggleCaptions(){
  const pause=add("Ⅱ",tr("Pause / resume","Duraklat / sürdür"),()=>$("pause").click());
  const stop=add("■",tr("Stop and save","Bitir ve kaydet"),()=>{if(ongoing())$("record").click()});
  const source=el("span"),draft=el("span",null,"draftText"),translated=el("span");
- const box=el("span"),ink=el("span"),translation=el("span"),translationLine=el("div",null,"subtitle");
- ink.append(source,draft);box.append(ink);translation.append(translated);translationLine.append(translation);
+ const box=el("span"),ink=el("span"),translation=el("span"),translationLine=el("section",null,"captionPane translationPane");
+ const originalPane=el("section",null,"captionPane"), originalLabel=el("div",null,"captionPaneLabel"),targetLabel=el("div",null,"captionPaneLabel");
+ const translationSheet=el("div",null,"captionSheet");
+ ink.append(source,draft);box.append(ink);translation.append(translated);translationSheet.append(translation);translationLine.append(targetLabel,translationSheet);originalPane.append(originalLabel,sheet);panes.append(originalPane,translationLine);
  const notice=el("div",null,"captionTranslationNotice");notice.hidden=true;notice.setAttribute("role","status");
- sheet.append(box,translationLine);doc.body.replaceChildren(head,notice,sheet,panel);
- floating={win,state,sheet,source,draft,translated,pause,stop,mark,smaller,larger,box,ink,translation,translationLine,panel,langButton,notice,cache:new Map(),task:null,error:""};
+ const retry=button(head,tr("Retry","Tekrar dene"),()=>{floating.error="";floating.retryAt=0;floating.failures=0;for(const [seq,r] of floating.cache)if(r.error)floating.cache.delete(seq);captionTick()},"mini");
+ retry.hidden=true;
+ sheet.append(box);doc.body.replaceChildren(head,notice,panes,panel);
+ floating={win,state,sheet,translationSheet,originalPane,originalLabel,targetLabel,retry,source,draft,translated,pause,stop,mark,smaller,larger,box,ink,translation,translationLine,panel,langButton,notice,cache:new Map(),task:null,error:"",retryAt:0,failures:0};
  applyFloatingStyle();
  win.addEventListener("pagehide",()=>{
   if(floating?.win===win){stopCaptionWork(floating);floating=null;$("captions").classList.remove("on")}

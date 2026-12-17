@@ -84,19 +84,8 @@ const ITEMS: &[Item] = &[
         sha: "6cd847f0c06c9c66013e6b0932e07fd54a6d90894659c02bf6c5247b72fb25b1",
     },
 ];
-fn interpreter(venv: &Path) -> PathBuf {
-    venv.join(if cfg!(windows) {
-        "Scripts/python.exe"
-    } else {
-        "bin/python3"
-    })
-}
 pub fn python() -> Option<PathBuf> {
-    let dir = data().join("translation-runtime-v1");
-    if dir.join(".hex-ready").is_file() && executable(&interpreter(&dir)) {
-        return Some(interpreter(&dir));
-    }
-    None
+    crate::runtime::selected(&data().join("translation-runtime-v1"))
 }
 pub type Pairs = BTreeMap<String, PathBuf>;
 pub fn pairs() -> Pairs {
@@ -283,6 +272,7 @@ pub fn install(v: &V) -> Result<V> {
         );
         return Ok(json!({"built":true}));
     }
+    if id=="faster-whisper-runtime" {return media::enable_faster();}
     if matches!(id,"neural-runtime"|"nllb"|"madlad") {return crate::neural::install(id,&stage.0);}
     if id == "translation-runtime" {
         setup_python(&stage.0)?;

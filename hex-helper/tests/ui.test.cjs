@@ -145,6 +145,14 @@ const evaluate=s=>vm.runInContext(s,context);
  evaluate('cfg.desktopCaptionMode="both";captionDraw()');
  assert.equal(evaluate("floating.box.hidden"),false);
  assert.equal(evaluate("floating.source.textContent"),"İstanbul denemesi");
+ // A completed translation must survive after its original scrolls out of view.
+ entries.push(...[2,3,4,5].map(seq=>({seq,start:1600+seq,end:1600+seq+1,kind:"speech",text:"New speech "+seq})));
+ evaluate("job.delay=0;rows=rows.concat("+JSON.stringify(entries.slice(-4))+");captionDraw()");
+ assert.equal(evaluate("floating.translated.textContent"),"Deutsche Übersetzung");
+ assert(!evaluate("floating.source.textContent").includes("İstanbul"));
+ assert(evaluate("floating.sheet!==floating.translationSheet"));
+ entries.splice(-4);evaluate("rows=rows.filter(r=>r.seq===1);captionDraw()");
+
  await evaluate("floating.langButton.click()");
  const originalOptions=evaluate("floating.panel.children[0]");
  originalOptions.children[0].children[0].value="original";

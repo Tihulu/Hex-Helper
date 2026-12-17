@@ -334,3 +334,13 @@ kbd{background:#12171c;padding:3px 8px;border:1px solid #344148;border-radius:5p
 #modelScan{display:inline-flex;align-items:center;gap:5px;flex-shrink:0;font-size:12px;padding:7px}
 #modelScan span{white-space:nowrap}#makeModel{min-width:0}
 @media(max-width:550px){.batchChecks{grid-template-columns:1fr}}
+
+/* Independent caption tracks; a slow translation never hides the last completed line. */
+.captionPanes{flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.captionPane{flex:1;min-height:0;display:flex;flex-direction:column}
+.captionPaneLabel{padding:5px 16px 3px;color:#93aaa9;font:600 11px/1.2 system-ui;letter-spacing:.025em;flex-shrink:0}
+.captionPane.translationPane{border-top:1px solid #37504f;background:#142324}
+.captionPane.translationPane .captionPaneLabel{color:#80ddc8}
+.captionPanes[hidden],.captionPane[hidden],.captionHead button[hidden]{display:none!important}
+.aiMarket .marketNotice{position:sticky;top:0;z-index:2}
+.modelRow .modelIssue{display:block;color:#ffbbb4;margin-top:5px;max-width:48ch;overflow-wrap:anywhere}

@@ -458,7 +458,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.3")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.4")
         desktop=self.root/"data/applications/io.github.Tihulu.HexHelper.desktop"
         self.assertIn(str(app),desktop.read_text())
         desktop_text=desktop.read_text()
@@ -505,6 +505,21 @@ if 'install' in args and (home/'pip-fail').exists():sys.exit(1)
         self.assertTrue(any(str(rt) in call and "venv" in call for call in calls))
         self.api("market-install",id="translation-runtime")
         self.assertEqual(len((self.root/"runtime-calls").read_text().splitlines()),len(calls))
+        self.assertTrue(self.api("media")["media"]["market"]["localTranslation"])
+
+    def test_market_reuses_existing_media_python_without_pip(self):
+        import sys
+        rt=self.root/".local/share/tihulu-tv-center/ai-runtime/bin"
+        rt.mkdir(parents=True)
+        py=rt/"python3"
+        py.write_text("#!"+sys.executable+"\nimport sys\nassert 'HEX_RUNTIME_OK' in sys.argv[-1]\nprint('HEX_RUNTIME_OK')\n")
+        py.chmod(0o700)
+        self.api("market-install",id="translation-runtime")
+        self.api("market-install",id="neural-runtime")
+        base=self.root/"data/jarvis/hex-helper"
+        for name in ["translation-runtime-v1","neural-runtime-v1"]:
+            self.assertFalse((base/name).exists())
+            self.assertEqual(json.loads((base/(name+".reuse.json")).read_text())["python"],str(py))
         self.assertTrue(self.api("media")["media"]["market"]["localTranslation"])
 
     def test_pipewire_fallback(self):
@@ -907,7 +922,7 @@ for line in sys.stdin:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.11.3")
+        self.assertEqual(hello["version"],"0.11.4")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)
@@ -1434,6 +1449,33 @@ pathlib.Path(args[args.index('-of')+1]+'.txt').write_text('GPU subtitle')
         self.assertEqual(voice["text"],"GPU subtitle")
         exe.unlink()
         self.api("test-gpu",400)
+
+    def test_standalone_faster_whisper_enable_reuses_weights(self):
+        import sys,base64
+        base=self.root/".local/share/tihulu-tv-center"
+        model=base/"faster-whisper-models/large-v3-turbo"
+        model.mkdir(parents=True)
+        for f in ["model.bin","config.json","tokenizer.json"]:(model/f).touch()
+        py=base/"cuda-faster-whisper/bin/python3"
+        py.parent.mkdir(parents=True)
+        py.write_text("#!"+sys.executable+"\n"+"""import json,sys
+if 'HEX_RUNTIME_OK' in sys.argv[-1]:print('HEX_RUNTIME_OK')
+elif '--selftest' in sys.argv:print(json.dumps({'cuda_tested':True,'gpu_verified':True}))
+else:
+    for line in sys.stdin:
+        job=json.loads(line)
+        assert job['audio'] and job['model'].endswith('large-v3-turbo')
+        print(json.dumps({'text':'Standalone CUDA','language':'tr','language_probability':.98}),flush=True)
+""")
+        py.chmod(0o700)
+        self.assertFalse(self.api("media")["media"]["models"][0]["gpu"])
+        self.api("market-install",id="faster-whisper-runtime")
+        self.assertTrue(self.api("media")["media"]["models"][0]["gpu"])
+        self.api("preferences",settings=dict(speech="media",mediaModel=str(model),compute="gpu"))
+        self.assertTrue(self.api("test-gpu")["cuda_tested"])
+        msg=dict(op="pcm",data=base64.b64encode(b"\x20\x10"*16000).decode())
+        voice,=self.native(msg)
+        self.assertEqual(voice["text"],"Standalone CUDA")
 
     def test_media_center_cuda_worker(self):
         import base64

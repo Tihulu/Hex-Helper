@@ -21,7 +21,7 @@ SHIM = """() => {
  chrome.tabs={query:async()=>[{id:1}],sendMessage:async(id,data)=>new Promise(resolve=>
   listener(data,{id:"test",url:chrome.runtime.getURL("popup.html")},resolve))};
  chrome.scripting={executeScript:async()=>{}};
- window.HexTransport={probe:async()=>({info:{version:"0.11.3"},mode:"flatpak"})};
+ window.HexTransport={probe:async()=>({info:{version:"0.11.4"},mode:"flatpak"})};
  const track=clip.addTextTrack("subtitles","Türkçe","tr");
  track.mode="showing";track.addCue(new VTTCue(0,30,"Gece bizim."));
  window.track=track;
@@ -263,11 +263,11 @@ pathlib.Path(a[a.index('-of')+1]+'.txt').write_text('Test')
         win.on("pageerror", lambda e: errors.append(str(e)))
         win.set_viewport_size({"width": 625, "height": 270})
         win.wait_for_selector(".captionSheet")
-        assert win.locator(".captionSheet").evaluate("e=>e.style.fontSize") == "22pt"
+        assert win.locator(".captionSheet").first.evaluate("e=>e.style.fontSize") == "22pt"
         win.get_by_text("Aa", exact=True).click()
         set_value(win, "size", 28)
         win.get_by_text("‹ Aa", exact=True).click()
-        assert win.locator(".captionSheet").evaluate("e=>e.style.fontSize") == "28pt"
+        assert win.locator(".captionSheet").first.evaluate("e=>e.style.fontSize") == "28pt"
         page.evaluate("saveQueue")
         assert page.evaluate("cfg.captionStyle.size===28")
         shot(win, "floating")

@@ -27,6 +27,9 @@ pub fn init() -> Result<()> {
     let c = db(false)?;
     c.execute_batch("PRAGMA journal_mode=WAL;")?;
     c.execute_batch(include_str!("schema.sql"))?;
+    if !rows(&c,"PRAGMA table_info(entries)",[])?.iter().any(|r|r.s("name")=="language"){
+        c.execute_batch("ALTER TABLE entries ADD COLUMN language TEXT NOT NULL DEFAULT '';")?;
+    }
     c.execute(
         "UPDATE sessions SET state='interrupted' WHERE state='active'",
         [],
@@ -259,6 +262,10 @@ impl Writer {
         Ok(())
     }
     pub fn add(&mut self, start: i64, end: i64, text: &str, mark: bool) -> Result<()> {
+        self.add_language(start,end,text,mark,"")
+    }
+    pub fn add_language(&mut self, start:i64,end:i64,text:&str,mark:bool,language:&str)->Result<()> {
+        let language=if !mark && crate::subtitles::SOURCES.split_whitespace().any(|l|l==language){language}else{""};
         let text = plain(text, 8_000_000);
         if text.is_empty() {
             return Ok(());
@@ -268,8 +275,8 @@ impl Writer {
         let kind = if mark { "mark" } else { "speech" };
         let tx = self.c.transaction()?;
         tx.execute(
-            "INSERT INTO entries(session,start,end,kind,text) VALUES (?,?,?,?,?)",
-            params![self.id, start, end, kind, text],
+            "INSERT INTO entries(session,start,end,kind,text,language) VALUES (?,?,?,?,?,?)",
+            params![self.id, start, end, kind, text, language],
         )?;
         tx.execute(
             "UPDATE sessions SET duration=max(duration,?) WHERE id=?",

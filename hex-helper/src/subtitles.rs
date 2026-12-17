@@ -119,6 +119,7 @@ impl Assets {
     }
     fn profile(&self, kind: &str, from: &str, to: &str) -> Option<usize> {
         if (kind=="nllb"||kind=="madlad") && crate::neural::python().is_some() && crate::neural::model(kind).is_some() { return Some(self.profiles.len()+1); }
+        if kind=="argos" && market::pair_matches(&self.standalone,from,to){return Some(self.profiles.len());}
         if self.package.is_some() {
             if let Some(idx) = self.profiles.iter().position(|p| p.matches(kind, from, to)) {
                 return Some(idx);
@@ -757,7 +758,7 @@ struct DesktopCaptionLease {
     id: String,
     last: Mutex<Instant>,
     cancel: Arc<AtomicBool>,
-    requests: std::sync::mpsc::SyncSender<(i64, String, std::sync::mpsc::Sender<Result<V>>)>,
+    requests: std::sync::mpsc::SyncSender<(i64, String, String, String, std::sync::mpsc::Sender<Result<V>>)>,
 }
 impl Drop for DesktopCaptionLease {
     fn drop(&mut self) {
@@ -784,8 +785,8 @@ impl DesktopCaptions {
         let cancel=Arc::new(AtomicBool::new(false));
         let translator=Translator{out:None,cfg,english:None,assets:Assets::scan(Path::new("")),service:service.into(),
             local_client:None,workers:Default::default(),cancel:cancel.clone()};
-        let (requests, jobs)=std::sync::mpsc::sync_channel::<(i64,String,std::sync::mpsc::Sender<Result<V>>)>(1);
-        let (source,target,stop)=(from.to_owned(),to.to_owned(),cancel.clone());
+        let (requests, jobs)=std::sync::mpsc::sync_channel::<(i64,String,String,String,std::sync::mpsc::Sender<Result<V>>)>(1);
+        let (source,target,stop)=(if from=="auto"&&has(SOURCES,status.s("language")){status.s("language").to_owned()}else{from.to_owned()},to.to_owned(),cancel.clone());
         // Linux parent-death protection is tied to the spawning thread. Keep each
         // model child on this long-lived lease thread, not an HTTP request thread.
         std::thread::spawn(move || {
@@ -793,7 +794,7 @@ impl DesktopCaptions {
             let mut history=String::new();
             while !stop.load(SeqCst) {
                 match jobs.recv_timeout(Duration::from_millis(100)) {
-                    Ok((seq,text,reply)) => {let _=reply.send(Self::translate_row(&mut worker,&mut history,&source,&target,seq,text));}
+                    Ok((seq,text,hint,context,reply)) => {let _=reply.send(Self::translate_row(&mut worker,&mut history,&source,&target,seq,text,&hint,&context));}
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout)=>(),
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected)=>break,
                 }
@@ -817,11 +818,12 @@ impl DesktopCaptions {
         let seq=a.n("seq");
         ensure!(seq>0, "Invalid caption row");
         let c=store::db(true)?;
-        let row=store::rows(&c,"SELECT seq,text FROM entries WHERE session=? AND seq=? AND kind='speech'",rusqlite::params![lease.id,seq])?.pop().context("Finalized speech not found")?;
+        let row=store::rows(&c,"SELECT seq,text,language FROM entries WHERE session=? AND seq=? AND kind='speech'",rusqlite::params![lease.id,seq])?.pop().context("Finalized speech not found")?;
         let text=plain(row.req("text")?,1200);
         ensure!(!text.is_empty(),"No speech");
         let (reply, result)=std::sync::mpsc::channel();
-        lease.requests.try_send((seq,text,reply)).map_err(|_|anyhow!("Caption translation is busy or stopped"))?;
+        let context=store::rows(&c,"SELECT substr(text,1,240) AS text FROM entries WHERE session=? AND seq<? AND kind='speech' ORDER BY seq DESC LIMIT 5",rusqlite::params![lease.id,seq])?.into_iter().map(|r|r.s("text").to_owned()).collect::<Vec<_>>().join(" ");
+        lease.requests.try_send((seq,text,row.s("language").to_owned(),context,reply)).map_err(|_|anyhow!("Caption translation is busy or stopped"))?;
         loop {
             ensure!(!lease.cancel.load(SeqCst),"Caption translation stopped");
             match result.recv_timeout(Duration::from_millis(50)) {
@@ -831,11 +833,11 @@ impl DesktopCaptions {
             }
         }
     }
-    fn translate_row(worker:&mut Translator,history:&mut String,from:&str,to:&str,seq:i64,text:String)->Result<V>{
+    fn translate_row(worker:&mut Translator,history:&mut String,from:&str,to:&str,seq:i64,text:String,hint:&str,context:&str)->Result<V>{
         ensure!(!worker.cancel.load(SeqCst),"Caption translation stopped");
         history.push(' ');history.push_str(&text);
         if history.chars().count()>800{*history=history.chars().rev().take(400).collect::<Vec<_>>().into_iter().rev().collect();}
-        let source=if from=="auto"{detect(&text).or_else(||detect(history)).unwrap_or(if worker.service=="local"{"auto"}else{""})}else{from};
+        let source=if from=="auto"&&has(SOURCES,hint){hint}else if from=="auto"{detect(&text).or_else(||detect(context)).or_else(||detect(history)).unwrap_or(if worker.service=="local"{"auto"}else{""})}else{from};
         if source.is_empty(){bail!("Source language uncertain; choose it in Caption translation.");}
         let (translated,engine)=if source==to {(text,"original")}else{
             let job=Job{audio:None,id:seq,lang:source.into(),text,targets:vec![to.to_owned()]};

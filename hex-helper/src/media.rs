@@ -121,12 +121,22 @@ pub(crate) fn profiles() -> Vec<(PathBuf, V)> {
 fn cuda_root(h: &Path) -> PathBuf {
     h.join(".local/share/tihulu-tv-center/cuda-faster-whisper")
 }
-fn cuda_ready(h: &Path) -> bool {
+fn standalone_cuda()->Option<PathBuf>{crate::runtime::selected(&data().join("faster-whisper-runtime-v1"))}
+pub fn enable_faster()->Result<V>{
+    ensure!(cfg!(target_os="linux")||cfg!(target_os="windows"),"CUDA Faster-Whisper requires Linux or Windows with NVIDIA CUDA");
+    ensure!(profiles().iter().any(|(_,cfg)|["model.bin","config.json","tokenizer.json"].iter().all(|n|turbo(cfg).join(n).is_file())), "No complete local Faster-Whisper Turbo model found");
+    let packages=if cfg!(target_os="linux"){vec!["faster-whisper>=1.1,<2","ctranslate2>=4.5,<5","nvidia-cublas-cu12>=12,<13","nvidia-cudnn-cu12>=9,<10"]}else{vec!["faster-whisper>=1.1,<2","ctranslate2>=4.5,<5"]};
+    crate::runtime::setup(&data().join("faster-whisper-runtime-v1"),&packages,
+        "import faster_whisper,ctranslate2,numpy;assert ctranslate2.get_cuda_device_count()>0",1500)?;
+    Ok(json!({"ready":true,"reused":true}))
+}
+fn media_cuda_ready(h: &Path) -> bool {
     let rt = cuda_root(h);
     rt.join(".tihulu-owned-faster-whisper-cuda").is_file()
         && executable(&rt.join("bin/python3"))
         && package().is_some()
 }
+fn cuda_ready(h:&Path)->bool{media_cuda_ready(h)||standalone_cuda().is_some()}
 fn turbo(cfg: &V) -> PathBuf {
     PathBuf::from(cfg.s("model_dir")).join("faster-whisper-models/large-v3-turbo")
 }
@@ -182,9 +192,26 @@ pub(crate) fn package() -> Option<PathBuf> {
     })
 }
 fn cuda_command(model: &Path) -> Result<Command> {
+    if !profiles().iter().any(|(h,cfg)|turbo(cfg)==model&&media_cuda_ready(h)){
+        let py=standalone_cuda().context("Enable Faster-Whisper CUDA in AI Market")?;
+        let mut c=Command::new(&py);
+        c.args(["-I","-u","-c",include_str!("faster.py")]).arg(model);
+        let mut libs=vec![];
+        if let Some(rt)=py.parent().and_then(Path::parent){
+            for dir in fs::read_dir(rt.join("lib")).into_iter().flatten().flatten() {
+                for lib in ["cudnn","cublas"]{
+                    let p=dir.path().join("site-packages/nvidia").join(lib).join("lib");
+                    if p.is_dir(){libs.push(p)}
+                }
+            }
+        }
+        if let Some(paths)=env::var_os("LD_LIBRARY_PATH"){libs.extend(env::split_paths(&paths));}
+        c.env("LD_LIBRARY_PATH",env::join_paths(libs)?).env("HF_HUB_OFFLINE","1").env("TRANSFORMERS_OFFLINE","1").env_remove("HEX_HELPER_MODEL_KEY");
+        return Ok(c);
+    }
     let (h, _) = profiles()
         .into_iter()
-        .find(|(h, cfg)| turbo(cfg) == model && cuda_ready(h))
+        .find(|(h, cfg)| turbo(cfg) == model && media_cuda_ready(h))
         .context("No installed CUDA runtime for this model profile")?;
     let p = package().context(
         "Set TIHULU_MEDIA_PACKAGE to the trusted folder containing tv_center and textcenter.",
@@ -281,7 +308,6 @@ pub fn inventory() -> V {
         dirs.push(h.join(".local/share/tihulu-tv-center/models"));
         let faster = turbo(cfg);
         let ready = [
-            ".tihulu-verified-faster-whisper-turbo",
             "model.bin",
             "config.json",
             "tokenizer.json",
@@ -908,10 +934,9 @@ pub fn test_gpu(cfg: &V, english: bool) -> Result<V> {
     }
     let mut dec = Decoder::new(&cfg)?;
     if let Runner::Cuda(worker) = &dec.runner {
-        let result: V = serde_json::from_str(&output(
-            cuda_command(&worker.model)?.arg("--selftest"),
-            180,
-        )?)?;
+        let (rc,out,err)=command(cuda_command(&worker.model)?.arg("--selftest"),180,None)?;
+        ensure!(rc==0,"CUDA test failed: {}",plain(err.lines().last().unwrap_or("Missing or incompatible CUDA libraries"),260));
+        let result:V=serde_json::from_str(&out)?;
         ensure!(
             result.yes("cuda_tested"),
             "The CUDA runtime did not confirm a test decode"
