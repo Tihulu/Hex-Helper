@@ -228,3 +228,24 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 #creator.cloudConnector #reviewDock{display:none}
 .deckControls select{max-width:180px;width:auto;font-size:13px;padding:6px}
 @media(max-width:720px){#reviewDock{max-height:none;padding:10px}#reviewDock #editText{flex-basis:100%}}
+
+#scopeBadge:empty{display:none}
+#scopeBadge{color:var(--teal);max-width:175px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+#versions{display:flex;gap:5px;flex-wrap:wrap;max-height:88px;overflow:auto}
+#versions button{white-space:normal;overflow-wrap:anywhere}
+#creator:not(.cloudConnector){width:min(1460px,97vw);height:96dvh}
+#reviewDock{border-top:1px solid #3b5f5b;background:#141e23}
+#reviewDock .reviewRow{position:sticky;bottom:-13px;z-index:1;background:#141e23;padding-block:6px}
+#reviewDock #editText{background:#0e161b;border-color:#416159}
+#reviewDock #reviewOptions{padding-bottom:4px}
+#reviewDock:has(details[open]) .reviewRow{border-top:1px solid var(--line)}
+#makeTabs button.on{box-shadow:inset 0 -2px var(--teal)}
+@media(min-width:696px) and (max-width:950px){
+ .makeGrid{grid-template-columns:228px minmax(0,1fr)}
+ #makeFields{padding:10px}
+ #reviewDock{max-height:55%;padding:7px 10px}
+ #reviewDock .reviewRow{bottom:-7px}
+ #makeTabs button{font-size:12px;padding:6px}
+ #generateBar{padding:9px}
+}
+@media(max-width:695px){#reviewDock .reviewRow{position:static}#makeTabs{flex-wrap:wrap}}

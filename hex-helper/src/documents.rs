@@ -664,8 +664,9 @@ fn slides(d: &V, override_id: &str) -> Result<Vec<u8>> {
     let theme = Theme::named(if override_id.is_empty() { d.s("theme") } else { override_id });
     let mut pages = vec![json!({"title":d["title"],"body":d["summary"]})];
     let mut sec = d["sections"].rows().to_vec();
+    for (i,s) in sec.iter_mut().enumerate(){s["origin"]=json!(i+1);}
     if !d["actions"].rows().is_empty() {
-        sec.push(json!({"title":labels(d)[1],"points":d["actions"]}))
+        sec.push(json!({"origin":99,"title":labels(d)[1],"points":d["actions"]}))
     }
     if !d["web"].rows().is_empty() {
         sec.push(json!({"title":labels(d)[3],"points":d["web"].rows().iter().enumerate().map(|(i,x)|format!("[W{}] {} · {}",i+1,x.s("title"),x.s("url"))).collect::<Vec<_>>()}))
@@ -760,8 +761,11 @@ fn slides(d: &V, override_id: &str) -> Result<Vec<u8>> {
             .filter(|x| !x.is_empty())
             .map(|x| format!("<a:p><a:r><a:t>{}</a:t></a:r></a:p>", escape(x)))
             .collect::<String>();
+        let origin=s.n("origin");
+        let has_note=usize::from(!s.s("notes").is_empty());
+        let has_body=usize::from(!s.s("body").is_empty());
         let notes = format!(
-            r#"<p:notes {ATTR}><p:cSld><p:spTree>{GROUP}<p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>{text}</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>"#
+            r#"<p:notes {ATTR}><p:cSld name="Hex12-{origin}-{has_note}-{has_body}"><p:spTree>{GROUP}<p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/>{text}</p:txBody></p:sp></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:notes>"#
         );
         put(&mut z, &format!("ppt/{note}"), &notes)?;
         put(

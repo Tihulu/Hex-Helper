@@ -174,7 +174,7 @@ def exercise(page, model, home):
         assert revised["sources"] == passages
 
 
-def run():
+def run(scenario=exercise):
     with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0), Model) as model:
         home = Path(tmp)
         env = dict(os.environ, HOME=tmp, XDG_DATA_HOME=str(home / "data"),
@@ -199,7 +199,7 @@ def run():
                 page.on("dialog", lambda prompt: prompt.accept())
                 page.set_default_timeout(7000)
                 page.goto(f"http://127.0.0.1:{info['port']}/#{info['token']}")
-                exercise(page, model, home)
+                scenario(page, model, home)
                 assert not errors, errors
                 browser.close()
         finally:

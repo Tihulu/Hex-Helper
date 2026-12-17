@@ -39,6 +39,7 @@ function modelDiscoveryPanel(row,chip){
   if(managed){maker.hub=await api("connections");$("runner").value="gguf"}
   maker.ready=true;setProvider();$("makeModel").value=m.id;
   populateModelPicker("makeChoices","makeModel",entries);
+  if(!managed)await persist();
   syncResearch();
   status(tr("Selected for Assistant and Create","Asistan ve Üret için seçildi")+" · "+(m.label||m.id)+" · 127.0.0.1:"+port)
  }
@@ -81,7 +82,7 @@ function modelDiscoveryPanel(row,chip){
   for(const item of v.items){
    const r=row(disk,item.name,size(item.size)+" · "+item.path.replace(setup.home,"~"));
    if(item.managed)chip(r,"Hex Helper");
-   useButton(r,item)
+   if(v.runtime)useButton(r,item);else chip(r,"llama-server "+tr("required","gerekli"),false)
   }
  }
  task(localActions,tr("Scan GGUF files","GGUF dosyalarını tara"),scan,"primary");

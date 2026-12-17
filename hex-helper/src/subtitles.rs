@@ -923,11 +923,13 @@ pub fn translate_text(h: &crate::providers::Hub, a: &V) -> Result<V> {
     ensure!(matches!(service,"offline"|"argos"|"nllb"|"madlad"),"Choose a text translation engine");
     let assets = Assets::scan(Path::new(""));
     let cancel = AtomicBool::new(false);
+    let mut skipped=Vec::new();
     for kind in ["argos","nllb","madlad"] {
         if service != "offline" && service != kind { continue; }
         if let Some(idx)=assets.profile(kind,from,to) {
             let route = if idx < assets.profiles.len() {"Media Center runtime"} else {"Hex Helper runtime"};
-            let failure = |e:anyhow::Error|anyhow!("{kind} · {route} · {e}. Check the model files or repair the runtime in AI Market.");
+            let failure = |e:anyhow::Error|anyhow!("{kind} · {route} · {e}. See AI Market for diagnostics.");
+            let attempt=(|| -> Result<V> {
             let mut worker = assets.worker(kind, idx, a.s("performance")).map_err(failure)?;
             let mut remaining=text;
             let mut output=Vec::new();
@@ -939,9 +941,19 @@ pub fn translate_text(h: &crate::providers::Hub, a: &V) -> Result<V> {
                 if source.trim().is_empty(){continue;}
                 output.push(worker.request(from, to, &source, &cancel).map_err(failure)?);
             }
-            return Ok(json!({"text":output.join("\n"),"engine":kind,"source":from}));
+            Ok(json!({"text":output.join("\n"),"engine":kind,"source":from,"device":if kind=="argos" {"cpu"} else {worker.device.as_str()},"skipped":skipped}))
+            })();
+            match attempt {
+                Ok(v)=>return Ok(v),
+                Err(e)=>{
+                    let msg=e.to_string().to_lowercase();
+                    if service!="offline" || ["memory","signal: 9","cancel","timed out","token limit"].iter().any(|k|msg.contains(k)){return Err(e)}
+                    skipped.push(e.to_string())
+                }
+            }
         }
     }
+    if !skipped.is_empty(){bail!("{}",skipped.join(" · "))}
     bail!("No usable text translation model for {from} → {to}. Open AI Market to enable or download a compatible language pair.")
 }
 pub fn local_worker() -> Result<()> {
@@ -973,12 +985,13 @@ pub fn local_worker() -> Result<()> {
 }
 
 struct Worker {
+    device:String,
     active: Option<LineWorker>,
     legacy: Option<Command>,
 }
 impl Worker {
     fn direct(worker: LineWorker) -> Self {
-        Self {active: Some(worker), legacy: None}
+        Self {device:String::new(),active: Some(worker), legacy: None}
     }
     fn start(kind: &str, package: &Path, profile: &Profile, performance: &str) -> Result<Self> {
         let mut command = Command::new(profile.runtime.join("bin/python3"));
@@ -1022,14 +1035,16 @@ impl Worker {
             } else {None}
         };
         if let Some(worker) = direct {
-            return Ok(Self {active: Some(worker), legacy: Some(command)});
+            return Ok(Self {device:String::new(),active: Some(worker), legacy: Some(command)});
         }
         Ok(Self::direct(LineWorker::translation(&mut command)?))
     }
     fn request(&mut self, from: &str, to: &str, text: &str, cancel: &AtomicBool) -> Result<String> {
-        let run = |worker: &mut LineWorker| -> Result<String> {
+        let device=&mut self.device;
+        let mut run = |worker: &mut LineWorker| -> Result<String> {
             let data = json!({"source":from,"target":to,"text":text});
             let response = worker.request(data, Some(cancel), 120)?;
+            if matches!(response.s("device"),"cpu"|"cuda"|"mps"){*device=response.s("device").into()}
             let translated = response.s("translated").trim();
             if translated.is_empty() {
                 // A third party worker can echo private data in its error field.

@@ -954,13 +954,13 @@
     if(r.epoch!==s.epoch)return;
     if(r.error)return fail(s,r.error);
     if(r.event==="signal"){
-     s.lastSignal=performance.now();
+     s.lastSignal=globalThis.performance.now();
      s.silent=r.silent?s.silent+1:0;
      s.delayed=r.dropped;
      if(!r.silent&&!r.dropped&&!s.speechAt)s.speechAt=s.lastSignal;
      return
     }
-    s.speechAt=0;s.lastSignal=performance.now();s.lag=r.lag||0;
+    s.speechAt=0;s.lastSignal=globalThis.performance.now();s.lag=r.lag||0;
     const end=Math.round(Math.max(s.playAt+100,s.v.currentTime*1000-s.lag*s.v.playbackRate));
     accept(s,r,Math.max(Math.round(s.playAt),end-Math.round(3000*s.v.playbackRate)),end)
    },e=>fail(s,e),"monitor");

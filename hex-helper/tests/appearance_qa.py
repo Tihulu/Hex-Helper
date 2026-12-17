@@ -21,7 +21,7 @@ SHIM = """() => {
  chrome.tabs={query:async()=>[{id:1}],sendMessage:async(id,data)=>new Promise(resolve=>
   listener(data,{id:"test",url:chrome.runtime.getURL("popup.html")},resolve))};
  chrome.scripting={executeScript:async()=>{}};
- window.HexTransport={probe:async()=>({info:{version:"0.11.9"},mode:"flatpak"})};
+ window.HexTransport={probe:async()=>({info:{version:"0.12.0"},mode:"flatpak"})};
  const track=clip.addTextTrack("subtitles","Türkçe","tr");
  track.mode="showing";track.addCue(new VTTCue(0,30,"Gece bizim."));
  window.track=track;
@@ -193,8 +193,8 @@ pathlib.Path(a[a.index('-of')+1]+'.txt').write_text('Test')
         wait_desktop(page)
         # Cloud connection is discoverable before adding any model.
         page.locator("#batch").evaluate("b=>b.click()")
-        translation = page.get_by_label("Translation engine / model", exact=True)
-        document = page.get_by_label("Document model", exact=True)
+        translation = page.get_by_role("combobox", name="Translation engine / model", exact=True)
+        document = page.get_by_role("combobox", name="Document model", exact=True)
         assert translation.locator('option[value="cloud-connect"]').count() == 1
         assert document.locator('option[value="cloud-connect"]').count() == 1
         prior = document.input_value()
@@ -223,7 +223,7 @@ pathlib.Path(a[a.index('-of')+1]+'.txt').write_text('Test')
         assert translation.input_value() == "cloud:1"
         page.evaluate("closeDialog()")
         page.locator("#translationDesk").evaluate("b=>b.click()")
-        studio_model = page.get_by_label("Translation engine / model", exact=True)
+        studio_model = page.get_by_role("combobox", name="Translation engine / model", exact=True)
         assert studio_model.locator('option[value="cloud-connect"]').count() == 1
         assert studio_model.locator('option[value="cloud:2"]').count() == 1
         page.evaluate("closeDialog()")
@@ -234,7 +234,7 @@ pathlib.Path(a[a.index('-of')+1]+'.txt').write_text('Test')
         page.locator(".marketTabs button").nth(1).click()
         assert page.locator(".modelRow").count()==7
         shot(page,"catalog")
-        page.locator(".marketTabs button").nth(2).click()
+        page.locator(".marketTabs button").filter(has_text="GPU").click()
         page.locator(".marketPane button").nth(1).click()
         page.locator(".marketNotice").filter(has_text="GPU · CUDA").wait_for()
         shot(page,"gpu")

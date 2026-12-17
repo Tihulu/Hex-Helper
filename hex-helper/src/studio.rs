@@ -254,6 +254,7 @@ pub fn validate(d: &V) -> Result<V> {
     let language = d.req("lang").unwrap_or("en");
     lang(language)?;
     let sources = strings(&d["sources"], 3200, 1000)?;
+    ensure!(sources.len()==d["sources"].rows().len(),"Empty source passage. Fix the source list and verify citation numbers.");
     let web = research(&d["web"])?;
     ensure!(
         sources.iter().map(|s| s.chars().count()).sum::<usize>() <= 100000,
@@ -824,6 +825,12 @@ pub fn compose(h: &Hub, a: &V, progress: impl Fn(usize, usize, &str) -> Result<(
 #[derive(Default)]
 pub struct Queue(Mutex<Option<(String, V)>>);
 impl Queue {
+    pub fn peek(&self, ticket:&str)->Result<V>{
+        let guard=self.0.lock().unwrap();
+        let (id,v)=guard.as_ref().context("Generation expired")?;
+        ensure!(id==ticket,"Unknown job");
+        Ok(v.clone())
+    }
     pub fn active(&self) -> bool {
         self.0
             .lock()

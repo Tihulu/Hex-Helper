@@ -68,6 +68,7 @@ def check(home, env, connection):
         assert remote.locator("#model").input_value() == "offline"
         remote.fill("#script", "Record the sample. Measure the echo. Compare the results.")
         remote.select_option("#output", "slides")
+        remote.route("**/api/production", lambda route: route.abort("internetdisconnected"), times=1)
         remote.click("#generate")
         remote.wait_for_selector("#actions")
         assert remote.locator("#auto").is_disabled()

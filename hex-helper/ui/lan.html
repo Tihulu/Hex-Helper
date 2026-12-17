@@ -94,8 +94,8 @@ p:last-child{margin-bottom:0}
   <aside class="panel section">
    <fieldset id="setup" class="section">
     <div class="row"><h2 class="grow" data-tr="Kaynak metin">Source script</h2>
-     <input type="file" id="file" accept=".txt,.md,.srt,.vtt,text/plain" hidden>
-     <button id="choose" data-tr="Metin dosyası aç">Open text file</button></div>
+     <input type="file" id="file" accept=".txt,.md,.srt,.vtt,.json,text/plain" hidden>
+     <button id="choose" data-tr="Metin veya proje aç">Open text or project</button></div>
     <div><label for="script" data-tr="Tam metin veya transkript">Full text or transcript</label>
      <textarea id="script" maxlength="90000" spellcheck="false" dir="auto"></textarea>
      <div class="row"><span class="hint grow" id="count"></span></div></div>
@@ -131,6 +131,8 @@ p:last-child{margin-bottom:0}
     </details>
     <button class="primary" id="generate" data-tr="Oluştur">Create</button>
    </fieldset>
+   <p id="dirty" role="status" hidden data-tr="Kaynak değişti. Güncel metin için yeniden oluştur.">Source changed. Regenerate to include the new text.</p>
+   <button id="recover" hidden data-tr="İşleme yeniden bağlan">Resume job</button>
    <p class="hint" id="privacy"></p>
    <div class="row"><p id="status" role="status" class="grow"></p><button id="cancel" hidden data-tr="Durdur">Stop</button></div>
   </aside>
@@ -186,7 +188,10 @@ let turkish=navigator.language.startsWith("tr");
 const tr=(en,tr)=>turkish?tr:en;
 const labels=Array.from(document.querySelectorAll("[data-tr]"),node=>[node,node.textContent]);
 function status(text="",bad=false){$("status").textContent=text;$("status").classList.toggle("bad",bad)}
+let dirty=false,pendingJob=null;
+window.addEventListener("beforeunload",e=>{if(dirty||busy||pendingJob){e.preventDefault();e.returnValue=true}});
 function update(){
+ $("dirty").hidden=!project||project.source===val("script");
  const model=val("model")==="local";
  $("count").textContent=val("script").length.toLocaleString()+" / 90,000";
  $("generate").disabled=!val("script").trim();
@@ -233,16 +238,35 @@ async function connect(){
 }
 $("pair").onsubmit=e=>{e.preventDefault();secret=val("token").trim();$("token").value="";connect()};
 $("disconnect").onclick=()=>{secret="";location.replace("/")};
-$("model").onchange=$("script").oninput=$("edit").oninput=update;
+$("model").onchange=update;
+$("script").oninput=$("edit").oninput=()=>{dirty=true;update()};
 $("choose").onclick=()=>$("file").click();
 $("file").onchange=async()=>{
  const file=$("file").files[0];$("file").value="";if(!file)return;
  try{
+  if(/\.json$/i.test(file.name)){
+   if(file.size>2400000)throw Error(tr("Project too large","Proje çok büyük"));
+   const data=JSON.parse(await file.text());
+   if(data.version!==1||!data.draft)throw Error(tr("Invalid project","Geçersiz proje"));
+   if(!confirm(tr("Validate this project on the host and open it?","Projeyi sunucuda doğrulayıp açmak istiyor musun?")))return;
+   const draft=await api("draft",{draft:data.draft});
+   const source=draft.sources.join("\n");
+   if(busy)return;
+   previous=project;project={draft,source,output:val("output")};page=0;
+   $("script").value=source;$("title").value=draft.title;$("target").value="0";dirty=false;render();update();status();return
+  }
   if(file.size>360000)throw Error(tr("Choose a smaller text file.","Daha küçük bir metin dosyası seç."));
-  const text=await file.text();
+  let text=await file.text();
+  if(/\.(srt|vtt)$/i.test(file.name)){
+   text=text.replace(/^\uFEFF/,"").replace(/\r/g,"").split(/\n[ \t]*\n+/).flatMap(block=>{
+    const lines=block.split("\n"),i=lines.findIndex(x=>/\d{2}:\d{2}[.,]\d+\s+-->/.test(x));
+    return i<0?[]:lines.slice(i+1).map(s=>s.replace(/<[^>]+>/g,"").trim()).filter(Boolean)
+   }).join("\n");
+   if(!text)throw Error(tr("No subtitle cues","Altyazı bulunamadı"))
+  }
   if(text.length>90000||text.includes("\0"))throw Error(tr("Choose text up to 90,000 characters.","En fazla 90.000 karakterlik metin seç."));
   if(!busy&&(!val("script").trim()||confirm(tr("Replace the source text?","Kaynak metin değiştirilsin mi?")))){
-   $("script").value=text;update();status()
+   $("script").value=text;dirty=true;update();status()
   }
  }catch(e){status(e.message,true)}
 };
@@ -289,7 +313,7 @@ function restore(){
  $("target").value="0";page=0;render();status(tr("Restored.","Geri yüklendi."))
 }
 $("undo").onclick=restore;
-$("theme").onchange=()=>{project.draft.theme=val("theme");render()};
+$("theme").onchange=()=>{dirty=true;project.draft.theme=val("theme");render()};
 async function job(task){
  if(busy)return;
  busy=true;cancel=false;$("setup").disabled=$("actions").disabled=$("disconnect").disabled=true;
@@ -299,7 +323,8 @@ async function job(task){
 async function compose(action){
  const source=val("script"),refine=action!=="new",provider=val("model"),output=refine?project.output:val("output");
  if(!source.trim())throw Error(tr("Add the full script first.","Önce tam metni ekle."));
- if(refine&&!confirm(tr("Send the full script and current draft to the host model?","Tam metin ve mevcut taslak sunucudaki modele gönderilsin mi?")+"\n"+host.model))return;
+ if(pendingJob)throw Error(tr("Resume the pending job first.","Önce bekleyen işleme yeniden bağlan."));
+ if(refine&&!confirm(tr("Send the full script and current draft to the host model?","Tam metin ve mevcut taslak sunucudaki modele gönderilsin mi?")+"\n"+host.model+" · "+$("target").selectedOptions[0].textContent))return;
  const size=Number(val("size"));
  if(!refine&&(!Number.isInteger(size)||size<1||size>12))throw Error(tr("Use 1–12 sections.","1–12 bölüm seç."));
  const designSlides=output==="slides",designWeb=output==="web";
@@ -307,7 +332,7 @@ async function compose(action){
   enhancements:designSlides?["slides","visuals"]:designWeb?["interactive","visuals"]:[]};
  if(refine){
   Object.assign(args,{finishDeck:true,allowFullScript:true,refine:project.draft,lockTheme:$("lockTheme").checked});
-  if(action==="edit")Object.assign(args,{editRequest:val("edit").trim(),targetSection:Number(val("target"))});
+  args.targetSection=Number(val("target"));if(action==="edit")args.editRequest=val("edit").trim();
  }else{
   Object.assign(args,{title:val("title"),lang:provider==="offline"?"auto":val("language"),size,
    mode:provider==="offline"?"general":val("mode"),guidance:provider==="offline"?"":val("guidance")})
@@ -316,10 +341,29 @@ async function compose(action){
  status(progress+"…");$("cancel").hidden=false;
  if(innerWidth<=860)$("cancel").scrollIntoView({block:"nearest"});
  const {ticket}=await api("compose",args);
+ pendingJob={ticket,provider,source,output,refine,action,designSlides,progress};
+ return collect()
+}
+$("recover").onclick=()=>job(collect);
+async function collect(){
+ const {ticket,provider,source,output,refine,action,designSlides,progress}=pendingJob;
+ let failures=0;$("recover").hidden=true;$("cancel").hidden=false;
  while(true){
   await new Promise(resolve=>setTimeout(resolve,provider==="offline"?80:660));
   const stopping=cancel;
-  const result=await api("production",{ticket,cancel:stopping});
+  let result;
+  try{result=await api("production",{ticket,cancel:stopping,retain:true});failures=0}
+  catch(e){
+   if(/expired|unknown job/i.test(e.message)){pendingJob=null;throw e}
+   if(++failures>4){$("recover").hidden=false;throw e}
+   status(tr("Reconnecting…","Yeniden bağlanıyor…"));await new Promise(r=>setTimeout(r,500*failures));continue
+  }
+  if(result.state!=="running"){
+   pendingJob=null;
+   if(!stopping)for(let attempt=0;attempt<3;attempt++){
+    try{await api("production",{ticket,cancel:true});break}catch{}
+   }
+  }
   if(cancel&&!stopping&&result.state==="running")continue;
   if(cancel||result.state==="cancelled"){status(tr("Stopped. A request already in progress may still finish.","Durduruldu. Başlamış bir istek tamamlanabilir."));return}
   if(result.state==="running"){status(progress+" · "+Math.max(1,result.step)+" / "+result.total);continue}
@@ -331,11 +375,11 @@ async function compose(action){
    }
    throw Error(tr("No usable draft returned.","Kullanılabilir bir taslak alınamadı."))
   }
-  previous=project;project={draft:result.draft,source,output};
+  dirty=true;previous=project;project={draft:result.draft,source,output};
   if(!project.draft.theme)project.draft.theme=designSlides?"ink":"paper";
   if(action==="edit")$("edit").value="";
   page=action==="edit"?Number(val("target")):0;
-  $("target").value="0";if(!refine)$("formats").value=output;
+  if(!refine){$("target").value="0";$("formats").value=output}
   render();
   const warnings=result.warnings||[];
   status([result.editMessage||tr("Ready. Review before sharing.","Hazır. Paylaşmadan önce kontrol et."),...warnings].join(" · "),warnings.length>0);
@@ -347,12 +391,13 @@ $("auto").onclick=()=>job(()=>compose("auto"));
 $("apply").onclick=()=>job(()=>compose("edit"));
 $("cancel").onclick=()=>{cancel=true};
 $("download").onclick=()=>job(async()=>{
+ if(project.source!==val("script")&&!confirm(tr("Download the previous draft without the changed source?","Değişen kaynak olmadan önceki taslak indirilsin mi?")))return;
  const draft=project.draft,format=val("formats");
  status(tr("Preparing download…","İndirme hazırlanıyor…"));
  const file=await api("download",{draft,format,theme:draft.theme});
  const bytes=Uint8Array.from(atob(file.data),ch=>ch.charCodeAt(0));
  const url=URL.createObjectURL(new Blob([bytes],{type:file.mime}));
- const link=el("a");link.href=url;link.download=file.name;document.body.append(link);link.click();link.remove();
+ const link=el("a");link.href=url;link.download=file.name;document.body.append(link);link.click();link.remove();if(format==="draft"&&val("script")===project.source)dirty=false;
  setTimeout(()=>URL.revokeObjectURL(url),60000);status(file.name)
 });
 translate();if(secret)connect()

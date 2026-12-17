@@ -241,7 +241,7 @@ function render(){
  $("title").disabled=selected;
  $("setup").hidden=selected;$("detail").hidden=!selected;
  $("stage").textContent=live?tr("Live session","Canlı oturum"):selected?tr("History","Geçmiş"):tr("New session","Yeni oturum");
- set("state",stateLabel(state));$("state").classList.toggle("hot",state==="recording");
+ set("state",!selected&&audio.error?tr("Check input","Girişi kontrol et"):stateLabel(state));$("state").classList.toggle("hot",state==="recording");
  set("timer",session?.source==="file"?"– – : – –":clock(live?job.elapsed:session?.duration));
  set("modeInfo",live?((job.lag>1?job.lag+" s · ":"")+(job.backend||"Hex")):
    selected?session?.backend||"Hex CLI":val("speechEngine")==="media"?"Whisper · "+val("compute").toUpperCase():(val("mode")==="clips"||val("language")||val("stt")?"Hex CLI":"Hex · "+tr("Local","Yerel")));
@@ -277,7 +277,8 @@ function render(){
     selected?"":tr("Start recording or transcribe a file to see text here.","Metni burada görmek için kayıt başlat veya bir dosya seç."));
  const error=!connected?tr("Connection lost. Reopen Hex Helper.","Bağlantı kesildi. Hex Helper'ı tekrar aç."):
     session?.error||(!selected?(audio.error||(val("speechEngine")!=="media"&&!audio.cli&&!audio.api?tr("Open Hex and load a speech model.","Hex'i aç ve bir konuşma modeli yükle."):"")):"");
- $("issue").hidden=!error;set("issue",error);
+ $("fixInputs").hidden=!connected||selected||!audio.error;
+ $("issue").hidden=!error;set("issue",error===audio.error&&error?tr(error,"Ses girişi bulunamadı. PipeWire ve ses aygıtlarını kontrol et. Dosyadan deşifre kullanılabilir."):error);
  const path=session?.path||val("folder")+"  /  "+format.toUpperCase();
  set("path",path);$("path").title=path;
  $("run").disabled=sending||!rows.length;
@@ -559,6 +560,37 @@ async function diagnostics(){
  if(!active())button(box,tr("Quit engine","Motoru kapat"),async()=>{await api("shutdown");closeDialog();window.close()},"outline full")
 }
 function bind(){
+ action("studioDesk",()=>openMaker());
+ action("researchDesk",async()=>{
+  await openMaker();if(maker.busy)return;
+  showPanel("source");$("researchBox").open=true;$("researchBox").scrollIntoView({block:"start"});$("researchQuery").focus()
+ });
+ action("libraryDesk",()=>{
+  const box=dialog(tr("Library","Arşiv"));
+  const actions=el("div",null,"workspaceActions");box.append(actions);
+  for(const [id,en,tu] of [["import","Transcribe","Deşifre"],["batch","File queue","Dosya kuyruğu"],["make","Open project","Proje aç"]])
+   button(actions,tr(en,tu),async()=>{closeDialog();if(id==="make"){await openMaker();if(!maker.busy)$("loadDoc").click()}else $(id).click()});
+  const q=field(box,tr("Search all recordings","Kayıtlarda ara"),"");
+  const list=el("div",null,"files");box.append(list);
+  let serial=0;
+  async function search(offset=0){
+   const seq=++serial,results=await api("list",{query:q.value,offset});
+   if(serial!==seq)return;
+   list.replaceChildren();
+   if(!results.length)list.append(el("p",tr("No recordings","Kayıt yok")));
+   for(const s of results)button(list,s.title+" · "+labelDate(s.created),()=>{closeDialog();return openSession(s.id)},"");
+   if(offset)button(list,tr("Previous","Önceki"),()=>search(offset-100));
+   if(results.length===100)button(list,tr("Next","Sonraki"),()=>search(offset+100))
+  }
+  q.oninput=()=>search().catch(failure);q.focus();return search()
+ });
+ action("settingsDesk",()=>{
+  const box=dialog(tr("Settings","Ayarlar"));
+  for(const id of ["diagnostics","shortcuts","openAI","captionStyle","captionTranslation","market"]){
+   button(box,$(id).textContent.trim(),()=>{closeDialog();$(id).click()},"outline full")
+  }
+ });
+ action("fixInputs",()=>$("refresh").click());
  studioBind();makeBind();
  action("record",()=>ongoing()?control("stop"):view?newSession():start());
  action("pause",()=>control(job.state==="paused"?"resume":"pause"));
@@ -682,7 +714,7 @@ function draw(){
  for(let i=0;i<n;i++){
    const x=(i+.5)*w/n,t=i/n;
    const amp=live?(peaks[peaks.length-n+i]||0)/100:
-     (.16+.67*Math.sin(t*12-.35)**4+.12*Math.sin(t*30)**2)*(.21+.74*Math.abs(Math.sin(17*i+Math.sin(i*12))));
+     0;
    const y=Math.max(.4,Math.min(.47,.44*amp)*h);
    c.globalAlpha=live?1:(session ? .55 : .82);
    c.beginPath();c.moveTo(x,h*.5-y);c.lineTo(x,h*.5+y);c.stroke()

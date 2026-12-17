@@ -36,7 +36,7 @@ function refreshCount(){
  $("createDoc").disabled=maker.busy||maker.researchBusy||!text.trim()||text.length>90000;
 }
 function replaceSource(source,title){
- $("docSource").value=source;$("docTitle").value=title||"";refreshCount();showPanel("source")
+ if(maker.draft)$("reviewScript").value=source;$("docSource").value=source;$("docTitle").value=title||"";refreshCount();showPanel("source")
 }
 function snapshotText(){
  return visibleRows().map(r=>(session?.source==="mic"?"["+clock(r.start)+"] ":"")+
@@ -327,7 +327,7 @@ async function generate(refine=false,forceResearch=false,request=""){
   if(!await researchTranscript(true))return;
  }
  if(refine&&kind==="offline")throw Error(tr("Connect a model to enhance the existing draft.","Mevcut taslağı geliştirmek için model bağla."));
- const previous=refine?maker.draft:null;
+ const previous=refine?selectedEvidence(maker.draft,sourceArgs().web):null;
  const during=kind!=="offline"&&(forceResearch||$("researchDuring").checked);
  const illustrate=kind!=="offline"&&$("illustrate").checked;
  const images=illustrate?maker.images.approve(1):{};
@@ -363,7 +363,7 @@ async function generate(refine=false,forceResearch=false,request=""){
         "Model düz metin döndürdü. Bölümleri gözden geçir ve düzenle. Tam yanıt aşağıda."),true)
     }else{
      maker.draft=state.draft;maker.raw="";
-     if(during||refine){maker.sources=(maker.draft.web||[]).map(item=>({item,on:true}));paintSources()}
+     if(during||refine||maker.draft.web?.length){maker.sources=(maker.draft.web||[]).map(item=>({item,on:true}));paintSources()}
      makeStatus(kind==="offline"?tr("Sentence selection ready. Edit before sharing.","Cümle seçkisi hazır. Paylaşmadan önce düzenleyebilirsin."):
         tr("Draft ready. Verify the claims against source excerpts.","Taslak hazır. İddiaları kaynak satırlarıyla karşılaştır."))
     }
@@ -489,10 +489,12 @@ function chapters(d){
  const pages=[{title:d.title,body:d.summary,points:[],notes:"",refs:[]}];
  const parts=[...d.sections];
  if(d.actions.length)parts.push({title:tr("Next steps","Sonraki adımlar"),points:d.actions,notes:"",refs:[]});
+ if(d.web?.length)parts.push({title:tr("References","Kaynaklar"),points:d.web.map((w,i)=>"[W"+(i+1)+"] "+w.title+" · "+w.url),notes:"",refs:[]});
  for(const s of parts){
   const lines=s.points.length?s.points:[s.body];
-  for(let n=0;n<lines.length;n+=4)pages.push({...s,visual:n?null:s.visual,photo:n||s.visual?null:s.photo,points:lines.slice(n,n+4),
-   title:s.title+(lines.length>4?" · "+(1+n/4):"")})
+  const step=["concept","comparison"].includes(s.visual?.kind)?lines.length:4;
+  for(let n=0;n<lines.length;n+=step)pages.push({...s,visual:n?null:s.visual,photo:n||s.visual?null:s.photo,points:lines.slice(n,n+step),
+   title:s.title+(lines.length>step&&n?" · "+(1+n/step):"")})
   if(s.visual&&s.photo)pages.push({...s,visual:null,points:[s.photo.alt||s.body]})
  }
  return pages
@@ -611,15 +613,18 @@ function savePanel(body,d){
  const theme=field(box,tr("Slide theme","Sunum teması"),maker.theme,studioThemes());
  const append=el("label",null,"flexLine");const cb=el("input");cb.type="checkbox";
  append.append(cb,el("span",tr("Append cited source excerpts","Atıf yapılan kaynak satırlarını sona ekle")));box.append(append);
- const name=field(box,tr("File name","Dosya adı"),d.title);
- const folder=field(box,tr("Destination","Hedef klasör"),maker.folder||folderOfSession());
- controlButton(box,tr("Browse folders","Klasör seç"),()=>choose("directory",folder.value,p=>folder.value=p),"outline");
+ const memo=maker.saveForm??={};
+ const name=field(box,tr("File name","Dosya adı"),memo.name??d.title);
+ const folder=field(box,tr("Destination","Hedef klasör"),memo.folder??(maker.folder||folderOfSession()));
+ name.oninput=()=>memo.name=name.value;folder.oninput=()=>memo.folder=folder.value;cb.checked=!!memo.append;cb.onchange=()=>memo.append=cb.checked;
+ controlButton(box,tr("Browse folders","Klasör seç"),()=>choose("directory",folder.value,p=>memo.folder=folder.value=p),"outline");
  const hint=el("p",null,"fineprint");box.append(hint);
  const update=()=>{
   maker.output=kind.value;
   theme.parentElement.hidden=!["slides","web"].includes(kind.value);
   append.hidden=!["report","markdown","web"].includes(kind.value);
-  hint.textContent=kind.value==="draft"?tr("Includes all source text. Reopen this JSON via Open.",
+  hint.textContent=kind.value==="web"&&d.sections.some(s=>["bar","line"].includes(s.visual?.kind))?
+   tr("Numeric charts may be omitted on reopen without evidence. Save editable JSON too.","Kanıt yoksa geri açarken sayısal grafikler atlanabilir. Düzenlenebilir JSON da kaydet."):kind.value==="draft"?tr("Includes all source text. Reopen this JSON via Open.",
     "Tüm kaynak metni içerir. JSON dosyasını Aç düğmesiyle tekrar yükleyebilirsin."):
    kind.value==="handoff"?tr("Saves a development brief. OpenCode is never launched automatically.",
     "Görev dosyası kaydedilir. OpenCode kendiliğinden çalışmaz."):
@@ -691,7 +696,18 @@ async function loadSourceFile(){
  if(ppt||html||/\.json$/i.test(file.name)){
   if(maker.draft&&!confirm(tr("Replace the open draft?","Açık taslak değiştirilsin mi?")))return;
   const raw=ppt?await importPowerPoint(file,val("makeLang")):parseSavedProject(await file.text(),tr);
-  const draft=await api("draft",{draft:raw});
+  let draft=await api("draft",{draft:raw}),unverified=0;
+  // HTML deliberately excludes private sources. Revalidate recovered charts as examples.
+  if(html){
+   raw.sections.forEach((s,i)=>{
+    if(!draft.sections[i]?.visual&&["bar","line"].includes(s.visual?.kind)){
+     s.visual.illustrative=true;
+     s.visual.caption=tr("Verify values against the original source. ","Değerleri özgün kaynakla doğrula. ")+(s.visual.caption||"");
+     unverified++;
+    }
+   });
+   if(unverified)draft=await api("draft",{draft:raw});
+  }
   if(maker.busy||!$("creator").open)return;
   resetReview();maker.draft=draft;maker.previous=null;maker.researchReceipt=[];maker.reviewIds=[];maker.designReceipt="";
   maker.page=0;maker.files=[];maker.raw="";maker.theme=draft.theme||"ink";
@@ -701,7 +717,7 @@ async function loadSourceFile(){
   const dropped=raw.sections.filter((s,i)=>s.visual&&!draft.sections[i].visual).length;
   makeStatus((ppt?tr("Imported slide text and notes. Diagrams are flattened. Attach the full script below.","Slayt metinleri ve notlar alındı. Şemalar metin olarak aktarıldı. Aşağıdan tam metni ekle."):
     html?tr("HTML may contain only excerpts. Attach the full script below.","HTML yalnız alıntı içerebilir. Aşağıdan tam metni ekle."):
-    tr("Project loaded.","Proje açıldı."))+(dropped?tr(" Unsupported figures omitted: "," Atlanan doğrulanamayan grafikler: ")+dropped:""),!!dropped);
+    tr("Project loaded.","Proje açıldı."))+(unverified?tr(" Check chart values against the source."," Grafik değerlerini kaynakla doğrula."):"")+(dropped?tr(" Unsupported figures omitted: "," Atlanan doğrulanamayan grafikler: ")+dropped:""),!!(dropped||unverified));
   if(ppt||html){$("reviewScript").value="";$("reviewOptions").open=true;refreshReview()}
  }else{
   const data=await file.text();
@@ -775,8 +791,15 @@ function makeBind(){
  hook("findModelFile",()=>choose("gguf",setup.home,p=>$("modelFile").value=p));hook("runModel",runModel);
  hook("redact",async()=>{
   const data=await api("prepare",{...sourceArgs(),guidance:val("instructions"),mask:true});
+  if(maker.draft){
+   maker.previous=maker.draft;maker.draft=maskProject(maker.draft);
+   maker.scope=maker.draft.sections[Number(val("reviewTarget"))-1]||null;maker.reviewFor=maker.draft;
+   maker.scriptFor=maker.draft;refreshReview()
+  }
+  maker.sources=maskProject(maker.sources);paintSources();
+  for(const id of ["editText","researchQuery"])$(id).value=maskProject(val(id));
   $("docTitle").value=data.title;$("docSource").value=data.source;$("instructions").value=data.guidance;
-  if(maker.draft)$("reviewScript").value=data.source;
+  if(maker.draft)$("reviewScript").value=maskProject(val("reviewScript")||data.source);
   refreshCount();makeStatus(tr("Check the masked text. Names, unusual numbers and other identifiers may remain.",
    "Maskelenen metni kontrol et. Adlar, alışılmadık numaralar ve başka tanımlayıcılar kalabilir."))
  });
@@ -878,6 +901,7 @@ function sourceLink(item,i){
 const researchOptions=[["researchWiki","wiki","Wikipedia"],["researchCrossref","crossref","Crossref"],["researchOpenAIRE","openaire","OpenAIRE Graph"],["researchOpenAI","openai","OpenAI Web Search"]];
 const enhancementOptions=[["enhanceEvidence","evidence"],["enhanceExamples","examples"],["enhanceCompare","compare"],["enhanceSlides","slides"],["enhanceWeb","interactive"],["enhanceVisuals","visuals"]];
 function syncResearch(){
+ $("reviewAuto").textContent=modelKind()==="offline"||!val("makeModel").trim()?tr("Select model","Model seç"):tr("Auto Enhance","Otomatik geliştir");
  const available=canUseNativeSearch(providerArgs());
  $("researchOpenAI").disabled=!available;if(!available)$("researchOpenAI").checked=false;
  set("researchOpenAIHint",available?tr("If supported by selected model · plan or API usage","Seçili model destekliyorsa · plan veya API kullanımı"):tr("Connect an OpenAI model (account or API key)","OpenAI modeli bağla (hesap veya API anahtarı)"));
@@ -924,7 +948,7 @@ function paintSources(){
  for(const x of maker.sources){
   const row=el("section"),label=el("label"),check=el("input");
   check.type="checkbox";check.checked=x.on;check.disabled=maker.busy;
-  check.onchange=()=>{if(maker.busy){check.checked=x.on;return}x.on=check.checked;paintSources()};
+  check.onchange=()=>{if(maker.busy){check.checked=x.on;return}if(check.checked&&count>=16){check.checked=false;return makeStatus(tr("Choose up to 16 sources","En fazla 16 kaynak seç"),true)}x.on=check.checked;paintSources()};
   label.append(check,el("span",tr("Use this source","Kaynağı kullan")));
   const link=sourceLink(x.item,x.on?++index:"");if(!x.on)link.textContent=x.item.title+" ↗";
   row.append(label,el("small",researchOptions.find(([,e])=>e===x.item.engine)?.[2]||tr("Saved source","Kayıtlı kaynak"),"sourceProvider"),link,el("p",x.item.text));target.append(row)

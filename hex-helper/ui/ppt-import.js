@@ -37,9 +37,9 @@ async function importPowerPoint(file,lang="auto"){
  const lists=all(deck,p,"sldIdLst");
  if(lists.length!==1)throw invalid();
  const order=all(lists[0],p,"sldId");
- if(!order.length||order.length>15)throw Error(tr("Choose 1–15 slides including the cover.","Kapak dahil 1–15 slayt seç."));
+ if(!order.length||order.length>64)throw Error(tr("Choose 1–64 slides including the cover.","Kapak dahil 1–64 slayt seç."));
  const links=relations("ppt/_rels/presentation.xml.rels");
- const seen=new Set(),pages=[];
+ const seen=new Set(),pages=[],actions=[];
  let photos=0;
  const text=doc=>{
   const out=[],boxes=all(doc,"*","txBody");
@@ -69,13 +69,15 @@ async function importPowerPoint(file,lang="auto"){
   const slide=xml("ppt/slides/"+name,"sld");
   const rels="ppt/slides/_rels/"+name+".rels";
   const refs=parts[rels]?relations(rels):new Map();
-  let notes=[],hasNotes=false;
+  let notes=[],hasNotes=false,meta=null;
   for(const target of refs.values()){
    if(target.type!==r+"/notesSlide")continue;
    const suffix=target.target.match(/^(?:\.\.\/|\/ppt\/)(notesSlides\/notesSlide[0-9]+\.xml)$/)?.[1];
    if(!suffix||hasNotes)throw invalid();
    hasNotes=true;
-   notes=text(xml("ppt/"+suffix,"notes")).flatMap(b=>b.lines)
+   const doc=xml("ppt/"+suffix,"notes");
+   meta=/^Hex12-(\d+)-([01])-([01])$/.exec(all(doc,p,"cSld")[0]?.getAttribute("name"));
+   notes=text(doc).flatMap(b=>b.lines)
   }
   const boxes=text(slide);
   const hex=boxes[0]?.lines.join(" ")==="HEX HELPER / JARVIS"&&/^\d+ \/ \d+$/.test(boxes[1]?.lines.join(" "));
@@ -112,11 +114,21 @@ async function importPowerPoint(file,lang="auto"){
    const color=all(slide,p,"bg")[0]?.getElementsByTagNameNS(a,"srgbClr")[0]?.getAttribute("val");
    page.theme=({"101B26":"ink","F8F5EC":"paper","EEF3E7":"forest","241A32":"dusk","06293E":"ocean"})[color]
   }
+  if(hex&&meta){
+   if(meta[1]==="99"){actions.push(...notes);continue}
+   page.originalBody=meta[3]==="1"?notes[Number(meta[2])]:"";
+   page.notes=meta[2]==="1"?notes.slice(0,1):[];
+   if(pages.length&&meta[1]==="0")continue;
+   const earlier=pages.find(x=>x.origin===meta[1]);
+   if(earlier){if(page.photo)earlier.photo=page.photo;else earlier.lines.push(...lines);continue}
+   page.origin=meta[1]
+  }
   pages.push(page)
  }
+ if(pages.length>15)throw Error(tr("Choose up to 14 content sections.","En fazla 14 içerik bölümü seç."));
  const cover=pages[0];
- const sections=(pages.length>1?pages.slice(1):pages).map(({title,lines,notes,photo,hex})=>{
-  const body=lines.join("\n")||notes.join("\n")||title;
+ const sections=(pages.length>1?pages.slice(1):pages).map(({title,lines,notes,photo,hex,originalBody})=>{
+  const body=originalBody||lines.join("\n")||notes.join("\n")||title;
   // Hex Helper renders point numbers as separate shapes. Keep all diagram
   // labels in the body while recovering the actual slide bullets for preview.
   const bullets=[];
@@ -125,7 +137,7 @@ async function importPowerPoint(file,lang="auto"){
   const points=items.length<=6&&items.every(s=>Array.from(s).length<=450)?items:[];
   return {title,body,points,notes:notes.join("\n"),photo}
  });
- const summary=[...cover.lines,...cover.notes.filter(line=>!cover.lines.includes(line))].join("\n")||cover.title;
+ const summary=cover.originalBody||[...cover.lines,...cover.notes.filter(line=>!cover.lines.includes(line))].join("\n")||cover.title;
  // The slide text and notes are draft content, never transcript evidence.
- return {title:cover.title,summary,sections,lang,theme:cover.theme,sources:[],web:[],actions:[]}
+ return {title:cover.title,summary,sections,lang,theme:cover.theme,sources:[],web:[],actions}
 }

@@ -107,3 +107,33 @@ fn create_private(root: &Path, packages: &[&str], imports: &str, timeout: u64) -
     if result.is_err(){let _=fs::remove_dir_all(root);}
     result
 }
+
+// Only previously verified, unselected Hex Helper repairs are eligible.
+pub fn retired(remove:bool)->Result<V>{
+    fn size(path:&Path)->u64 {
+        fs::read_dir(path).into_iter().flatten().flatten().map(|e|{
+            match e.file_type(){
+                Ok(t) if t.is_dir()=>size(&e.path()),
+                Ok(t) if t.is_file()=>e.metadata().map_or(0,|m|m.len()),
+                _=>0,
+            }
+        }).sum()
+    }
+    let mut count=0;let mut bytes=0u64;
+    for name in ["translation-runtime-v1","neural-runtime-v1"]{
+        let root=data().join(name);
+        let Ok(current)=read_json(&root.with_extension("repair.json")) else {continue};
+        let active=current.s("id");
+        if active.len()!=16 || !active.bytes().all(|c|c.is_ascii_hexdigit()) ||
+            selected(&root)!=Some(interpreter(&root.with_extension(format!("repair-{active}")))){continue}
+        for e in fs::read_dir(data())?.flatten(){
+            let file=e.file_name();let file=file.to_string_lossy();
+            let Some(id)=file.strip_prefix(&format!("{name}.repair-")) else {continue};
+            if id==active || id.len()!=16 || !id.bytes().all(|c|c.is_ascii_hexdigit()) ||
+                !e.file_type()?.is_dir() || !e.path().join(".hex-ready").is_file(){continue}
+            count+=1;bytes+=size(&e.path());
+            if remove {fs::remove_dir_all(e.path())?}
+        }
+    }
+    Ok(json!({"count":count,"bytes":bytes}))
+}

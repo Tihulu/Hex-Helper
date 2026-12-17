@@ -10,13 +10,18 @@
 </head>
 <body>
 <aside id="rail">
-  <div class="brand"><img src="/icon.svg" width="36" alt=""><div>Hex Helper<small>JARVIS</small></div></div>
-  <div class="nav">
-    <button id="new" class="new"><i data-icon="plus"></i><span data-tr="Yeni oturum">New session</span></button>
-    <button id="batch"><i data-icon="stack"></i><span data-tr="Dosya kuyruğu">Batch files</span></button>
-    <button id="meetingDesk"><i data-icon="captions"></i><span data-tr="Toplantı">Meeting</span></button>
-    <button id="translationDesk"><i data-icon="globe"></i><span data-tr="Çeviri">Translate</span></button>
-    <button id="import"><i data-icon="import"></i><span data-tr="Dosyayı yazıya çevir">Transcribe file</span></button>
+  <div class="brand"><img src="/icon.svg" width="36" alt=""><div>Hex Helper<small>STUDIO · 0.12</small></div></div>
+  <div class="nav routes">
+    <button id="new" class="new"><i data-icon="mic"></i><span data-tr="Kayıt">Record</span></button>
+    <button id="libraryDesk"><i data-icon="stack"></i><span data-tr="Arşiv">Library</span></button>
+    <button id="studioDesk"><i data-icon="file"></i><span data-tr="Stüdyo">Studio</span></button>
+    <button id="researchDesk"><i data-icon="search"></i><span data-tr="Araştırma">Research</span></button>
+    <button id="market"><i data-icon="spark"></i><span>AI Market</span></button>
+    <button id="integration" title="LAN · OpenCode &amp; MCP"><i data-icon="plug"></i><span data-tr="Bağlantılar">Connections</span></button>
+    <button id="settingsDesk"><i data-icon="sliders"></i><span data-tr="Ayarlar">Settings</span><b class="light" id="lamp"></b></button>
+  </div>
+  <div class="quickRail">
+    <button id="import"><i data-icon="import"></i><span data-tr="Dosya aç">Import</span></button>    <button id="meetingDesk"><i data-icon="captions"></i><span data-tr="Toplantı">Meeting</span></button>
   </div>
   <section class="library">
     <div class="eyebrow"><span data-tr="Geçmiş">History</span><button id="reload" data-tip="Refresh|Yenile"><i data-icon="refresh"></i></button></div>
@@ -24,12 +29,11 @@
     <button id="memory"><i data-icon="stack"></i><span data-tr="Geçmişe sor">Ask history</span></button>
     <div id="history"></div>
   </section>
-  <div class="nav foot">
-    <button id="market"><i data-icon="spark"></i><span>AI Market</span></button>
-    <button id="shortcuts"><i data-icon="keys"></i><span data-tr="Kısayollar">Shortcuts</span></button>
-    <button id="openAI"><i data-icon="spark"></i><span data-tr="Bulut modeli bağla">Connect cloud model</span></button>
-    <button id="integration"><i data-icon="plug"></i>LAN · OpenCode &amp; MCP</button>
-    <button id="diagnostics"><i data-icon="pulse"></i><span data-tr="Motor durumu">Engine status</span><b class="light" id="lamp"></b></button>
+  <div class="quickRail railTools">
+    <button id="batch"><i data-icon="stack"></i><span data-tr="Kuyruk">Queue</span></button>    <button id="translationDesk"><i data-icon="globe"></i><span data-tr="Çeviri">Translate</span></button>
+  </div>
+  <div hidden>
+    <button id="diagnostics"><i data-icon="pulse"></i><span data-tr="Motor durumu">Engine status</span></button>    <button id="shortcuts"><i data-icon="keys"></i><span data-tr="Kısayollar">Shortcuts</span></button>    <button id="openAI"><i data-icon="spark"></i><span data-tr="Bulut modeli bağla">Connect cloud model</span></button>
   </div>
 </aside>
 <main>
@@ -62,7 +66,7 @@
         </div>
       </div>
       <div class="notice" id="quiet" hidden></div>
-      <div id="issue" hidden role="alert"></div>
+      <div id="issue" hidden role="alert"></div><button id="fixInputs" hidden class="outline" data-tr="Girişleri yenile">Refresh inputs</button>
       <section id="paper">
         <div class="paperHead">
           <h1 data-tr="Transkript">Transcript</h1><span id="count"></span><div class="spacer"></div>
@@ -373,13 +377,14 @@
               <label><span data-tr="Düzenleme kapsamı">Apply edits to</span><select id="reviewTarget"></select></label>
               <label class="flexLine"><input type="checkbox" id="reviewLock"><span data-tr="Mevcut temayı koru">Keep current theme</span></label>
               <label class="flexLine"><input type="checkbox" id="reviewPhotos"><span data-tr="En fazla iki görsel ekle veya değiştir">Add or replace up to two images</span></label>
+              <button id="reviewPreview" data-tr="Gönderilecek metni incele">Preview text for review</button>
               <div id="reviewImageControls" hidden></div>
               <label class="flexLine"><input type="checkbox" id="reviewResearch"><span data-tr="Model Kaynak sekmesinde seçilen sağlayıcılarda araştırma yapsın">Research online using providers selected in Source</span></label>
             </div>
           </div>
         </details>
-        <details id="reviewHistory" hidden><summary data-tr="Düzenleme geçmişi">Edit history</summary><div id="reviewLog"></div></details>
-        <div class="reviewRow">
+        <details id="reviewHistory" hidden><summary data-tr="Düzenleme geçmişi">Edit history</summary><div id="versions"></div><div id="reviewLog"></div></details>
+        <div class="reviewRow"><button id="scopeBadge" class="outline"></button>
           <textarea id="editText" maxlength="1600" rows="1" data-ph="Ask for a change, e.g. shorten the opening|Bir değişiklik iste, örneğin girişi kısalt"></textarea>
           <button id="reviewApply" class="outline" data-tr="Uygula">Apply</button>
           <button id="reviewAuto" class="primary" data-tr="Otomatik geliştir">Auto Enhance</button>

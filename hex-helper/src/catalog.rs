@@ -19,9 +19,14 @@ pub fn busy() -> bool {
 fn destination() -> PathBuf { data().join("text-models") }
 
 fn gguf(source: &Path) -> bool {
-    let mut h = [0; 8];
+    let mut h = [0; 24];
     source.is_file() && File::open(source).and_then(|mut f| f.read_exact(&mut h)).is_ok()
-        && &h[..4] == b"GGUF" && matches!(u32::from_le_bytes(h[4..].try_into().unwrap()), 2|3)
+        && &h[..4] == b"GGUF" && {
+            let tensors=u64::from_le_bytes(h[8..16].try_into().unwrap());
+            let fields=u64::from_le_bytes(h[16..24].try_into().unwrap());
+            let len=source.metadata().map(|m|m.len()).unwrap_or(0);
+            tensors>0 && fields>0 && tensors<len/24 && fields<len/12
+        } && matches!(u32::from_le_bytes(h[4..8].try_into().unwrap()), 2|3)
 }
 
 fn single_model(name: &str) -> bool {
@@ -368,13 +373,14 @@ mod tests {
     fn scan_checks_magic_and_handles_snapshot_aliases() {
         let tmp=env::temp_dir().join(hex_id(16));
         fs::create_dir_all(tmp.join("snapshots/v1")).unwrap();
-        fs::write(tmp.join("snapshots/v1/example.gguf"),b"GGUF\x03\0\0\0").unwrap();
+        fs::write(tmp.join("snapshots/v1/example.gguf"),[b"GGUF\x03\0\0\0".as_slice(), &1u64.to_le_bytes(), &1u64.to_le_bytes(), &[0;96]].concat()).unwrap();
+        fs::write(tmp.join("short.gguf"),b"GGUF\x03\0\0\0").unwrap();
         fs::write(tmp.join("not.gguf"),b"definitely not GGUF").unwrap();
-        fs::write(tmp.join("ignored.bin"),b"GGUF\x03\0\0\0").unwrap();
+        fs::write(tmp.join("ignored.bin"),[b"GGUF\x03\0\0\0".as_slice(), &1u64.to_le_bytes(), &1u64.to_le_bytes(), &[0;96]].concat()).unwrap();
         #[cfg(unix)]
         {
             fs::create_dir(tmp.join("blobs")).unwrap();
-            fs::write(tmp.join("blobs/hash"),b"GGUF\x02\0\0\0").unwrap();
+            fs::write(tmp.join("blobs/hash"),[b"GGUF\x02\0\0\0".as_slice(), &1u64.to_le_bytes(), &1u64.to_le_bytes(), &[0;96]].concat()).unwrap();
             for name in ["first.gguf","second.gguf"] {
                 std::os::unix::fs::symlink("../../blobs/hash",tmp.join("snapshots/v1").join(name)).unwrap();
             }

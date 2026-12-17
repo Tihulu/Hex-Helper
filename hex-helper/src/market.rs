@@ -256,6 +256,9 @@ pub fn install(v: &V) -> Result<V> {
         }
     }
     let _guard = Guard;
+    if id=="inspect-repairs" || id=="clean-repairs" {
+        return crate::runtime::retired(id=="clean-repairs" && v.yes("confirmed"))
+    }
     let inv = media::inventory();
     let stage = Stage(private(data().join(format!(".market-{}", hex_id(12))))?);
     if id == "gpu-runtime" {

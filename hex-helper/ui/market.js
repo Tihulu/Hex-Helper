@@ -23,7 +23,9 @@ function marketInstallPrompt(id,summary){
     tr("Install the PyTorch/Transformers runtime and selected pinned model if missing? This may require several GB and take a long time.","Eksikse PyTorch/Transformers motoru ve seçili sabit model sürümü kurulsun mu? Birkaç GB gerekebilir, uzun sürebilir."));
   return parts.filter(Boolean).join("\n\n")||tr("Verify and enable the existing local model?","Mevcut yerel model doğrulanıp etkinleştirilsin mi?");
 }
+const marketResults=new Map();
 async function openMarket(){
+ let currentFields=[],pending=[],testing=false,stopTests=false,testMode="light";
  const body=dialog("AI Market"),wrap=el("div",null,"aiMarket");
  body.append(wrap);
  const banner=el("div",null,"marketHeader"),tabs=el("div",null,"marketTabs");
@@ -65,35 +67,45 @@ async function openMarket(){
  }
  async function testTranslation(id,source,target,engine){
   if(inProgress)return;
+  const profile=testMode==="light"?"light":currentFields[4]?.value||"auto";
   inProgress=true;issue={id,text:tr("Testing actual translation…","Gerçek çeviri deneniyor…")};message(issue.text);renderMarket();
   const examples={tr:"Merhaba, bugün hava çok güzel.",en:"Hello, the weather is very nice today.",de:"Hallo, heute ist das Wetter sehr schön.",fr:"Bonjour, il fait très beau aujourd’hui."};
   try{
-   const r=await api("translate-text",{source,target,engine,performance:"light",text:examples[source]||"Hello."});
+   const r=await api("translate-text",{source,target,engine,performance:profile,text:examples[source]||"Hello."});
    if(!r.text?.trim())throw Error(tr("Empty translation","Boş çeviri"));
-   issue={id,text:r.text,ok:true};message(engine+" · "+r.text)
+   const device=r.device?.toUpperCase()||(profile==="light"?"CPU":"?");
+   issue={id,text:device+" · "+profile+" · "+r.text,ok:true};message(engine+" · "+r.text)
   }catch(e){
    const summary=setup.media.market;
    const files=engine==="argos"?summary.files?.[id]:summary.neural?.find(m=>m.id===engine)?.path;
    const hint=files?"":tr(" No complete standalone model was found. Check the original model and tokenizer files.",
      " Bağımsız motor için gerekli model dosyaları eksik. Model ve sözcük ayırıcı dosyalarını kontrol et.");
-   issue={id,text:e.message+hint,repair:files?(engine==="argos"?"repair-argos":"repair-neural"):null,failed:true};
+   const fileError=/cannot open|tokenizer|weight|model files missing/i.test(e.message);
+   const blocked=fileError||/memory|timed out|direction|token limit|signal: 9/i.test(e.message);
+   issue={id,text:e.message+hint+(fileError?tr(" Verify model files before repairing libraries."," Önce model dosyalarını doğrula."):""),repair:files&&!blocked?(engine==="argos"?"repair-argos":"repair-neural"):null,failed:true};
    message(issue.text,true)
   }
-  finally{inProgress=false;renderMarket()}
+  finally{inProgress=false;marketResults.set(id,{...issue,time:new Date().toLocaleTimeString()});renderMarket()}
  }
  function modelIssue(row,id){
-  if(issue?.id!==id)return;
+  const result=marketResults.get(id);const item=issue?.id===id?issue:result;
+  if(!item)return;
+  showResult(row,item)
+ }
+ function showResult(row,issue){
   const badge=row.querySelector(".ok");
   if(badge&&issue.failed){badge.textContent=tr("Test failed","Test başarısız");badge.className="off"}
   if(badge&&issue.ok)badge.textContent=tr("Test passed","Test başarılı");
-  row.children[0].append(el("small",issue.text,issue.ok?"":"modelIssue"));
+  row.children[0].append(el("small",(issue.time?issue.time+" · ":"")+issue.text,issue.ok?"":"modelIssue"));
   const repair=issue.repair;
   if(repair)button(row,tr("Repair runtime","Motoru onar"),()=>install(repair)).disabled=inProgress||active()
  }
  function renderMarket(){
   const m=setup.media||{},list=m.models||[],a=m.translation||{},summary=m.market||{items:[]};
   const known=Object.keys(summary.files||{}),pairs=[...new Set([...(a.pairs||[]),...known])];
-  const lock=inProgress||summary.busy;
+  const lock=inProgress||testing||summary.busy;
+  if(currentFields.length)pending=currentFields.map(x=>x.value);
+  currentFields=[];
   const auto=tr("Automatic","Otomatik");
   const ready=list.filter(model=>model.gpu||model.cpu);
   banner.replaceChildren();
@@ -135,6 +147,9 @@ async function openMarket(){
    }
    explain();provider.onchange=explain;
    const preset=field(pane,tr("Model profile","Model profili"),cfg.performance||"auto",profiles);
+   currentFields=[engine,compute,provider,english,preset];
+   currentFields.forEach((f,i)=>{if(pending[i]!=null&&Array.from(f.options||[]).some(x=>x.value===pending[i]))f.value=pending[i];f.disabled=lock});
+   explain();
    preset.onchange=()=>{engine.value="";english.value=""};
    const save=button(pane,tr("Use selected models","Seçili modelleri kullan"),async()=>{
     const chosen=ready.find(m=>m.id===engine.value);
@@ -162,6 +177,24 @@ async function openMarket(){
     modelIssue(r,"faster-whisper-runtime")
    }
    section(tr("Translation models","Çeviri modelleri"));
+   const tests=pairs.filter(k=>a.pairs?.includes(k)&&/^(en|tr|fr|de)-/.test(k)).map(k=>[k,...k.split("-"),"argos"]);
+   for(const name of ["nllb","madlad"])if(a[name])tests.push([name,"tr","en",name]);
+   const tools=el("div",null,"testTools");pane.append(tools);
+   const mode=field(tools,tr("Test mode","Deneme modu"),testMode,[["light",tr("Quick · CPU","Hızlı · CPU")],["profile",tr("Selected profile","Seçili profil")]]);
+   mode.onchange=()=>testMode=mode.value;mode.disabled=lock;
+   button(tools,testing?tr("Stop after this test","Bu testten sonra dur"):tr("Test all","Tümünü dene")+" · "+tests.length,async()=>{
+    if(testing){stopTests=true;return}
+    testing=true;stopTests=false;
+    try{for(const t of tests){if(stopTests||active()||!wrap.isConnected)break;await testTranslation(...t)}}
+    finally{testing=false;renderMarket()}
+   },"outline").disabled=!testing&&(!tests.length||lock||active());
+   button(tools,tr("Old runtimes","Eski motorlar"),async()=>{
+    const r=await api("market-install",{id:"inspect-repairs"});
+    if(!r.count)return message(tr("No retired runtimes.","Eski motor yok."));
+    if(confirm(r.count+" · "+Math.ceil(r.bytes/1048576)+" MiB — "+tr("Delete unused private repairs?","Kullanılmayan özel onarımlar silinsin mi?"))){
+     await api("market-install",{id:"clean-repairs",confirmed:true});message(tr("Cleaned.","Temizlendi."))
+    }
+   }).disabled=lock||active();
    if(a.whisperEnglish)chip(row(pane,"Whisper → EN",tr("Uses multilingual speech weights","Çok dilli ses modelini paylaşır")),installed);
    for(const key of pairs){
     const good=a.pairs?.includes(key);

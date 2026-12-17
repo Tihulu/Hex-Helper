@@ -25,7 +25,7 @@ for line in sys.stdin:
             continue
         with torch.inference_mode():
             out=model.generate(**enc,**kw,max_new_tokens=768,num_beams={"light":1,"medium":3,"performance":5}.get(profile,3))
-        result = {"translated":tok.batch_decode(out,skip_special_tokens=True)[0]}
+        result = {"device":device,"translated":tok.batch_decode(out,skip_special_tokens=True)[0]}
     except KeyError:
         result = {"reason":"language"}
     except Exception as exc:

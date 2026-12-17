@@ -167,7 +167,8 @@ impl Session {
         ensure!(a.is_object(), "Expected an object");
         ensure!(!self.stopped.load(SeqCst), "Session closed");
         match path {
-            "/api/status" => Ok(json!({"version":VERSION, "model":self.config.model, "busy":self.queue.active()})),
+            "/api/status" => Ok(json!({"version":VERSION, "model":self.config.model, "busy":self.ticket.lock().unwrap().is_some()})),
+            "/api/draft" => crate::studio::validate(&a["draft"]),
             "/api/compose" => {
                 let args = self.config.job_args(a)?;
                 let mut slot = self.ticket.lock().unwrap();
@@ -182,6 +183,9 @@ impl Session {
                 let (ticket, seen) = slot.as_mut().context("Job expired")?;
                 ensure!(a.req("ticket")? == ticket, "Unknown job");
                 *seen = Instant::now();
+                if a.yes("retain") && !a.yes("cancel") {
+                    return self.queue.peek(ticket);
+                }
                 let result = self.queue.poll(&a)?;
                 if result["state"] != "running" { *slot = None }
                 Ok(result)
@@ -282,7 +286,7 @@ fn read_request(mut input: impl Read, host: &str, secret: &str)
         || get("transfer-encoding").is_some() || get("expect").is_some() { return Err(DENIED) }
     if method=="GET" && path=="/" { return Ok((path,None)) }
     let auth = get("authorization").and_then(|a|a.strip_prefix("Bearer ")).ok_or(DENIED)?;
-    if method!="POST" || !matches!(path.as_str(),"/api/status"|"/api/compose"|"/api/production"|"/api/download")
+    if method!="POST" || !matches!(path.as_str(),"/api/status"|"/api/draft"|"/api/compose"|"/api/production"|"/api/download")
         || get("origin")!=Some(origin.as_str())
         || get("content-type").and_then(|s|s.split(';').next())!=Some("application/json")
         || secret.len()!=auth.len() || secret.bytes().zip(auth.bytes()).fold(0u8, |d,(a,b)| d|(a^b))!=0
