@@ -157,3 +157,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .creationTarget{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:10px;align-items:center}
 .creationTarget label{margin:0;font-weight:650;color:var(--text)}
 @media(max-width:500px){.creationTarget{grid-template-columns:1fr}}
+
+/* Dedicated model connection view reuses the authenticated provider controls. */
+#creator.cloudConnector{width:min(540px,95vw);height:min(760px,93dvh)}
+#creator.cloudConnector .makeGrid{display:flex;flex-direction:column}
+#creator.cloudConnector #makePanel{flex:1;border:0}
+#creator.cloudConnector #makeRight,#creator.cloudConnector #generateBar,#creator.cloudConnector #loadDoc,#creator.cloudConnector .creationOnly{display:none!important}
+#workspaceConnection{margin-top:16px;border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}
+.registeredModel{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:8px;padding:7px;margin:6px 0}
+.registeredModel span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}
+#connectorStatus{padding:10px;color:var(--teal);white-space:pre-wrap;overflow-wrap:anywhere}
+#connectorStatus.bad{color:#ffb4a2}

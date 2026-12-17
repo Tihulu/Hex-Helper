@@ -26,7 +26,7 @@
   <div class="nav foot">
     <button id="market"><i data-icon="spark"></i><span>AI Market</span></button>
     <button id="shortcuts"><i data-icon="keys"></i><span data-tr="Kısayollar">Shortcuts</span></button>
-    <button id="openAI"><i data-icon="spark"></i><span data-tr="OpenAI bağlantısı">Connect OpenAI</span></button>
+    <button id="openAI"><i data-icon="spark"></i><span data-tr="Bulut modeli bağla">Connect cloud model</span></button>
     <button id="integration"><i data-icon="plug"></i>OpenCode &amp; MCP</button>
     <button id="diagnostics"><i data-icon="pulse"></i><span data-tr="Motor durumu">Engine status</span><b class="light" id="lamp"></b></button>
   </div>
@@ -159,7 +159,7 @@
         <div class="sectionHead"><i data-icon="spark"></i><h2 data-tr="Eylemler">Actions</h2></div>
         <div class="quickActions"><button id="actionSummary" data-tr="Özet çıkar">Summarize</button><button id="actionSlides" data-tr="Sunum hazırla">Make slides</button><button id="actionReport" data-tr="Rapor çıkar">Write report</button>
         <button id="actionWeb" data-tr="İnteraktif site">Interactive site</button></div>
-        <button id="actionOpenAI" class="outline full"><i data-icon="plug"></i>OpenAI · ChatGPT / API</button>
+        <button id="actionOpenAI" class="outline full"><i data-icon="plug"></i><span data-tr="Bulut modeli bağla">Connect cloud model</span></button>
         <button id="makeFromAI" class="outline full"><i data-icon="stack"></i><span data-tr="Üretim stüdyosunu aç">Open creation studio</span></button>
         <div class="sectionHead"><i data-icon="spark"></i><h2 data-tr="Yerel model">Local model</h2></div>
         <div class="pair"><label><span data-tr="Sunucu">Server</span><select id="provider"><option value="1337">Jan</option><option value="11434">Ollama</option><option value="1234">LM Studio</option><option value="0" data-tr="Özel">Custom</option></select></label>
@@ -215,22 +215,22 @@
   <div class="makeGrid">
     <div id="makePanel">
       <fieldset id="makeFields">
-        <h2 data-tr="İçerik">Content</h2>
-        <label><span data-tr="Hazırlama biçimi">Writing style</span><select id="makeMode">
+        <h2 class="creationOnly" data-tr="İçerik">Content</h2>
+        <label class="creationOnly"><span data-tr="Hazırlama biçimi">Writing style</span><select id="makeMode">
           <option value="general" data-tr="Genel özet ve rapor">Brief and report</option>
           <option value="research" data-tr="Araştırma ve laboratuvar">Research and lab</option>
           <option value="class" data-tr="Ders ve çalışma notları">Lesson and study notes</option>
           <option value="decision" data-tr="Kararlar ve görevler">Decisions and tasks</option>
           <option value="engineering" data-tr="Yazılım ve OpenCode">Engineering and OpenCode</option>
         </select></label>
-        <div class="pair">
+        <div class="pair creationOnly">
           <label><span data-tr="Çıktı dili">Language</span><select id="makeLang">
             <option value="en">English</option><option value="tr">Türkçe</option><option value="de">Deutsch</option>
             <option value="fr">Français</option><option value="es">Español</option><option value="auto" data-tr="Kaynak dili">Original</option>
           </select></label>
           <label><span data-tr="Bölüm sınırı">Sections</span><input id="makeSize" type="number" min="1" max="12" value="5"></label>
         </div>
-        <hr>
+        <hr class="creationOnly">
         <div class="flexLine"><h2 data-tr="Model bağlantısı">Model connection</h2><div class="spacer"></div><span class="scope" id="cloudBadge"></span></div>
         <label><span data-tr="Sağlayıcı">Provider</span><select id="makeProvider">
           <option value="offline" data-tr="Çevrimdışı · cümle seçkisi">Offline · sentence selection</option>
@@ -254,7 +254,7 @@
           <button class="outline full" id="runModel"></button>
         </div>
         <label id="portLine"><span data-tr="Yerel port">Local port</span><input id="makePort" type="number" min="1" max="65535"></label>
-        <label id="keyLine"><span data-tr="API anahtarı · bu pencere">API key · this window</span>
+        <label id="keyLine"><span data-tr="API anahtarı · bu oturum">API key · this session</span>
           <input type="password" id="makeKey" autocomplete="off" data-ph="Paste key|Anahtarı yapıştır"></label>
         <div id="accountLine" hidden>
           <label id="accountSelect"><span data-tr="ChatGPT hesabı">ChatGPT account</span><select id="profile"></select></label>
@@ -274,7 +274,13 @@
         </div>
         <button id="apiSwitch" class="outline full" hidden></button>
         <p id="providerHint"></p>
+        <div id="workspaceConnection" hidden>
+          <p data-tr="Bu modeli dosya kuyruğu, çeviri ve belge üretiminde kullan. API anahtarı yalnız açık uygulama oturumunda tutulur.">Make this model available in File queue, Translation and document creation. API keys stay only in this open application session.</p>
+          <button id="saveWorkspaceModel" class="primary full" data-tr="Modeli çalışma alanına ekle">Add model to workspace</button>
+          <div id="workspaceModelList" aria-live="polite"></div>
+        </div>
       </fieldset>
+      <div id="connectorStatus" role="status" hidden></div>
       <div id="generateBar">
         <button id="createDoc" class="primary full"><i data-icon="spark"></i><span data-tr="Taslağı oluştur">Generate draft</span></button>
         <button id="cancelDoc" class="outline full" hidden data-tr="Üretimi durdur">Stop generation</button>

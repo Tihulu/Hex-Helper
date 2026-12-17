@@ -334,6 +334,21 @@ class Suite(unittest.TestCase):
             result=self.api("translate-text",engine="local",source="tr",target="de",text="Günaydın",port=port,model=Many.ids[8])
             self.assertEqual(result["text"],"Guten Morgen")
             self.assertEqual(self.api("research-plan",provider="local",port=port,query="test",model=Many.ids[8])["query"],"Guten Morgen")
+        # Cloud destination needs explicit approval and a compatible provider.
+        self.api("translate-text",400,engine="cloud",provider="openai",source="auto",target="de",text="Günaydın",model="model")
+        self.api("translate-text",400,engine="cloud",provider="local",allowCloud=True,source="auto",target="de",text="Günaydın",model="model")
+        self.api("translate-text",400,engine="cloud",provider="openai",allowCloud=True,source="auto",target="de",text="Günaydın",model="model")
+        self.api("translate-text",400,engine="cloud",provider="openai",allowCloud=True,source="tr",target="de",text="x"*6001,model="model")
+        with mock_server(Many) as port:
+            automatic=self.api("translate-text",engine="local",source="auto",target="de",text="Günaydın",port=port,model=Many.ids[8])
+            self.assertEqual(automatic["text"],"Guten Morgen")
+            self.assertEqual(automatic["source"],"auto")
+        one=self.api("save-translation",folder=str(self.root),title="Example",target="de",text="Guten Morgen")
+        two=self.api("save-translation",folder=str(self.root),title="Example",target="de",text="Anderer Text")
+        self.assertNotEqual(one["path"],two["path"])
+        self.assertEqual(Path(one["path"]).read_text(),"Guten Morgen")
+        self.assertEqual(Path(two["path"]).read_text(),"Anderer Text")
+        self.api("save-translation",400,folder=str(self.root),title="Example",target="../invalid",text="x")
         self.assertEqual(self.api("translate-text",engine="offline",source="tr",target="tr",text="Merhaba")["text"],"Merhaba")
         self.api("translate-text",400,engine="offline",source="tr",target="de",text="Merhaba")
         for value in ("auto","light","medium","performance"):
@@ -417,7 +432,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.0")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.1")
         desktop=self.root/"data/applications/io.github.Tihulu.HexHelper.desktop"
         self.assertIn(str(app),desktop.read_text())
         desktop_text=desktop.read_text()
@@ -866,7 +881,7 @@ for line in sys.stdin:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.11.0")
+        self.assertEqual(hello["version"],"0.11.1")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)

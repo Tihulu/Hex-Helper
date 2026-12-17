@@ -214,6 +214,18 @@ impl Service {
                 Ok(V::Array(h.catalog(&args)?.rows().iter().map(|r|r["id"].clone()).collect()))
             },
             "translate-text" => crate::subtitles::translate_text(h, &a),
+            "save-translation" => {
+                let text=a.req("text")?;
+                let target=a.req("target")?;
+                ensure!(crate::subtitles::TARGETS.split_whitespace().any(|v|v==target),"Unsupported target language");
+                ensure!((1..=1_000_000).contains(&text.chars().count()),"Translation exceeds the save limit");
+                let dir=folder(a.req("folder")?,true)?;
+                let title=format!("{} · translation ({target})",plain(a.req("title")?,100));
+                let (mut out,path)=new_file(&dir,&title,"txt")?;
+                out.write_all(text.as_bytes())?;
+                out.sync_data()?;
+                Ok(json!({"path":path}))
+            },
             "research-plan" => {
                 let query = plain(a.req("query")?, 350);
                 ensure!(!query.is_empty(), "Enter a topic");

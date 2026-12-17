@@ -74,7 +74,7 @@ function captionTranslationOptions(root,done){
  const mode=field(wrap,tr("Display","Görüntüleme"),cur.mode,[["original",tr("Original only","Yalnız orijinal")],["translated",tr("Translation only","Yalnız çeviri")],["both",tr("Original + translation","Orijinal + çeviri")]]);
  const source=field(wrap,tr("Spoken language","Konuşma dili"),cur.source,[["auto",tr("Auto-detect","Otomatik algıla")],...languages]);
  const target=field(wrap,tr("Target language","Hedef dil"),cur.target,languages);
- const engine=field(wrap,tr("Translation engine","Çeviri motoru"),cur.engine,engines);
+ const engine=field(wrap,tr("Translation engine","Çeviri motoru"),cur.engine,[...engines,["local",tr("Local chat model","Yerel sohbet modeli")]]);
  const status=el("small",null,"captionOptionStatus");wrap.append(status);
  const explain=()=>{
    const selected=engine.value,ready=setup.media?.translation||{};

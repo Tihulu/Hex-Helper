@@ -96,7 +96,13 @@ function translate(){
  $$("[data-ph]").forEach(n=>{n.placeholder=any(n.dataset.ph);n.setAttribute("aria-label",n.placeholder)});
  $$("[data-tip]").forEach(n=>{n.title=any(n.dataset.tip);n.setAttribute("aria-label",n.title)});
  $("lang").querySelector("span").textContent=language.toUpperCase();
- updateInputs();paintDevices();formatUI();renderHistory();renderRows();render();modelTarget()
+ populateSpeechLanguages();updateInputs();paintDevices();formatUI();renderHistory();renderRows();render();modelTarget()
+}
+function populateSpeechLanguages(){
+ const node=$("language"),selected=node.value||cfg.language||"";
+ node.replaceChildren(new Option(tr("Use Hex setting","Hex ayarı"),""),...languageChoices().map(([id,label])=>new Option(label,id)));
+ if(selected&&!["",...speechCodes,"auto"].includes(selected))node.add(new Option(selected,selected));
+ node.value=selected
 }
 function updateInputs(){
  for(const [id,list,preferred] of [["device",audio.devices||[],audio.default],["monitor",audio.monitors||[],audio.monitor]]){
@@ -315,7 +321,7 @@ async function control(op,args={}){
  if(op==="stop"&&floating)stopCaptionWork(floating);
  job=await api(op,args);if(view===job.id)await readPage();render();if(!active())await loadHistory()
 }
-async function choose(kind,initial,done){
+async function choose(kind,initial,done,keepOpen=false){
  const v=await api("choose",{kind,path:initial});
  if(!v.fallback){if(v.path)await done(v.path);return}
  const list=async path=>{
@@ -330,11 +336,11 @@ async function choose(kind,initial,done){
   for(const entry of dir.items){
    const b=button(files,entry.name,async()=>{
     if(entry.dir)await list(entry.path);
-    else{closeDialog();await done(entry.path)}
+    else{if(!keepOpen)closeDialog();await done(entry.path)}
    },"");
    const sym=el("i");sym.innerHTML=icon(entry.dir?"folder":"file");b.prepend(sym)
   }
-  if(kind==="directory")button(box,tr("Use this folder","Klasörü kullan"),async()=>{closeDialog();await done(dir.path)},"primary")
+  if(kind==="directory")button(box,tr("Use this folder","Klasörü kullan"),async()=>{if(!keepOpen)closeDialog();await done(dir.path)},"primary")
  };
  await list(v.path)
 }

@@ -303,3 +303,19 @@ kbd{background:#12171c;padding:3px 8px;border:1px solid #344148;border-radius:5p
 #content .modelRow,#content .marketGrid{min-width:0}
 @media(max-height:700px){.brand{height:64px}.nav{gap:2px;padding-bottom:8px}.nav button{padding-block:7px;min-height:34px}.foot{padding-block:6px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation-duration:0.01ms!important}}
+
+/* Workspace pipeline setup: readable independent stages and compact footer. */
+#modal:has(.workspaceForm),#modal:has(.workspaceSection){width:min(820px,96vw)}
+#modal:has(.workspaceForm) #content,#modal:has(.workspaceSection) #content{max-height:79vh}
+.workspaceForm{border:0;min-width:0;padding:0;margin:0}
+.workspaceSection{border:1px solid var(--line);border-radius:12px;padding:13px 15px;margin-bottom:12px;min-width:0;background:#171d23}
+.workspaceSection h3{margin:0 0 7px;font-size:14px;color:var(--text);font-weight:650}
+.workspaceGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px}
+.workspaceActions,.workspaceFooter{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center}
+#content .workspaceFooter .primary{width:auto;margin:0}
+.workspaceFooter{position:sticky;bottom:-24px;background:var(--surface);padding:9px 0;border-top:1px solid var(--line)}
+.workspaceSection select{min-width:0;max-width:100%;text-overflow:ellipsis}
+@media(max-width:550px){.workspaceSection{padding:10px}.workspaceGrid{grid-template-columns:1fr}.workspaceActions button{flex:1}.workspaceFooter button{flex:1}}
+
+.workspaceSection select{appearance:none;-webkit-appearance:none;background-color:#12161b;background-image:linear-gradient(45deg,transparent 50%,#a9b5c1 50%),linear-gradient(135deg,#a9b5c1 50%,transparent 50%);background-size:5px 5px,5px 5px;background-position:calc(100% - 15px) center,calc(100% - 10px) center;background-repeat:no-repeat;padding-right:25px}
+.workspaceSection select:disabled{opacity:.52}

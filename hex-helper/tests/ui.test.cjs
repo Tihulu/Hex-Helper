@@ -44,6 +44,7 @@ const handlers={
  production:()=>({state:"ready",draft:{title:"Örnek",summary:"Yazı",lang:"tr",actions:["Test"],sources:["Deneme"],
     sections:[{title:"Başlık",body:"İçerik",points:["Fikir"],notes:"Not",refs:[1]}]}}),
  "publish-file":()=>({path:"/test/report.docx"}),
+ "save-translation":a=>({path:"/test/translation-"+a.target+".txt"}),
  setup:()=>({settings,audio:{cli:true,api:true,devices:[{id:"d",name:"Mic"}]}}),
  status:()=>current,preferences:a=>Object.assign(settings,a.settings), list:()=>current.id?[session]:[],
  start:()=>current={...current,id:"aa",state:"recording",elapsed:1000,partial:true,draft:"Draft"},
@@ -291,24 +292,55 @@ const evaluate=s=>vm.runInContext(s,context);
  await fields.webTab.onclick();
  assert(fields.draftView.children.some(n=>n.className==="reportPage interactivePreview"));
  // The desktop queue runs two selected media paths serially and exports each.
+ const descendants=(root)=>[root,...root.children.filter(x=>x&&typeof x==="object").flatMap(descendants)];
+ const buttonNamed=(root,name)=>descendants(root).find(n=>n.nodeName==="button"&&n.textContent===name);
+ const fieldNamed=(root,name)=>descendants(root).find(n=>n.nodeName==="label"&&n.textContent===name)?.children[0];
  handlers.start=a=>current={id:"aa",state:"done",path:a.file};
  entries=[{seq:1,start:0,kind:"speech",text:"A transcribed sentence"}];
  await evaluate("openBatch()");
- const batch=fields.content.children;
- const paths=batch.find(n=>n.children.some(c=>c.nodeName==="textarea")).children[0];
+ const batch=fields.content;
+ const paths=descendants(batch).find(n=>n.nodeName==="textarea");
  paths.value="/test/first.mp4\n/test/second.wav";
- const start=batch.find(n=>n.nodeName==="button"&&["Start queue","Kuyruğu başlat"].includes(n.textContent));
+ const start=descendants(batch).find(n=>n.nodeName==="button"&&["Start queue","Kuyruğu başlat"].includes(n.textContent));
  const startCount=sent.filter(([op])=>op==="start").length;
  const exportCount=sent.filter(([op])=>op==="publish-file").length;
  await start.click();
  assert.equal(sent.filter(([op])=>op==="start").length-startCount,2);
  assert.equal(sent.filter(([op])=>op==="publish-file").length-exportCount,6);
  assert.deepEqual(sent.filter(([op])=>op==="start").slice(-2).map(([,a])=>a.file),["/test/first.mp4","/test/second.wav"]);
+ // Register independent cloud models, keep the current file paths, and select language/Whisper.
+ const connect=descendants(batch).find(n=>n.nodeName==="button"&&["Connect cloud model","Bulut modeli bağla"].includes(n.textContent));
+ await connect.click();
+ fields.makeProvider.value="openai";fields.makeModel.value="translate-model";fields.makeKey.value="test-key";
+ await fields.saveWorkspaceModel.onclick();
+ assert.equal(paths.value,"/test/first.mp4\n/test/second.wav");
+ assert.equal(evaluate("workspaceCloudModels.length"),1);
+ evaluate('registerWorkspaceCloud({provider:"gemini",model:"document-model",key:"test-other-key"})');
+ evaluate('setup.media={models:[{id:"/models/whisper-large.bin",name:"large",gpu:true,cpu:true}]}');
+ await evaluate("openBatch()");
+ const queue=fields.content;
+ descendants(queue).find(n=>n.nodeName==="textarea").value="/test/cloud.mp4";
+ const named=(a,b)=>fieldNamed(queue,a)||fieldNamed(queue,b);
+ named("Spoken language","Konuşma dili").value="de";
+ named("Whisper model","Whisper modeli").value="/models/whisper-large.bin";
+ named("Compute","İşlemci").value="gpu";
+ named("Translation engine / model","Çeviri motoru / modeli").value="cloud:1";
+ named("Translation target","Çeviri hedefi").value="tr";
+ named("Document model","Belge modeli").value="cloud:2";
+ await (buttonNamed(queue,"Start queue")||buttonNamed(queue,"Kuyruğu başlat")).click();
+ const lastStart=sent.filter(([op])=>op==="start").at(-1)[1];
+ assert.equal(lastStart.settings.language,"de");assert.equal(lastStart.settings.mediaModel,"/models/whisper-large.bin");assert.equal(lastStart.settings.compute,"gpu");
+ const translation=sent.filter(([op])=>op==="translate-text").at(-1)[1];
+ assert.equal(translation.provider,"openai");assert.equal(translation.model,"translate-model");assert.equal(translation.allowCloud,true);assert.equal(translation.source,"de");assert.equal(translation.target,"tr");
+ const doc=sent.filter(([op])=>op==="compose").at(-1)[1];
+ assert.equal(doc.provider,"gemini");assert.equal(doc.model,"document-model");assert.equal(doc.allowCloud,true);assert.equal(doc.source,"Translated A transcribed sentence");
+ const save=sent.filter(([op])=>op==="save-translation").at(-1)[1];
+ assert.equal(save.text,"Translated A transcribed sentence");assert(!("key" in save));
  await evaluate("openTranslation()");
- const trans=fields.content.children;
- const areas=trans.filter(n=>n.children.some(c=>c.nodeName==="textarea")).map(n=>n.children[0]);
+ const trans=fields.content;
+ const areas=descendants(trans).filter(n=>n.nodeName==="textarea");
  areas[0].value="Günaydın";
- await trans.find(n=>n.nodeName==="button"&&["Translate text","Metni çevir"].includes(n.textContent)).click();
+ await (buttonNamed(trans,"Translate text")||buttonNamed(trans,"Metni çevir")).click();
  assert.equal(areas[1].value,"Translated Günaydın");
  console.log("UI logic OK");
 })().catch(err=>{console.error(err);process.exitCode=1});

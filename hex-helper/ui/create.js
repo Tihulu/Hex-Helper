@@ -9,7 +9,7 @@ const remoteHosts={chatgpt:"OpenAI · ChatGPT",openai:"OpenAI API",gemini:"Googl
   deepseek:"DeepSeek API",router:"OpenRouter","router-account":"OpenRouter"};
 const loginTypes=["chatgpt","google-account","claude-account","router-account"];
 function makeStatus(msg="",error=false){
- const n=$("makeStatus");n.hidden=!msg;n.textContent=msg;n.className=error?"bad":""
+ const n=$(maker.connecting?"connectorStatus":"makeStatus");n.hidden=!msg;n.textContent=msg;n.className=error?"bad":""
 }
 function protect(fn){
  return async(...args)=>{try{return await fn(...args)}catch(e){makeStatus(e.message||String(e),true)}}
@@ -131,13 +131,13 @@ function setProvider(initial=false){
      "OpenRouter OAuth bir anahtar oluşturur. deepseek/… gibi bir model seç. Metin OpenRouter ve model sağlayıcısına gider. Ücreti OpenRouter alır."),
   router:tr("OpenRouter routes the text to the selected provider.","OpenRouter metni seçilen sağlayıcıya aktarır.")
  };
- set("providerHint",hints[p]||(remote?tr("API calls may incur charges. The key stays in this window.",
-  "API istekleri ücretli olabilir. Anahtar bu pencerede tutulur."):
+ set("providerHint",hints[p]||(remote?tr("API calls may incur charges. The key is held in memory; add the model to reuse it in this app session.",
+  "API istekleri ücretli olabilir. Anahtar bellekte tutulur; bu oturumda yeniden kullanmak için modeli ekle."):
   tr("Key optional. Check whether your server relays data.","Anahtar isteğe bağlı. Sunucunun verileri dışarı aktarıp aktarmadığını kontrol et.")));
  set("sendInfo",offline?tr("The original text stays on this computer.","Kaynak metin bu bilgisayarda kalır."):
   tr("Review your source before sending. Only the title, visible source, instructions and writing options are used. No audio.",
   "Göndermeden önce metni incele. Yalnızca başlık, bu alandaki metin, istekler ve yazım ayarları kullanılır. Ses gönderilmez."));
- showAccess();syncResearch()
+ showAccess();syncResearch();syncWorkspaceConnection()
 }
 async function scanCatalog(){
  const rev=++maker.serial;
@@ -166,6 +166,7 @@ async function endAccount(){
  const p=modelKind();
  if(!confirm(tr("Sign out of this Hex Helper connection?","Bu Hex Helper bağlantısından çıkış yapılsın mı?")))return;
  const result=await api("unlink",{provider:p,profile:val("profile")});
+ forgetWorkspaceAccount(p,val("profile"));
  resetModel();await loadAccess();
  if(!result.revoked)makeStatus(tr("Disconnected in the app. Revoke the grant or key in your provider settings.",
    "Uygulamadaki bağlantı kesildi. Sağlayıcı ayarlarından anahtarı veya izni de iptal et."),true)
@@ -525,6 +526,7 @@ async function loadSourceFile(){
  }
 }
 async function openMaker(){
+ leaveCloudConnector();
  const first=!maker.ready;
  if(first){
   const localPort=Number(val("port"));
@@ -543,7 +545,8 @@ async function openMaker(){
  showPanel(maker.tab);refreshCount();await loadAccess()
 }
 function makeBind(){
- for(const id of ["openAI","actionOpenAI"])action(id,openOpenAI);
+ for(const id of ["openAI","actionOpenAI"])action(id,()=>openCloudConnector());
+ hook("saveWorkspaceModel",saveWorkspaceCloud);
  hook("apiSwitch",async()=>{if(maker.busy)return;$("makeProvider").value=modelKind()==="openai"?"chatgpt":"openai";setProvider();await loadAccess();focusConnector()});
  for(const [id,kind] of [["actionSummary","brief"],["actionSlides","slides"],["actionReport","report"],["actionWeb","web"]])action(id,()=>fromAction(kind));
  hook("searchWeb",researchWeb);hook("researchSuggest",suggestResearch);
@@ -557,8 +560,8 @@ function makeBind(){
  $("makeIntent").onchange=()=>{maker.intent=maker.output=val("makeIntent");if(maker.intent==="slides")$("enhanceSlides").checked=true;if(maker.intent==="web"){$("enhanceWeb").checked=true;$("researchBox").open=true}syncResearch()};
  syncResearch();
  $("researchQuery").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("searchWeb").click()}};
- hook("make",openMaker);hook("makeFromAI",openMaker);hook("closeMaker",()=>$("creator").close());
- $("creator").addEventListener("close",()=>{clearTimeout(maker.pollTimer);$("makeKey").value="";document.body.append($("toast"))});
+ hook("make",openMaker);hook("makeFromAI",openMaker);hook("closeMaker",()=>{leaveCloudConnector();$("creator").close();$("makeKey").value=""});
+ $("creator").addEventListener("close",()=>{clearTimeout(maker.pollTimer);$("makeKey").value="";leaveCloudConnector();document.body.append($("toast"))});
  for(const tab of ["source","brief","report","slides","web","edit","save"])hook(tab+"Tab",()=>showPanel(tab));
  $("makeProvider").onchange=protect(async()=>{makeStatus();setProvider();syncResearch();await loadAccess()});
  $("makePort").oninput=()=>{$("makeKey").value="";resetModel()};
@@ -584,16 +587,66 @@ function makeBind(){
 }
 
 function focusConnector(){
- const id=modelKind()==="openai"?"makeKey":"connectAccount";
+ const id=loginTypes.includes(modelKind())?"connectAccount":"makeKey";
  $(id).scrollIntoView({block:"center"});$(id).focus()
 }
-async function openOpenAI(){
- await openMaker();
- if(maker.busy)return;
- if(!["openai","chatgpt"].includes(modelKind())){
-  $("makeProvider").value="chatgpt";setProvider()
+function leaveCloudConnector(){
+ if(!maker.connecting)return;
+ maker.connecting=false;$("connectorStatus").hidden=true;$("creator").classList.remove("cloudConnector");
+ set("createTitle",tr("Creation studio","Üretim stüdyosu"));
+ const callback=maker.connectorReturn;maker.connectorReturn=null;callback?.()
+}
+async function openCloudConnector(onReturn){
+ if(maker.busy||maker.researchBusy||workspaceBusy)return;
+ maker.connecting=true;maker.connectorReturn=onReturn||null;makeStatus();
+ $("creator").classList.add("cloudConnector");
+ set("createTitle",tr("Connect cloud model","Bulut modeli bağla"));
+ if(!maker.ready){maker.ready=true;$("makeProvider").value="chatgpt";setProvider()}
+ else if(!(modelKind() in remoteHosts)){$("makeProvider").value="chatgpt";setProvider()}
+ // Explicitly reopen a stored cloud model's settings without persisting keys.
+ const saved=workspaceCloudModels.find(x=>x.args.provider===modelKind());
+ if(saved&&!val("makeModel")){
+  $("makeModel").value=saved.args.model;
+  if(!loginTypes.includes(modelKind()))$("makeKey").value=saved.args.key||"";
  }
+ syncWorkspaceConnection();
+ if(!$("creator").open)$("creator").showModal();
  await loadAccess();focusConnector()
+}
+function syncWorkspaceConnection(){
+ const remote=modelKind() in remoteHosts;
+ $("workspaceConnection").hidden=!remote;
+ $("saveWorkspaceModel").disabled=maker.busy||maker.researchBusy||!remote;
+ const list=$("workspaceModelList");list.replaceChildren();
+ for(const entry of workspaceCloudModels){
+  const row=el("div",null,"registeredModel");
+  row.append(el("span",entry.label));
+  controlButton(row,tr("Use","Kullan"),async()=>{
+   $("makeProvider").value=entry.args.provider;setProvider();
+   $("makeModel").value=entry.args.model;
+   if(entry.args.key)$("makeKey").value=entry.args.key;
+   if(entry.args.profile)$("profile").value=entry.args.profile;
+   if(entry.args.project)$("googleProject").value=entry.args.project;
+   await loadAccess();syncResearch()
+  });
+  controlButton(row,tr("Remove","Kaldır"),()=>{removeWorkspaceCloud(entry.id);syncWorkspaceConnection()});
+  list.append(row)
+ }
+}
+function saveWorkspaceCloud(){
+ const args=providerArgs(),p=args.provider;
+ if(!(p in remoteHosts)||!args.model)throw Error(tr("Choose a cloud provider and text model.","Bulut sağlayıcısı ve metin modeli seç."));
+ if(!loginTypes.includes(p)&&!args.key)throw Error(tr("Enter the API key first.","Önce API anahtarını gir."));
+ const acc=maker.hub?.accounts;
+ if(p==="chatgpt"&&!acc?.profiles.some(x=>x.id===args.profile&&x.active&&x.plan))
+  throw Error(tr("Connect ChatGPT and enable plan usage first.","Önce ChatGPT'yi bağla ve plan kullanımını aç."));
+ if(p==="router-account"&&!acc?.router)throw Error(tr("Connect the OpenRouter account first.","Önce OpenRouter hesabını bağla."));
+ if(["google-account","claude-account"].includes(p)&&!acc?.cli.includes(p))throw Error(tr("Connect the account first.","Önce hesabı bağla."));
+ if(p==="google-account"&&!args.project)throw Error(tr("Enter the Google Cloud project ID.","Google Cloud proje kimliğini gir."));
+ registerWorkspaceCloud(args);
+ syncWorkspaceConnection();
+ if(maker.connecting){leaveCloudConnector();$("creator").close();$("makeKey").value="";notify(tr("Cloud model added to workspace","Bulut modeli çalışma alanına eklendi"))}
+ else makeStatus(tr("Cloud model added to workspace. No request has been sent.","Bulut modeli çalışma alanına eklendi. İstek gönderilmedi."))
 }
 function resetResearch(source=[],keepIntent=false){
  maker.sources=source.map(item=>({item,on:true}));if(!keepIntent){maker.intent="";$("makeIntent").value="brief";}
