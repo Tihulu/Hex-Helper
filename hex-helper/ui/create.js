@@ -590,11 +590,11 @@ function focusConnector(){
  const id=loginTypes.includes(modelKind())?"connectAccount":"makeKey";
  $(id).scrollIntoView({block:"center"});$(id).focus()
 }
-function leaveCloudConnector(){
+function leaveCloudConnector(selectedId=null){
  if(!maker.connecting)return;
  maker.connecting=false;$("connectorStatus").hidden=true;$("creator").classList.remove("cloudConnector");
  set("createTitle",tr("Creation studio","Üretim stüdyosu"));
- const callback=maker.connectorReturn;maker.connectorReturn=null;callback?.()
+ const callback=maker.connectorReturn;maker.connectorReturn=null;callback?.(selectedId)
 }
 async function openCloudConnector(onReturn){
  if(maker.busy||maker.researchBusy||workspaceBusy)return;
@@ -605,9 +605,9 @@ async function openCloudConnector(onReturn){
  else if(!(modelKind() in remoteHosts)){$("makeProvider").value="chatgpt";setProvider()}
  // Explicitly reopen a stored cloud model's settings without persisting keys.
  const saved=workspaceCloudModels.find(x=>x.args.provider===modelKind());
- if(saved&&!val("makeModel")){
+ if(saved&&(!val("makeModel")||val("makeModel")===saved.args.model)){
   $("makeModel").value=saved.args.model;
-  if(!loginTypes.includes(modelKind()))$("makeKey").value=saved.args.key||"";
+  if(!loginTypes.includes(modelKind())&&!val("makeKey"))$("makeKey").value=saved.args.key||"";
  }
  syncWorkspaceConnection();
  if(!$("creator").open)$("creator").showModal();
@@ -643,9 +643,9 @@ function saveWorkspaceCloud(){
  if(p==="router-account"&&!acc?.router)throw Error(tr("Connect the OpenRouter account first.","Önce OpenRouter hesabını bağla."));
  if(["google-account","claude-account"].includes(p)&&!acc?.cli.includes(p))throw Error(tr("Connect the account first.","Önce hesabı bağla."));
  if(p==="google-account"&&!args.project)throw Error(tr("Enter the Google Cloud project ID.","Google Cloud proje kimliğini gir."));
- registerWorkspaceCloud(args);
+ const added=registerWorkspaceCloud(args);
  syncWorkspaceConnection();
- if(maker.connecting){leaveCloudConnector();$("creator").close();$("makeKey").value="";notify(tr("Cloud model added to workspace","Bulut modeli çalışma alanına eklendi"))}
+ if(maker.connecting){leaveCloudConnector(added);$("creator").close();$("makeKey").value="";notify(tr("Cloud model added to workspace","Bulut modeli çalışma alanına eklendi"))}
  else makeStatus(tr("Cloud model added to workspace. No request has been sent.","Bulut modeli çalışma alanına eklendi. İstek gönderilmedi."))
 }
 function resetResearch(source=[],keepIntent=false){

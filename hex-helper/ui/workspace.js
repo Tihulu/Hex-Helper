@@ -63,14 +63,20 @@ function localOptions(){
 }
 function modelPicker(parent,label,kind,initial){
  const fallback=kind==="document"?[["offline",tr("Offline extractive summary","Çevrimdışı cümle seçkisi")]]:kind==="batchTranslation"?[["none",tr("No translation","Çeviri yok")],...engines]:engines;
- const options=()=>[...fallback,...localOptions(),...workspaceCloudModels.map(m=>["cloud:"+m.id,m.label])];
+ const connectValue="cloud-connect";
+ const options=()=>[...fallback,[connectValue,tr("Cloud model · Connect / choose…","Bulut modeli · Bağla / seç…")],
+  ...workspaceCloudModels.map(m=>["cloud:"+m.id,tr("Cloud · ","Bulut · ")+m.label]),...localOptions()];
  const preferred=initial||(kind==="document"&&val("model")?"local:"+val("model"):(kind==="batchTranslation"?"none":"offline"));
- const select=field(parent,label,options().some(([v])=>v===preferred)?preferred:fallback[0][0],options());
- const refresh=()=>{
-  const selected=select.value,list=options();select.replaceChildren(...list.map(([id,label])=>new Option(label,id)));select.value=list.some(([id])=>id===selected)?selected:fallback[0][0];select.onchange?.()
+ const valid=(v,list)=>v!==connectValue&&list.some(([id])=>id===v);
+ const select=field(parent,label,valid(preferred,options())?preferred:fallback[0][0],options());
+ let committed=select.value;
+ const refresh=(selected=select.value)=>{
+  const list=options();select.replaceChildren(...list.map(([id,label])=>new Option(label,id)));
+  select.value=committed=valid(selected,list)?selected:fallback[0][0];picker.onUpdate?.()
  };
- return {select,refresh,resolve:()=>{
+ const picker={select,refresh,resolve:()=>{
   const v=select.value;
+  if(!valid(v,options()))throw Error(tr("Choose an available model first.","Önce kullanılabilir bir model seç."));
   if(v.startsWith("cloud:")){
    const m=workspaceCloudModels.find(m=>m.id===v.slice(6));if(!m)throw Error(tr("Connect a cloud model first.","Önce bulut modeli bağla."));
    return {engine:"cloud",model:{...m.args},label:m.label}
@@ -80,12 +86,32 @@ function modelPicker(parent,label,kind,initial){
    return {engine:"local",model,label:"Local · "+model.model}
   }
   return {engine:v,model:{provider:"offline"},label:v}
- }}
+ }};
+ select.onchange=async()=>{
+  if(select.value!==connectValue){committed=select.value;picker.onUpdate?.();return}
+  // A connector action is not a model: keep the current selection on dismissal.
+  const prior=committed;
+  select.value=prior;
+  try{await openCloudConnector(id=>{
+   refresh(id?"cloud:"+id:prior);picker.refreshPeers?.()
+  })}catch(e){failure(e)}
+ };
+ return picker
 }
 function workspaceModelActions(parent,pickers){
  const row=el("div",null,"workspaceActions");parent.append(row);
- const refresh=()=>pickers.forEach(p=>p.refresh());
- button(row,tr("Connect cloud model","Bulut modeli bağla"),()=>openCloudConnector(refresh));
+ const status=el("p");status.setAttribute("role","status");parent.append(status);
+ const updateStatus=()=>{
+  const n=workspaceCloudModels.length;
+  status.textContent=n?n+tr(" cloud model(s) available · choose one in the model list."," bulut modeli kullanılabilir · model listesinden seç."):
+   tr("No cloud model connected. Choose Cloud model to connect an account or API key.","Bağlı bulut modeli yok. Hesap veya API anahtarı bağlamak için Bulut modeli seç.");
+ };
+ const refresh=()=>{pickers.forEach(p=>p.refresh());updateStatus()};
+ for(const p of pickers)p.refreshPeers=()=>{pickers.filter(other=>other!==p).forEach(other=>other.refresh());updateStatus()};
+ updateStatus();
+ button(row,tr("Connect cloud model","Bulut modeli bağla"),()=>openCloudConnector(id=>{
+  if(id&&pickers.length===1){pickers[0].refresh("cloud:"+id);updateStatus()}else refresh()
+ }));
  button(row,tr("Discover local models","Yerel modelleri tara"),async()=>{
   const args=localArgs(),items=await api("catalog",args);
   localWorkspaceCatalog={port:args.port,items:items.filter(m=>!m.embedding)};refresh();
@@ -202,7 +228,7 @@ function openBatch(saved={}){
   documentModel.select.value==="offline"?tr("Offline documents extract existing sentences, not generate a new translation. Select a translation engine above or a document model to change language.","Çevrimdışı belgeler var olan cümleleri seçer, yeni çeviri yapmaz. Dil değiştirmek için yukarıdan çeviri motoru veya belge modeli seç."):
   tr("The document model receives only the selected transcript text, not audio.","Belge modeli yalnız seçilen deşifre metnini alır, ses almaz.")
  };
- translator.select.onchange=documentModel.select.onchange=output.onchange=update;update();
+ translator.onUpdate=documentModel.onUpdate=output.onchange=update;update();
  const snapshot=()=>({paths:paths.value,speech:speech.settings(),translator:translator.select.value,translationTarget:translationTarget.value,mode:mode.value,output:output.value,target:target.value,folder:folder.value,documentModel:documentModel.select.value});
  button(filesBox,tr("Add file","Dosya ekle"),async()=>{
   const prior=snapshot();

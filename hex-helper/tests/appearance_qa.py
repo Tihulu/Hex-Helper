@@ -21,7 +21,7 @@ SHIM = """() => {
  chrome.tabs={query:async()=>[{id:1}],sendMessage:async(id,data)=>new Promise(resolve=>
   listener(data,{id:"test",url:chrome.runtime.getURL("popup.html")},resolve))};
  chrome.scripting={executeScript:async()=>{}};
- window.HexTransport={probe:async()=>({info:{version:"0.11.1"},mode:"flatpak"})};
+ window.HexTransport={probe:async()=>({info:{version:"0.11.2"},mode:"flatpak"})};
  const track=clip.addTextTrack("subtitles","Türkçe","tr");
  track.mode="showing";track.addCue(new VTTCue(0,30,"Gece bizim."));
  window.track=track;
@@ -191,6 +191,42 @@ pathlib.Path(a[a.index('-of')+1]+'.txt').write_text('Test')
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto(url, wait_until="domcontentloaded")
         wait_desktop(page)
+        # Cloud connection is discoverable before adding any model.
+        page.locator("#batch").evaluate("b=>b.click()")
+        translation = page.get_by_label("Translation engine / model", exact=True)
+        document = page.get_by_label("Document model", exact=True)
+        assert translation.locator('option[value="cloud-connect"]').count() == 1
+        assert document.locator('option[value="cloud-connect"]').count() == 1
+        prior = document.input_value()
+        translation.select_option("cloud-connect")
+        page.locator("#creator[open]").wait_for()
+        page.locator("#closeMaker").click()
+        assert translation.input_value() == "none"
+        translation.select_option("cloud-connect")
+        page.locator("#creator[open]").wait_for()
+        page.locator("#makeProvider").select_option("openai")
+        page.locator("#makeModel").fill("translation-test")
+        page.locator("#makeKey").fill("fixture-not-a-real-key")
+        page.locator("#saveWorkspaceModel").click()
+        page.locator("#creator[open]").wait_for(state="hidden")
+        assert translation.input_value() == "cloud:1"
+        assert document.input_value() == prior
+        assert document.locator('option[value="cloud:1"]').count() == 1
+        document.select_option("cloud-connect")
+        page.locator("#creator[open]").wait_for()
+        page.locator("#makeProvider").select_option("gemini")
+        page.locator("#makeModel").fill("document-test")
+        page.locator("#makeKey").fill("fixture-not-a-real-key")
+        page.locator("#saveWorkspaceModel").click()
+        page.locator("#creator[open]").wait_for(state="hidden")
+        assert document.input_value() == "cloud:2"
+        assert translation.input_value() == "cloud:1"
+        page.evaluate("closeDialog()")
+        page.locator("#translationDesk").evaluate("b=>b.click()")
+        studio_model = page.get_by_label("Translation engine / model", exact=True)
+        assert studio_model.locator('option[value="cloud-connect"]').count() == 1
+        assert studio_model.locator('option[value="cloud:2"]').count() == 1
+        page.evaluate("closeDialog()")
         page.locator("#market").evaluate("b=>b.click()")
         page.wait_for_selector(".aiMarket .marketGrid")
         assert page.locator(".marketGrid select").count()==4
