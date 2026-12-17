@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Tihulu.HexHelper</id>
+  <name>Hex Helper</name>
+  <summary>Local speech, captions, translation and creation studio</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-only</project_license>
+  <description><p>Record speech and computer audio, transcribe media, translate text, and turn selected sources into summaries, reports, slides and interactive HTML. Local models can run without an external AI account.</p></description>
+  <launchable type="desktop-id">io.github.Tihulu.HexHelper.desktop</launchable>
+  <url type="homepage">https://github.com/Tihulu/Hex-Helper</url>
+  <url type="bugtracker">https://github.com/Tihulu/Hex-Helper/issues</url>
+  <releases><release version="0.11.0" date="2026-12-17"/></releases>
+  <content_rating type="oars-1.1"/>
+</component>

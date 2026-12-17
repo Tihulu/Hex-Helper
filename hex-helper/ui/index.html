@@ -158,9 +158,9 @@
       <div id="assistant" class="sideScroll" hidden>
         <div class="sectionHead"><i data-icon="spark"></i><h2 data-tr="Eylemler">Actions</h2></div>
         <div class="quickActions"><button id="actionSummary" data-tr="Özet çıkar">Summarize</button><button id="actionSlides" data-tr="Sunum hazırla">Make slides</button><button id="actionReport" data-tr="Rapor çıkar">Write report</button>
-        <button id="actionWeb" data-tr="Araştır ve interaktif HTML hazırla">Research and create interactive HTML</button></div>
+        <button id="actionWeb" data-tr="İnteraktif site">Interactive site</button></div>
         <button id="actionOpenAI" class="outline full"><i data-icon="plug"></i>OpenAI · ChatGPT / API</button>
-        <button id="makeFromAI" class="outline full"><i data-icon="stack"></i><span data-tr="Özet, rapor ve sunum">Brief, report and slides</span></button>
+        <button id="makeFromAI" class="outline full"><i data-icon="stack"></i><span data-tr="Üretim stüdyosunu aç">Open creation studio</span></button>
         <div class="sectionHead"><i data-icon="spark"></i><h2 data-tr="Yerel model">Local model</h2></div>
         <div class="pair"><label><span data-tr="Sunucu">Server</span><select id="provider"><option value="1337">Jan</option><option value="11434">Ollama</option><option value="1234">LM Studio</option><option value="0" data-tr="Özel">Custom</option></select></label>
         <label><span data-tr="Port">Port</span><input type="number" id="port" min="1" max="65535"></label></div>
@@ -286,6 +286,7 @@
         <button id="briefTab" data-tr="Özet">Brief</button>
         <button id="reportTab" data-tr="Rapor">Report</button>
         <button id="slidesTab" data-tr="Sunum">Slides</button>
+        <button id="webTab" data-tr="İnteraktif">Interactive</button>
         <div class="spacer"></div>
         <button id="editTab" data-tip="Edit draft|Taslağı düzenle"><i data-icon="pen"></i></button>
         <button id="saveTab" data-tip="Save a copy|Kopyayı kaydet"><i data-icon="download"></i><span data-tr="Kaydet">Save</span></button>
@@ -301,11 +302,32 @@
           </label>
           <details id="researchBox">
             <summary data-tr="İnternetten araştır ve kaynak ekle">Research and add online sources</summary>
-            <div class="flexLine"><select id="researchEngine"><option value="wiki">Wikipedia</option><option value="crossref" data-tr="Akademik · Crossref">Papers · Crossref</option><option value="openai">OpenAI · Web Search API</option><option value="model-wiki" data-tr="Model + Wikipedia">Model + Wikipedia</option><option value="model-crossref" data-tr="Model + Crossref">Model + Crossref</option></select>
-            <input id="researchQuery" placeholder="…" maxlength="350" data-ph="Review search terms|Arama metnini kontrol et"><button id="searchWeb" data-tr="Ara">Search</button></div>
-            <p data-tr="Arama için sadece buraya yazdığın sorgu gönderilir. Kaynakları seçip taslağı yeniden oluştur. OpenAI araması API anahtarı kullanır ve ücretli olabilir.">Only the search terms above are sent for research. Select sources and regenerate the draft. OpenAI search needs an API key and may incur charges.</p>
-            <div id="webResults"></div>
+            <fieldset id="researchChoices" class="researchChoices">
+              <legend data-tr="Araştırma kaynakları">Search sources</legend>
+              <label class="researchChoice allChoice"><input type="checkbox" id="researchAll"><span data-tr="Tüm kullanılabilir kaynaklar">All available sources</span></label>
+              <label class="researchChoice"><input type="checkbox" id="researchWiki" checked><span>Wikipedia<small data-tr="Genel bilgi ve kavramlar">Background and concepts</small></span></label>
+              <label class="researchChoice"><input type="checkbox" id="researchCrossref"><span>Crossref<small data-tr="Akademik yayınlar ve DOI">Academic publications and DOI</small></span></label>
+              <label class="researchChoice"><input type="checkbox" id="researchOpenAI"><span>OpenAI Web Search<small id="researchOpenAIHint">API key required</small></span></label>
+            </fieldset>
+            <div class="researchQueryRow"><input id="researchQuery" maxlength="350" data-ph="Review search terms|Arama metnini kontrol et"><button id="researchSuggest" class="outline" data-tr="AI ile sorgu öner">AI suggest</button><button id="searchWeb" data-tr="Ara">Search</button></div>
+            <p data-tr="Yalnız onayladığın sorgu gönderilir. OpenAI API ücretli olabilir. Seçilen sonuçları taslağa ekleyebilirsin.">Only the approved query is sent. OpenAI API may incur charges. Checked results can be added to your draft.</p>
+            <div id="researchSelection" class="flexLine" hidden><label class="researchChoice"><input type="checkbox" id="researchSelectAll"><span data-tr="Tüm sonuçları seç">Select all results</span></label><div class="spacer"></div><small id="researchCount"></small></div>
+                        <div id="webResults"></div>
           </details>
+          <div class="creationTarget">
+            <label for="makeIntent" data-tr="Öncelikli çıktı">Primary output</label>
+            <select id="makeIntent"><option value="brief" data-tr="Özet">Summary</option><option value="report" data-tr="Rapor">Report</option><option value="slides" data-tr="Sunum">Presentation</option><option value="web" data-tr="İnteraktif site">Interactive site</option></select>
+          </div>
+          <fieldset id="enhancementChoices" class="researchChoices">
+            <legend data-tr="Taslağı zenginleştir">Enhance draft</legend>
+            <label class="researchChoice allChoice"><input type="checkbox" id="enhanceAll"><span data-tr="Hepsi">All enhancements</span></label>
+            <label class="researchChoice"><input id="enhanceEvidence" type="checkbox" checked><span data-tr="Kanıt ve kaynakça">Evidence & citations</span></label>
+            <label class="researchChoice"><input id="enhanceExamples" type="checkbox"><span data-tr="Örnekler ve açıklamalar">Examples & explanations</span></label>
+            <label class="researchChoice"><input id="enhanceCompare" type="checkbox"><span data-tr="Karşılaştırmalar ve belirsizlik">Comparisons & uncertainty</span></label>
+            <label class="researchChoice"><input id="enhanceSlides" type="checkbox"><span data-tr="Sunum anlatım notları">Presentation speaker notes</span></label>
+            <label class="researchChoice"><input id="enhanceWeb" type="checkbox"><span data-tr="İnteraktif öğrenme ve quiz">Interactive learning & quiz</span></label>
+            <p id="enhancementHint"></p>
+          </fieldset>
           <p id="sendInfo"></p>
         </section>
         <section id="draftView" hidden></section>

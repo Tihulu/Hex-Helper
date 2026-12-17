@@ -39,6 +39,17 @@ jobs:
           bash build-portable.sh
           target/Hex-Helper-Linux-x86_64/hex-helper --version
           tar -czf ../Hex-Helper-Linux-x86_64.tar.gz -C target Hex-Helper-Linux-x86_64
+      - name: Build and verify Flatpak preview
+        if: runner.os == 'Linux'
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y flatpak flatpak-builder pulseaudio-utils
+          # Enable distro source packages for a minimal FFmpeg fallback.
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.gnome.Platform//49 org.gnome.Sdk//49
+          bash hex-helper/flatpak/build.sh
       - name: Package native macOS app
         if: runner.os == 'macOS'
         run: |
@@ -95,5 +106,5 @@ jobs:
           if gh release view "v$version" >/dev/null 2>&1; then
             echo "Version already released; artifacts retained for inspection."
           else
-            gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Hex Helper $version" --notes "Native build previews. macOS is ad-hoc signed, not notarized. See the portable guide for FFmpeg and optional model runtime requirements." packages/*
+            gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Hex Helper $version" --notes "Native build previews. A Flatpak bundle is included if its runtime smoke checks pass. macOS is ad-hoc signed, not notarized. See the portable guide for FFmpeg and optional model runtime requirements." packages/*
           fi

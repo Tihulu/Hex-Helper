@@ -377,6 +377,42 @@ fn citation(title: &str, url: &str, extract: &str) -> V {
 }
 pub fn research(a: &V) -> Result<V> {
     ensure!(a.yes("allowSearch"), "Confirm the search query first");
+    if let Some(engines) = a.get("engines") {
+        ensure!(engines.is_array() && (1..=3).contains(&engines.rows().len()), "Choose 1–3 sources");
+        let mut selected = Vec::new();
+        for e in engines.rows() {
+            let engine = e.as_str().context("Invalid source")?;
+            ensure!(matches!(engine, "wiki" | "crossref" | "openai") && !selected.contains(&engine), "Invalid or duplicate search provider");
+            selected.push(engine);
+        }
+        let mut groups = Vec::new();
+        let mut errors = Vec::new();
+        for engine in selected {
+            let mut args = a.clone();
+            args["engine"] = json!(engine);
+            match research_one(&args) {
+                Ok(v) => groups.push(v["items"].rows().to_vec()),
+                Err(e) => errors.push(json!({"engine":engine,"message":e.to_string()})),
+            }
+        }
+        let mut items = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        // Round-robin so one provider cannot crowd out every other provider.
+        for n in 0..8 {
+            for group in &groups {
+                if let Some(v) = group.get(n) {
+                    if items.len() < 16 && seen.insert(v.s("url").trim_end_matches('/').to_owned()) {
+                        items.push(v.clone());
+                    }
+                }
+            }
+        }
+        return Ok(json!({"items":items,"errors":errors}));
+    }
+    research_one(a)
+}
+fn research_one(a: &V) -> Result<V> {
+    ensure!(a.yes("allowSearch"), "Confirm the search query first");
     let query = plain(a.req("query")?, 350);
     ensure!(!query.is_empty(), "Enter a search term");
     let lang = match a.s("lang") {
@@ -462,6 +498,7 @@ pub fn research(a: &V) -> Result<V> {
             && seen.insert(v.s("url").to_owned())
     });
     hits.truncate(8);
+    for hit in &mut hits { hit["engine"] = json!(a.s("engine")); }
     ensure!(
         !hits.is_empty(),
         "No usable citations. Try a more specific query or another source."

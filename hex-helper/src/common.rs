@@ -121,7 +121,7 @@ pub fn run() -> PathBuf {
     let base = data();
     #[cfg(not(windows))]
     let base = xdg("XDG_RUNTIME_DIR", data());
-    base.join("hex-helper-run")
+    base.join(if env::var_os("FLATPAK_ID").is_some() {"hex-helper-flatpak-run"} else {"hex-helper-run"})
 }
 pub fn expand(name: &str) -> PathBuf {
     if name == "~" {

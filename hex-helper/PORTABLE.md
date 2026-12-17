@@ -1,4 +1,4 @@
-# Hex Helper 0.10.2 · Local speech on Linux, Windows and macOS
+# Hex Helper 0.11.0 · Local speech on Linux, Windows and macOS
 
 Start with **Speech engine → Automatic** and **Compute → Automatic** in the browser. Play a video with speech, select the spoken language or Auto-detect, then press **Start captions**. On the desktop choose **TIHULU Media Center → Auto** for local Whisper. This works independently of a Hex account. Choose **TR** in the extension or the globe in the desktop app for Turkish.
 
@@ -65,3 +65,17 @@ Run builds from the hex-helper folder in a checkout with the repository LICENSE 
 ## Quick start for Turkish speech
 
 Choose **Speech engine → Automatic** and **Compute → Automatic**. Set **Spoken language** to **Auto-detect** or **Turkish**. For English captions, select **English** as the target and **Whisper → English** as the translation engine. Enable **Also show the original** to display both languages. The active engine appears after the first caption. **GPU only** reports an error when a compatible backend cannot be verified. Use the desktop **Test GPU model** button to run a check without accessing the microphone.
+
+
+## Standalone Flatpak preview
+
+When the [release](https://github.com/Tihulu/Hex-Helper/releases) includes the verified `Hex-Helper-Linux-x86_64.flatpak`, install it using:
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.gnome.Platform//49
+flatpak install --user ./Hex-Helper-Linux-x86_64.flatpak
+flatpak run io.github.Tihulu.HexHelper
+```
+
+The application ID, desktop file and icon use the same name. The package is independent from Brave Flatpak and from the native Hex Helper installation. It includes a starter Whisper model; compatible host models in the permitted locations are reused read-only. It can write to Documents, Downloads and ~/Hex-Notlar. The separate configuration and its model downloads live under ~/.var/app/io.github.Tihulu.HexHelper/. Native browser integration, system shortcuts and host-managed model servers are not automatically installed by this package. The network permission is needed for loopback model servers and explicitly requested online research. Check the release workflow before downloading; a failed sandbox smoke check suppresses the Flatpak asset rather than publishing an untested bundle.

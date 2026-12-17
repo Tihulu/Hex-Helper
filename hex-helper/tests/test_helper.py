@@ -417,7 +417,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.10.2")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.0")
         desktop=self.root/"data/applications/io.github.Tihulu.HexHelper.desktop"
         self.assertIn(str(app),desktop.read_text())
         desktop_text=desktop.read_text()
@@ -866,7 +866,7 @@ for line in sys.stdin:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.10.2")
+        self.assertEqual(hello["version"],"0.11.0")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)
@@ -1455,6 +1455,13 @@ else:
                 self.send(dict(choices=[dict(message=dict(content=json.dumps(doc)))]))
         web=[dict(url="https://example.org/study",title="Study",text="Selected study excerpt")]
         self.api("research",400,engine="wiki",query="do not send")
+        self.api("research",400,engines=["wiki","crossref"],query="do not send")
+        self.api("research",400,engines=["wiki","wiki"],allowSearch=True,query="test")
+        failed=self.api("research",engines=["openai"],allowSearch=True,query="test")
+        self.assertEqual(failed["items"],[])
+        self.assertEqual(failed["errors"][0]["engine"],"openai")
+        self.api("prepare",400,source="abc",enhancements=["unknown"])
+        self.assertEqual(self.api("prepare",source="abc",output="slides",enhancements=["evidence","slides"])["enhancements"],["evidence","slides"])
         self.api("research",400,engine="openai",allowSearch=True,query="key missing")
         self.api("prepare",400,source="abc",web=[dict(url="javascript:alert(1)",title="bad")])
         with mock_server(Assistant) as port:

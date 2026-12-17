@@ -123,3 +123,37 @@
 #sourceView:has(#researchBox[open]) #docSource{min-height:180px}
 #makeFields #apiSwitch{margin-top:12px}
 
+/* Accessible research workspace and creation previews. */
+#researchBox{padding:14px; border-radius:12px}
+.researchChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;min-width:0;border:1px solid var(--line,#303941);border-radius:11px;padding:10px;margin:9px 0}
+.researchChoices legend{font-weight:650;font-size:12px;padding:0 6px}
+.researchChoice{display:flex;align-items:flex-start;gap:8px;min-width:0;padding:9px 10px;border:1px solid transparent;border-radius:8px;background:rgba(127,147,168,.065);cursor:pointer}
+.researchChoice:has(input:checked){border-color:#59bca9;background:rgba(88,206,182,.10)}
+.researchChoice:has(input:disabled){opacity:.52;cursor:not-allowed}
+.researchChoice input[type=checkbox]{flex:0 0 auto;accent-color:#77e4ce;width:16px;height:16px;margin:1px 0 0}
+.researchChoice span{min-width:0;line-height:1.35;overflow-wrap:anywhere}
+.researchChoice small{display:block;font-size:11px;opacity:.72;margin-top:3px}
+.researchChoice.allChoice{grid-column:1/-1;background:transparent}
+.researchChoices p{grid-column:1/-1;margin:2px 3px;font-size:11px}
+.researchQueryRow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px;align-items:center;margin-top:12px}
+#researchSelection{margin-top:12px;flex-wrap:wrap}
+#researchSelection label{margin:0;padding:5px 7px}
+.sourceProvider{display:inline-block;font-size:10px;color:#91c9bc;margin:3px 0}
+#webResults section{overflow-wrap:anywhere}
+.enhanceToolbar{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-bottom:12px}
+.interactiveSection{margin:18px 0;padding:0 0 16px;border-bottom:1px solid rgba(127,147,168,.22)}
+.interactiveSection details{margin:12px 0}
+#makeTabs{overflow-x:auto;min-width:0;scrollbar-width:thin}
+#makeTabs button{flex-shrink:0}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #78dfc8;outline-offset:2px}
+#sourceView .flexLine{flex-wrap:wrap}
+#sourceView .flexLine h2{flex:1 1 155px}
+#sourceView input,#sourceView textarea{min-width:0}
+@media(max-width:900px){.researchChoices{grid-template-columns:1fr}.researchQueryRow{grid-template-columns:1fr 1fr}.researchQueryRow input{grid-column:1/-1}}
+@media(max-width:620px){.researchChoice{padding:8px}.researchQueryRow{gap:5px}.enhanceToolbar{justify-content:stretch}.enhanceToolbar button{flex:1 1 auto}}
+
+#sourceView{height:auto;min-height:100%}#sourceView #docSource{min-height:185px;flex-shrink:0}
+
+.creationTarget{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:10px;align-items:center}
+.creationTarget label{margin:0;font-weight:650;color:var(--text)}
+@media(max-width:500px){.creationTarget{grid-template-columns:1fr}}

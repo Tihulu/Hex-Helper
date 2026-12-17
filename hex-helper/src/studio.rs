@@ -73,10 +73,10 @@ fn groups(lines: &[String]) -> Vec<String> {
     out
 }
 fn research(v: &V) -> Result<Vec<V>> {
-    ensure!(v.rows().len() <= 8, "Choose up to eight sources");
+    ensure!(v.rows().len() <= 16, "Choose up to sixteen sources");
     v.rows().iter().map(|r|{
  let url=r.req("url")?;ensure!(valid_url(url),"Invalid source link");
- Ok(json!({"title":clean(r.req("title")?,180)?,"url":url,"text":clean(r.s("text"),1500)?}))
+ Ok(json!({"title":clean(r.req("title")?,180)?,"url":url,"text":clean(r.s("text"),1500)?,"engine":match r.s("engine") {"wiki"|"crossref"|"openai"=>r.s("engine"),_=>""}}))
  }).collect()
 }
 pub fn prepare(a: &V) -> Result<V> {
@@ -91,6 +91,12 @@ pub fn prepare(a: &V) -> Result<V> {
     v["count"] = json!(ls.len());
     v["calls"] = json!(if n > 1 { n + 1 } else { 1 });
     v["web"] = json!(research(&a["web"])?);
+    let output = a.req("output").unwrap_or("brief");
+    ensure!(matches!(output, "brief" | "report" | "slides" | "web"), "Invalid output");
+    v["output"] = json!(output);
+    let goals = strings(&a["enhancements"], 5, 24)?;
+    ensure!(goals.iter().all(|g| matches!(g.as_str(), "evidence" | "examples" | "compare" | "slides" | "interactive")), "Invalid enhancement");
+    v["enhancements"] = json!(goals);
     Ok(v)
 }
 fn strings(v: &V, n: usize, size: usize) -> Result<Vec<String>> {
@@ -271,7 +277,21 @@ pub fn compose(h: &Hub, a: &V, progress: impl Fn(usize, usize) -> Result<()>) ->
             }
         }
         progress(calls, calls)?;
-        let prompt=format!("{guard}{style} Use up to {size} sections. Write a standalone brief, paragraphs and concise slide bullets with speaker notes. Distinguish external evidence from recorded claims. For each claim cite only relevant original [transcript] integers in refs, and selected web source integers in webRefs. Identify contradictions and uncertainty. Provide a short study question and answer per section. Return one JSON object with this exact schema and no extra text. ")+r#"{"title":"short headline","summary":"under 350 characters","sections":[{"title":"heading","body":"paragraph","points":["short takeaway","another takeaway"],"refs":[1],"webRefs":[],"notes":"speaker notes","question":"review question","answer":"grounded explanation"}],"actions":["only explicit next steps"]}"#;
+        let output = match src.s("output") {
+            "slides" => "Prioritize a coherent presentation arc, concise slide bullets and actionable speaker notes.",
+            "web" => "Prioritize self-contained interactive learning sections and contextual review questions.",
+            "report" => "Prioritize a coherent evidence-based report with clear conclusions.",
+            _ => "Prioritize a concise standalone summary.",
+        };
+        let goals=src["enhancements"].rows().iter().filter_map(|v|match v.as_str()? {
+            "evidence" => Some("Strengthen relevant claims using selected external excerpts; cite them, and state when evidence is missing."),
+            "examples" => Some("Add clearly labelled illustrative examples and accessible explanations without treating examples as evidence."),
+            "compare" => Some("Compare alternatives, conflicting findings, limitations and uncertainty; do not invent data."),
+            "slides" => Some("Write useful speaker notes, clear transitions and a concise presentation narrative."),
+            "interactive" => Some("Add grounded questions with explanatory answers, suitable for interactive disclosure in HTML."),
+            _ => None,
+        }).collect::<Vec<_>>().join(" ");
+        let prompt=format!("{guard}{style} {output} {goals} Use up to {size} sections. Write a standalone brief, paragraphs and concise slide bullets with speaker notes. Distinguish external evidence from recorded claims. For each claim cite only relevant original [transcript] integers in refs, and selected web source integers in webRefs. Identify contradictions and uncertainty. Provide a short study question and answer per section. Return one JSON object with this exact schema and no extra text. ")+r#"{"title":"short headline","summary":"under 350 characters","sections":[{"title":"heading","body":"paragraph","points":["short takeaway","another takeaway"],"refs":[1],"webRefs":[],"notes":"speaker notes","question":"review question","answer":"grounded explanation"}],"actions":["only explicit next steps"]}"#;
         let input = json!({"title_hint":src["title"],"editor_request":src["guidance"],"transcript":chunks.join("\n"),"external":web.iter().enumerate().map(|(i,w)|json!({"id":i+1,"title":w["title"],"text":w["text"]})).collect::<Vec<_>>()});
         let result = h.complete(a, &prompt, &input.to_string())?;
         let s = result.rsplit("</think>").next().unwrap_or("");

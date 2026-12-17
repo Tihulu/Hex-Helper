@@ -116,6 +116,13 @@ pub fn open() -> Result<()> {
     {
         let link=file_uri(&file);
         let preference=env::var("HEX_HELPER_BROWSER").unwrap_or_default();
+        if preference=="native" || (preference.is_empty() && (env::var_os("WAYLAND_DISPLAY").is_some() || env::var_os("DISPLAY").is_some())) {
+            match crate::native_window::open(&url) {
+                Ok(()) => return Ok(()),
+                Err(e) if preference=="native" => return Err(e),
+                Err(e) => eprintln!("Native desktop unavailable; using browser window: {e}"),
+            }
+        }
         if preference=="flatpak" {
             ensure!(flatpak_browser(&url)?,"No supported Flatpak browser found");
             return Ok(())

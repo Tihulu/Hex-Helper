@@ -28,7 +28,7 @@ class View {
 const fields={};
 for(const [,tag,attrs,id] of source("index.html").matchAll(/<(\w+)([^>]*? id="([\w-]+)"[^>]*)>/g)){
   let node=fields[id]=new View(tag,id);
-  node.hidden=attrs.includes(" hidden");
+  node.hidden=attrs.includes(" hidden");node.checked=/\bchecked\b/.test(attrs);
 }
 let current={state:"idle"},entries=[],requests=[],share=false,writes=[],sent=[];
 const session={id:"aa",title:"Laboratuvar",path:"/test/Lab.txt",created:900,source:"mic",
@@ -251,7 +251,7 @@ const evaluate=s=>vm.runInContext(s,context);
  assert.equal(evaluate("maker.tab"),"edit");
  await fields.slidesTab.onclick();
  assert.equal(evaluate("chapters(maker.draft).length"),3);
- assert.equal(fields.draftView.children[0].className,"deckViewer");
+ assert(fields.draftView.children.some(n=>n.className==="deckViewer"));
  await fields.saveTab.onclick();
  const exportBox=fields.draftView.children[0];
  await exportBox.children.find(n=>n.textContent==="Dosyayı kaydet").click();
@@ -274,6 +274,22 @@ const evaluate=s=>vm.runInContext(s,context);
  assert.equal(evaluate("maker.intent"),"web");
  assert(fields.researchBox.open);
  assert(!requests.includes("research"));
+ assert(fields.researchOpenAI.disabled);
+ fields.researchAll.checked=true;fields.researchAll.onchange();
+ assert(fields.researchWiki.checked&&fields.researchCrossref.checked&&!fields.researchOpenAI.checked);
+ handlers.research=a=>({items:[{title:"Paper",url:"https://doi.org/10.1/test",text:"Evidence",engine:"crossref"}],errors:[{engine:"wiki",message:"Temporarily unavailable"}]});
+ fields.researchQuery.value="test topic";
+ await fields.searchWeb.onclick();
+ assert.deepEqual(sent.filter(([op])=>op==="research").at(-1)[1].engines,["wiki","crossref"]);
+ assert(fields.makeStatus.textContent.includes("Temporarily unavailable"));
+ assert.equal(evaluate("maker.sources.length"),1);
+ fields.researchSelectAll.checked=true;fields.researchSelectAll.onchange();
+ assert.equal(evaluate("sourceArgs().web.length"),1);
+ fields.enhanceAll.checked=true;fields.enhanceAll.onchange();
+ assert.equal(evaluate("sourceArgs().enhancements.length"),5);
+ assert.equal(evaluate("sourceArgs().output"),"web");
+ await fields.webTab.onclick();
+ assert(fields.draftView.children.some(n=>n.className==="reportPage interactivePreview"));
  // The desktop queue runs two selected media paths serially and exports each.
  handlers.start=a=>current={id:"aa",state:"done",path:a.file};
  entries=[{seq:1,start:0,kind:"speech",text:"A transcribed sentence"}];

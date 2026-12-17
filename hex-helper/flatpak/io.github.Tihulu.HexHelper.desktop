@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Hex Helper
+GenericName=Live Transcription and Creation Studio
+Comment=Turn speech into captions, documents, presentations and interactive lessons
+Exec=hex-helper gui
+Icon=io.github.Tihulu.HexHelper
+StartupWMClass=io.github.Tihulu.HexHelper
+StartupNotify=true
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+Keywords=transcription;captions;translation;research;

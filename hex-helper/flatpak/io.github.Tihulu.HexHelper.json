@@ -1,0 +1,43 @@
+{
+  "app-id": "io.github.Tihulu.HexHelper",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "49",
+  "sdk": "org.gnome.Sdk",
+  "command": "hex-helper",
+  "branch": "stable",
+  "finish-args": [
+    "--share=ipc", "--socket=wayland", "--socket=fallback-x11",
+    "--socket=pulseaudio", "--device=dri", "--share=network",
+    "--filesystem=xdg-documents", "--filesystem=xdg-download",
+    "--filesystem=~/Hex-Notlar:create",
+    "--filesystem=xdg-data/jarvis/hex-helper:ro",
+    "--filesystem=~/.local/opt/tihulu-media-stable:ro",
+    "--filesystem=xdg-data/argos-translate:ro",
+    "--env=HEX_HELPER_BROWSER=native"
+  ],
+  "modules": [
+    {
+      "name": "hex-helper",
+      "buildsystem": "simple",
+      "build-commands": [
+        "install -Dm755 portable/hex-helper /app/bin/hex-helper",
+        "cp -a portable/runtimes portable/models /app/bin/",
+        "chmod -R a+rX /app/bin/models /app/bin/runtimes",
+        "install -Dm644 portable/icon.png /app/share/icons/hicolor/512x512/apps/io.github.Tihulu.HexHelper.png",
+        "install -Dm644 io.github.Tihulu.HexHelper.desktop /app/share/applications/io.github.Tihulu.HexHelper.desktop",
+        "install -Dm644 io.github.Tihulu.HexHelper.metainfo.xml /app/share/metainfo/io.github.Tihulu.HexHelper.metainfo.xml",
+        "install -Dm644 portable/LICENSE /app/share/licenses/hex-helper/LICENSE",
+        "cp -a portable/speech /app/share/licenses/hex-helper/",
+        "if test -x /usr/bin/pactl && test -x /usr/bin/parec; then install -m755 /usr/bin/pactl /usr/bin/parec /app/bin/; else mkdir -p /app/lib; cp -a tools/pulse /app/lib/hex-pulse; install -m755 tools/pactl tools/parec /app/bin/; fi",
+        "if test -x /usr/bin/ffmpeg; then install -m755 /usr/bin/ffmpeg /app/bin/ffmpeg; else install -m755 tools/ffmpeg /app/bin/ffmpeg; fi",
+        "cp -a tools/licenses /app/share/licenses/hex-helper/tools"
+      ],
+      "sources": [
+        {"type":"dir","path":"../target/Hex-Helper-Linux-x86_64","dest":"portable"},
+        {"type":"dir","path":"../target/flatpak-tools","dest":"tools"},
+        {"type":"file","path":"io.github.Tihulu.HexHelper.desktop"},
+        {"type":"file","path":"io.github.Tihulu.HexHelper.metainfo.xml"}
+      ]
+    }
+  ]
+}

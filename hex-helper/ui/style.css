@@ -284,3 +284,22 @@ kbd{background:#12171c;padding:3px 8px;border:1px solid #344148;border-radius:5p
 @media(max-width:560px){.aiMarket .marketGrid{grid-template-columns:1fr}.aiMarket .marketTabs button{font-size:11px}.aiMarket .modelRow{flex-wrap:wrap}}
 
 .translationGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.batchLog,.conversationLog{max-height:230px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}.conversationLog p{margin:4px 0 12px}.marketPane .modelRow small{overflow-wrap:anywhere}.translationGrid select,#modelChoices,#makeChoices{width:100%;margin-bottom:6px}
+
+
+/* Shared ergonomics for the recording, history, model and translation workspaces. */
+:root{--line:#343c46}
+.nav button{min-height:40px}
+.nav button:hover:not(:disabled){background:#26333a;color:var(--text)}
+.library #history button.on{box-shadow:inset 3px 0 var(--teal);border-radius:8px}
+#panel .tabs button{min-height:42px}
+#panel .sectionHead{margin-bottom:10px}
+#panel label>span{line-height:1.35}
+#panel .quickActions{grid-template-columns:repeat(2,minmax(0,1fr))}
+#panel .quickActions button{min-height:44px;white-space:normal;line-height:1.25}
+#panel .quickActions button:last-child{grid-column:auto}
+.row{border-bottom:1px solid rgba(157,170,185,.07)}
+.row:last-child{border-bottom:0}
+#sheet:focus-visible{outline-offset:-3px}
+#content .modelRow,#content .marketGrid{min-width:0}
+@media(max-height:700px){.brand{height:64px}.nav{gap:2px;padding-bottom:8px}.nav button{padding-block:7px;min-height:34px}.foot{padding-block:6px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation-duration:0.01ms!important}}

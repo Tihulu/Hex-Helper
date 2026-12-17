@@ -21,6 +21,11 @@ pub fn model_dirs() -> Vec<PathBuf> {
             ".local/opt/tihulu-media-stable/preview-home/.local/share/tihulu-tv-center/models",
         ),
     ];
+    if env::var_os("FLATPAK_ID").is_some() {
+        let host=home().join(".local/share/jarvis/hex-helper");
+        dirs.push(host.join("models"));
+        dirs.push(host.join("current/models"));
+    }
     if data().join("current/.hex-helper").is_file() {
         dirs.push(data().join("current/models"));
     }

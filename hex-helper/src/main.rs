@@ -7,6 +7,8 @@ mod browser_link;
 mod common;
 mod documents;
 mod desktop;
+#[cfg(target_os = "linux")]
+mod native_window;
 mod layout;
 mod market;
 mod mcp;
