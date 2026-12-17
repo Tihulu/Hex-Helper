@@ -1,0 +1,90 @@
+name: Cross-platform release
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'hex-helper/**'
+      - '.github/workflows/release.yml'
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: Linux-x86_64
+          - os: macos-15
+            platform: macOS-AppleSilicon
+          - os: windows-2022
+            platform: Windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux GPU build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y cmake glslc libvulkan-dev spirv-headers ffmpeg
+      - name: Verify native Apple Silicon runner
+        if: runner.os == 'macOS'
+        run: test "$(uname -m)" = arm64
+      - name: Build and unit-test Rust engine
+        working-directory: hex-helper
+        run: cargo test --release --locked
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        run: |
+          cd hex-helper
+          bash build-portable.sh
+          target/Hex-Helper-Linux-x86_64/hex-helper --version
+          tar -czf ../Hex-Helper-Linux-x86_64.tar.gz -C target Hex-Helper-Linux-x86_64
+      - name: Package native macOS app
+        if: runner.os == 'macOS'
+        run: |
+          cd hex-helper
+          bash build-portable.sh
+          app="Hex Helper.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp -R target/Hex-Helper-Darwin-arm64/. "$app/Contents/MacOS/"
+          cp macos/Info.plist "$app/Contents/"
+          codesign --force --deep --sign - "$app"
+          "$app/Contents/MacOS/hex-helper" --version
+          ditto -c -k --sequesterRsrc --keepParent "$app" ../Hex-Helper-macOS-AppleSilicon.zip
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cd hex-helper
+          ./build-portable.ps1
+          ./target/Hex-Helper-Windows/hex-helper.exe --version
+          Compress-Archive -Path target/Hex-Helper-Windows -DestinationPath ../Hex-Helper-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hex-Helper-${{ matrix.platform }}
+          path: Hex-Helper-${{ matrix.platform }}.*
+          if-no-files-found: error
+  release:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: packages
+          merge-multiple: true
+      - name: Publish preview release after all native builds pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' hex-helper/Cargo.toml | head -n1)"
+          git archive --format=zip --prefix=Hex-Helper/ HEAD > "packages/Hex-Helper-${version}-Source.zip"
+          (cd packages && sha256sum Hex-Helper-* > SHA256SUMS)
+          if gh release view "v$version" >/dev/null 2>&1; then
+            echo "Version already released; artifacts retained for inspection."
+          else
+            gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Hex Helper $version" --notes "Native build previews. macOS is ad-hoc signed, not notarized. See the portable guide for FFmpeg and optional model runtime requirements." packages/*
+          fi
