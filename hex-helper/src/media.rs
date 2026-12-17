@@ -55,6 +55,30 @@ fn transcribe_with_timeout(
     ensure!(code == 0, "Hex failed. {}", plain(&e, 240));
     Ok(s)
 }
+fn memory_snapshot(info:&str, mem:&str)->V {
+    let ram=|label:&str|mem.lines().find_map(|line|line.strip_prefix(label))
+        .and_then(|v|v.split_whitespace().next()?.parse::<u64>().ok()).map(|v|v/1024);
+    // Keep devices separate. VRAM on different adapters is not a shared pool.
+    let cards:Vec<_>=info.lines().filter_map(|line|{
+        let mut cols=line.rsplitn(3,',');
+        let parse=|v:&str|v.split_whitespace().next()?.parse::<u64>().ok();
+        let total=parse(cols.next()?)?;
+        let free=parse(cols.next()?)?;
+        if total==0 || free>total{return None}
+        Some(json!({"name":plain(cols.next()?.trim(),100),"free":free,"total":total}))
+    }).collect();
+    json!({"cards":cards,"ram":ram("MemTotal:"),"available":ram("MemAvailable:"),
+        "threads":std::thread::available_parallelism().ok().map(|n|n.get())})
+}
+#[test]
+fn memory_snapshot_preserves_zero_and_unknown(){
+    let v=memory_snapshot("A, 0 MiB, 4096 MiB\nB, 1234 MiB, 8192 MiB\nC, N/A, N/A",
+        "MemTotal: 1048576 kB\nMemAvailable: 524288 kB");
+    assert_eq!(v["cards"].rows().len(),2);
+    assert_eq!(v["cards"][0]["free"],0);
+    assert_eq!(v["available"],512);
+    assert!(memory_snapshot("","")["ram"].is_null());
+}
 pub fn gpu() -> V {
     let smi = exe("nvidia-smi").unwrap_or_else(|| {
         if cfg!(target_os = "linux") {
@@ -77,7 +101,8 @@ pub fn gpu() -> V {
         labels.retain(|d| !d.contains("NVIDIA"));
         labels.push(plain(&info, 240));
     }
-    json!({"platform":env::consts::OS,"arch":env::consts::ARCH,"adapters":adapters,"nvidia":!info.is_empty(),"description":labels.join(" · ")})
+    let mem=fs::read_to_string("/proc/meminfo").unwrap_or_default();
+    json!({"memory":memory_snapshot(&info,&mem),"platform":env::consts::OS,"arch":env::consts::ARCH,"adapters":adapters,"nvidia":!info.is_empty(),"description":labels.join(" · ")})
 }
 pub(crate) fn root() -> PathBuf {
     env::var_os("TIHULU_ASSET_HOME")

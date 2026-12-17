@@ -1,18 +1,6 @@
-# Hex Helper 0.12.0
+# Hex Helper 0.12.3
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
-
-## Download Hex Helper 0.12.0
-
-[Release page](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.0) · [SHA-256 checksums](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/SHA256SUMS)
-
-| Platform | Preview build |
-| --- | --- |
-| Linux x86_64 | [Download tar.gz](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/Hex-Helper-Linux-x86_64.tar.gz) |
-| macOS Apple Silicon | [Download ZIP](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/Hex-Helper-macOS-AppleSilicon.zip) |
-| Windows x64 | [Download ZIP](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/Hex-Helper-Windows-x64.zip) |
-
-The macOS preview uses an ad-hoc signature and lacks Apple notarization. See the [portable guide](hex-helper/PORTABLE.md) for runtime requirements.
 
 ## Linux x86_64 · One-line installation
 
@@ -23,6 +11,24 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install.sh |
 Finish any recording, save your captions and stop caption sessions and the LAN server before upgrading. The script verifies the source code and builds the application in your user account without changing system packages. Bash, curl, tar, xz, sha256sum and a C compiler are required. Existing speech models are preserved. If CMake and a C++ compiler are available, the first installation also prepares Whisper and a small starter model. After installation, reload Hex Helper at `brave://extensions` and refresh the video tab. For the first installation, enable Developer mode and load the unpacked extension directory.
 
 Use **Aa Style** to adjust the typeface, font size, weight, text shadow or outline, colors, separate text and background opacity, and position on the video. On the desktop, choose **Session → Aa · Caption style** or use **Aa** in the floating caption window. Try **10 sec** for additional buffering during short network interruptions.
+
+## 0.12.3 · AI Market and caption translation
+
+The Linux one-line installer above builds 0.12.3. Open AI Market to review hardware suggestions, compare CPU and GPU translation or diagnose an NLLB runtime. Reload the browser extension and refresh video tabs after upgrading.
+
+[All packaged releases](https://github.com/Tihulu/Hex-Helper/releases)
+
+## Previous preview builds · 0.12.0
+
+[Release page](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.0) · [SHA-256 checksums](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/SHA256SUMS)
+
+| Platform | Preview build |
+| --- | --- |
+| Linux x86_64 | [Download tar.gz](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/Hex-Helper-Linux-x86_64.tar.gz) |
+| macOS Apple Silicon | [Download ZIP](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/Hex-Helper-macOS-AppleSilicon.zip) |
+| Windows x64 | [Download ZIP](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/Hex-Helper-Windows-x64.zip) |
+
+The macOS preview uses an ad-hoc signature and lacks Apple notarization. See the [portable guide](hex-helper/PORTABLE.md) for runtime requirements.
 
 ## 0.12.0 · Studio and AI Market
 
@@ -106,11 +112,11 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install.sh |
 
 The installer preserves existing models and tests the local engine with Turkish-to-English settings. It skips compilation when a working GPU backend is available. If necessary, it tries compatible CUDA tools followed by Vulkan. Building requires Make and a C++ compiler. If CMake is missing, the script can use a verified temporary copy. It does not change the graphics driver. This may take several minutes.
 
-The final check should report **PASS** with **GPU · CUDA** or **GPU · Vulkan**. Reload the Brave extension, refresh the video page and check that the extension reports **0.12.0**. Repeat the test under **AI Market → GPU & runtime → Test EN**, or run `~/.local/bin/hex-helper gpu-check --english` in a terminal. The test uses a three-second synthetic signal. It does not activate the microphone or measure translation accuracy.
+The final check should report **PASS** with **GPU · CUDA** or **GPU · Vulkan**. Reload the Brave extension, refresh the video page and check that the extension reports **0.12.3**. Repeat the test under **AI Market → GPU & runtime → Test EN**, or run `~/.local/bin/hex-helper gpu-check --english` in a terminal. The test uses a three-second synthetic signal. It does not activate the microphone or measure translation accuracy.
 
 ## Audio during delayed playback
 
-The earlier 0.9.x playback fix, retained in 0.10.2, addresses periodic clicks during 6, 10 and 16 second delayed playback in Chromium-based browsers. For compatible recordings, the player places its own recorded Opus packets consecutively according to their audio sample counts and aligns video frames with the same timeline. Check that the upgraded extension reports **0.12.0**. There is no need to change your delay setting.
+The earlier 0.9.x playback fix, retained in 0.10.2, addresses periodic clicks during 6, 10 and 16 second delayed playback in Chromium-based browsers. For compatible recordings, the player places its own recorded Opus packets consecutively according to their audio sample counts and aligns video frames with the same timeline. Check that the upgraded extension reports **0.12.3**. There is no need to change your delay setting.
 
 ## English-only captions for Turkish videos
 

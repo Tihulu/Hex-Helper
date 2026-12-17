@@ -413,3 +413,20 @@ kbd{background:#12171c;padding:3px 8px;border:1px solid #344148;border-radius:5p
  #rail .library{padding-block:7px}.library .search{margin-bottom:5px}.quickRail{padding-block:6px}
 }
 @media(max-width:600px){.aiMarket .marketTabs{flex-wrap:wrap}.aiMarket .marketTabs button{flex:1 1 28%}}
+.aiMarket .modelRow small.deviceResult{display:block;color:#78e2c6;line-height:1.55;font-variant-numeric:tabular-nums;margin:4px 0}
+.aiMarket .marketSpeech{margin-top:14px;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.aiMarket .marketSpeech summary{font-weight:550;cursor:pointer;color:var(--text)}
+.aiMarket .testCounts{display:grid;grid-template-columns:repeat(auto-fit,minmax(131px,1fr));gap:7px;margin:12px 0}
+.aiMarket .testCounts button{font-size:12px;height:auto;white-space:normal;line-height:1.4;padding:10px 6px}
+.aiMarket .testCounts button[aria-pressed=true]{color:var(--teal);background:var(--dim);border-color:var(--teal)}
+.aiMarket .marketTip,.aiMarket .testProgress{padding:12px;margin:12px 0;border-radius:10px;color:var(--teal);background:var(--dim);font-size:13px}
+.aiMarket .marketTip small{margin-top:5px;color:var(--text)}
+.aiMarket .modelRow small.testMeta{font-weight:600;letter-spacing:.04em;margin-top:6px;color:var(--text)}
+.aiMarket .modelRow .modelIssue{color:#ffb6a4}
+.aiMarket .testTools select{min-width:0}
+.aiMarket .deviceAdvice{border:1px solid #335958;border-radius:12px;padding:13px 15px;background:#102727;margin:0 0 15px;display:grid;gap:6px;overflow-wrap:anywhere}
+.aiMarket .deviceAdvice strong{color:var(--teal);font-size:14px}
+.aiMarket .deviceAdvice>div{color:var(--text);font-size:13px;font-weight:600}
+.aiMarket .deviceAdvice button{justify-self:start;margin-top:3px}
+.aiMarket .modelRow{flex-wrap:wrap}
+.aiMarket .modelRow>div:first-child{flex:1 1 235px}

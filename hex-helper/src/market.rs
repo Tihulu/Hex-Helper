@@ -145,6 +145,20 @@ pub fn worker_with(python: &Path, pairs: &Pairs) -> Result<LineWorker> {
         .arg(serde_json::to_string(pairs)?)
         .env("OMP_NUM_THREADS", "2")
         .env("UCX_VFS_ENABLE", "n");
+    #[cfg(target_os="linux")]
+    if let Some(root)=python.parent().and_then(Path::parent) {
+        let mut libs=Vec::new();
+        for dir in fs::read_dir(root.join("lib")).into_iter().flatten().flatten() {
+            for lib in ["cublas","cudnn","cuda_runtime"] {
+                let path=dir.path().join("site-packages/nvidia").join(lib).join("lib");
+                if path.is_dir(){libs.push(path)}
+            }
+        }
+        if !libs.is_empty(){
+            if let Some(paths)=env::var_os("LD_LIBRARY_PATH"){libs.extend(env::split_paths(&paths));}
+            cmd.env("LD_LIBRARY_PATH",env::join_paths(libs)?);
+        }
+    }
     LineWorker::translation(&mut cmd)
 }
 pub fn catalog(models: &[V], translation: &V) -> V {

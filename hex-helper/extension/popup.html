@@ -71,6 +71,9 @@ body{width:384px}header{gap:6px}header img{width:26px;height:26px}
 #offsetRead{font-size:13px;font-weight:650;color:#9cefd6;font-variant-numeric:tabular-nums}
 #timingReset{padding:3px 8px;font-size:12px}#modelPanel .bar{justify-content:space-between}
 #englishOnly{color:#8fe5c8}footer{position:sticky;bottom:0;background:#10141c;border-top:1px solid #2b3646}
+#progressLine{padding:5px 0;color:#83ead1;font-variant-numeric:tabular-nums}
+#translation .bar{margin:6px 0 0;flex-wrap:wrap}#presetHelp{color:#aab8ca;font-size:11px}
+#translation [hidden]{display:none}#main{padding-bottom:6px}footer{z-index:5}
 </style><link rel="stylesheet" href="appearance.css"></head>
 <body>
 <header><img alt="" src="icon.svg"><div><h1>Hex Helper</h1><span id="sub"></span></div>
@@ -97,6 +100,7 @@ body{width:384px}header{gap:6px}header img{width:26px;height:26px}
 <code id="repair" hidden>~/.local/bin/hex-helper browser-repair</code>
 <button id="otherSource" aria-controls="grant" hidden></button>
 <aside id="grant" hidden><p id="grantNote"></p><button id="allow" disabled></button></aside>
+<div id="progressLine" hidden></div>
 <section id="inputRow"><label id="inputTitle" class="label" for="input"></label><select id="input"></select></section>
 <section class="row" id="speechRow"><label><span id="speechTitle"></span><select id="speech"></select></label>
 <label><span id="sourceTitle"></span><select id="source"></select></label></section>
@@ -110,7 +114,9 @@ body{width:384px}header{gap:6px}header img{width:26px;height:26px}
 <div id="chips"></div><select id="add" aria-labelledby="targetTitle"></select>
 <label id="originalRow"><input type="checkbox" id="keep"><span id="keepText"></span></label>
 </section>
-<section id="translation"><label><span id="translatorTitle"></span><select id="translator"></select></label>
+<section id="translation"><div class="row"><label><span id="translatorTitle"></span><select id="translator"></select></label>
+<label id="transDeviceRow"><span id="transDeviceTitle"></span><select id="transDevice"></select></label></div>
+<div class="bar"><button id="balanced"></button><span id="presetHelp"></span></div>
 <div id="hint"></div></section>
 <footer><button id="toggle" disabled></button><button id="save" disabled></button></footer></div>
 <script src="appearance.js"></script>

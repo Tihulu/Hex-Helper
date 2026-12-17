@@ -225,6 +225,8 @@ impl Session {
     pub fn start(v: &V, out: crate::browser::Output) -> Result<Self> {
         let mut cfg = store::prefs(&json!({}), false)?;
         let legacy = v.s("op") == "pcm";
+        ensure!(matches!(v.s("translationCompute"),""|"auto"|"cpu"|"gpu"),"Invalid translation device");
+        cfg["translationCompute"]=v["translationCompute"].clone();
         let source = if legacy {
             cfg.s("language")
         } else {
@@ -421,17 +423,29 @@ impl Session {
                 assets,
                 english,
                 service: service.into(),
-                workers: Default::default(),
+                live: Default::default(), workers: Default::default(),
                 local_client: None,
                 cancel: cancel.clone(),
             };
-            let (tx, rx) = mpsc::sync_channel::<Job>(3);
+            let (tx, rx) = mpsc::sync_channel::<Job>(12);
             worker = Some(thread::spawn(move || {
-                for job in rx {
-                    if engine.cancel.load(SeqCst) {
-                        break;
+                // Absorb model startup bursts, then prioritise recent speech if
+                // inference falls persistently behind. Close every skipped ID.
+                let mut pending = std::collections::VecDeque::new();
+                while !engine.cancel.load(SeqCst) {
+                    if pending.is_empty() {
+                        let Ok(job) = rx.recv() else { break };
+                        pending.push_back(job);
                     }
-                    engine.run(job)
+                    pending.extend(rx.try_iter().take(12));
+                    if pending.len() > 8 {
+                        while pending.len() > 5 {
+                            let old = pending.pop_front().unwrap();
+                            if engine.out.as_ref().unwrap().send(&json!({"event":"translation",
+                                "id":old.id,"done":true,"warning":"catchup"})).is_err(){return}
+                        }
+                    }
+                    if let Some(job) = pending.pop_front(){engine.run(job)}
                 }
             }));
             work = Some(tx)
@@ -580,6 +594,12 @@ struct Job {
     text: String,
     targets: Vec<String>,
 }
+#[derive(Default)]
+struct LiveState {
+    retry: std::collections::HashMap<(&'static str, usize, String, String), (Instant, &'static str)>,
+    issue: Option<&'static str>,
+    device: String,
+}
 struct Translator {
     out: Option<crate::browser::Output>,
     cfg: V,
@@ -587,6 +607,7 @@ struct Translator {
     assets: Assets,
     service: String,
     local_client: Option<LineWorker>,
+    live: LiveState,
     workers: std::collections::HashMap<(&'static str, usize), Worker>,
     cancel: Arc<AtomicBool>,
 }
@@ -605,13 +626,19 @@ impl Translator {
             if *to == job.lang {
                 continue;
             }
+            self.live.device.clear();
+            self.live.issue=None;
             match self.translate(&job,to,&mut english) {
                 Ok((text,engine)) => {
-                    if out.send(&json!({"event":"translation","id":job.id,"target":to,"text":text,"engine":engine})).is_err(){
+                    let mut event=json!({"event":"translation","id":job.id,"target":to,"text":text,"engine":engine});
+                    if !self.live.device.is_empty() && matches!(engine,"argos"|"nllb"|"madlad"|"whisper_argos"){
+                        event["device"]=json!(self.live.device);
+                    }
+                    if out.send(&event).is_err(){
                         return;
                     }
                 }
-                Err(reason)=>{missed.push(to);issues[to]=json!(reason);}
+                Err(reason)=>{missed.push(to);issues[to]=json!(self.live.issue.unwrap_or(reason));}
             }
         }
         if !self.cancel.load(SeqCst) {
@@ -659,7 +686,7 @@ impl Translator {
                 }
             }
         }
-        if self.service != "offline" && self.service != "whisper" {
+        if self.service != "offline" && self.service != "whisper" || self.service=="offline" && self.cfg.s("translationCompute")=="gpu" && to!="en" {
             return Err(reason);
         }
         if job.lang == "en" {
@@ -732,18 +759,47 @@ impl Translator {
             return None;
         }
         let key = (kind, idx);
-        if let std::collections::hash_map::Entry::Vacant(slot) = self.workers.entry(key) {
-            let worker = self.assets.worker(kind, idx, self.cfg.s("performance")).ok()?;
-            slot.insert(worker);
+        let direction=(kind,idx,from.to_owned(),to.to_owned());
+        let streaming=self.out.is_some();
+        if let Some((until,why))=self.live.retry.get(&direction) {
+            if Instant::now()<*until {self.live.issue=Some(*why);return None}
         }
-        match self
-            .workers
-            .get_mut(&key)?
-            .request(from, to, text, &self.cancel)
-        {
-            Ok(reply) => Some(plain(&reply, 1200)).filter(|s| !s.is_empty()),
-            Err(_) => {
+        let attempt=(|| -> Result<String> {
+            if let std::collections::hash_map::Entry::Vacant(slot)=self.workers.entry(key) {
+                let mut worker=self.assets.worker(kind,idx,self.cfg.s("performance"))?;
+                if streaming {
+                    worker.live=true;
+                    let mode=self.cfg.s("translationCompute");
+                    if matches!(mode,"cpu"|"gpu"){
+                        ensure!(idx>=self.assets.profiles.len()||worker.legacy.is_some(),"Device cannot be verified");
+                        worker.test=mode.to_owned();
+                        worker.legacy=None;
+                    }
+                }
+                slot.insert(worker);
+            }
+            let worker=self.workers.get_mut(&key).unwrap();
+            let text=worker.request(from,to,text,&self.cancel)?;
+            self.live.device=worker.device.clone();
+            Ok(text)
+        })();
+        match attempt {
+            Ok(reply)=>Some(plain(&reply,1200)).filter(|s|!s.is_empty()),
+            Err(e)=>{
                 self.workers.remove(&key);
+                if streaming {
+                    let msg=e.to_string().to_lowercase();
+                    let why=if msg.contains("memory") {"memory"}
+                        else if msg.contains("gpu")||msg.contains("cuda")||msg.contains("device") {"gpu"}
+                        else if msg.contains("timed out") {"timeout"}
+                        else if msg.contains("import")||msg.contains("dependency") {"dependency"}
+                        else if msg.contains("tokenizer")||msg.contains("model files") {"model_missing"}
+                        else {"worker_failed"};
+                    self.live.issue=Some(why);
+                    if !msg.contains("token limit") {
+                        self.live.retry.insert(direction,(Instant::now()+Duration::from_secs(30),why));
+                    }
+                }
                 None
             }
         }
@@ -787,7 +843,7 @@ impl DesktopCaptions {
         if matches!(a.s("performance"),"auto"|"light"|"medium"|"performance"){cfg["performance"]=a["performance"].clone();}
         let cancel=Arc::new(AtomicBool::new(false));
         let translator=Translator{out:None,cfg,english:None,assets:Assets::scan(Path::new("")),service:service.into(),
-            local_client:None,workers:Default::default(),cancel:cancel.clone()};
+            local_client:None,live:Default::default(),workers:Default::default(),cancel:cancel.clone()};
         let (requests, jobs)=std::sync::mpsc::sync_channel::<(i64,String,String,String,std::sync::mpsc::Sender<Result<V>>)>(1);
         let (source,target,stop)=(if from=="auto"&&has(SOURCES,status.s("language")){status.s("language").to_owned()}else{from.to_owned()},to.to_owned(),cancel.clone());
         // Linux parent-death protection is tied to the spawning thread. Keep each
@@ -887,7 +943,7 @@ impl MeetingTranslator {
             if let Ok(key)=a.req("key"){check_key(key)?;}
             for k in ["port","model","key"]{cfg[k]=a[k].clone();}
         }
-        Ok(Self{worker:Translator{out:None,cfg,english:None,assets:Assets::scan(Path::new("")),service:service.into(),local_client:None,workers:Default::default(),cancel},history:[String::new(),String::new()]})
+        Ok(Self{worker:Translator{out:None,cfg,english:None,assets:Assets::scan(Path::new("")),service:service.into(),local_client:None,live:Default::default(),workers:Default::default(),cancel},history:[String::new(),String::new()]})
     }
     pub fn translate(&mut self,side:usize,from:&str,to:&str,seq:i64,text:String,hint:&str)->Result<V>{
         DesktopCaptions::translate_row(&mut self.worker,&mut self.history[side],from,to,seq,text,hint,"")
@@ -921,6 +977,8 @@ pub fn translate_text(h: &crate::providers::Hub, a: &V) -> Result<V> {
         return Ok(json!({"text":translated,"engine":if service=="cloud"{args.s("provider")}else{"local"},"source":from}));
     }
     ensure!(matches!(service,"offline"|"argos"|"nllb"|"madlad"),"Choose a text translation engine");
+    let test = a.s("testDevice");
+    ensure!(matches!(test, "" | "auto" | "cpu" | "gpu"), "Invalid translation test device");
     let assets = Assets::scan(Path::new(""));
     let cancel = AtomicBool::new(false);
     let mut skipped=Vec::new();
@@ -930,7 +988,15 @@ pub fn translate_text(h: &crate::providers::Hub, a: &V) -> Result<V> {
             let route = if idx < assets.profiles.len() {"Media Center runtime"} else {"Hex Helper runtime"};
             let failure = |e:anyhow::Error|anyhow!("{kind} · {route} · {e}. See AI Market for diagnostics.");
             let attempt=(|| -> Result<V> {
+            let started = std::time::Instant::now();
             let mut worker = assets.worker(kind, idx, a.s("performance")).map_err(failure)?;
+            worker.test = test.into();
+            if !test.is_empty() {
+                // A legacy Media Center process has no device contract.
+                ensure!(idx >= assets.profiles.len() || worker.legacy.is_some(),
+                    "Device test requires a compatible direct runtime");
+                worker.legacy = None;
+            }
             let mut remaining=text;
             let mut output=Vec::new();
             while !remaining.is_empty() {
@@ -941,7 +1007,10 @@ pub fn translate_text(h: &crate::providers::Hub, a: &V) -> Result<V> {
                 if source.trim().is_empty(){continue;}
                 output.push(worker.request(from, to, &source, &cancel).map_err(failure)?);
             }
-            Ok(json!({"text":output.join("\n"),"engine":kind,"source":from,"device":if kind=="argos" {"cpu"} else {worker.device.as_str()},"skipped":skipped}))
+            Ok(json!({"text":output.join("\n"),"engine":kind,"source":from,"device":worker.device,
+                "gpu":worker.stats.s("gpu"),"memoryMiB":worker.stats["memoryMiB"],
+                "memoryKind":worker.stats.s("memoryKind"),"loadMs":worker.stats["loadMs"],"inferenceMs":worker.stats["inferenceMs"],
+                "totalMs":started.elapsed().as_millis(),"fallback":worker.stats.yes("fallback"),"skipped":skipped}))
             })();
             match attempt {
                 Ok(v)=>return Ok(v),
@@ -985,13 +1054,17 @@ pub fn local_worker() -> Result<()> {
 }
 
 struct Worker {
+    legacy_protocol:bool,
+    live:bool,
+    test:String,
+    stats:V,
     device:String,
     active: Option<LineWorker>,
     legacy: Option<Command>,
 }
 impl Worker {
     fn direct(worker: LineWorker) -> Self {
-        Self {device:String::new(),active: Some(worker), legacy: None}
+        Self {legacy_protocol:false,live:false,test:String::new(),stats:V::Null,device:String::new(),active: Some(worker), legacy: None}
     }
     fn start(kind: &str, package: &Path, profile: &Profile, performance: &str) -> Result<Self> {
         let mut command = Command::new(profile.runtime.join("bin/python3"));
@@ -1035,32 +1108,52 @@ impl Worker {
             } else {None}
         };
         if let Some(worker) = direct {
-            return Ok(Self {device:String::new(),active: Some(worker), legacy: Some(command)});
+            return Ok(Self {legacy_protocol:false,live:false,test:String::new(),stats:V::Null,device:String::new(),active: Some(worker), legacy: Some(command)});
         }
-        Ok(Self::direct(LineWorker::translation(&mut command)?))
+        let mut worker=Self::direct(LineWorker::translation(&mut command)?);
+        worker.legacy_protocol=true;
+        Ok(worker)
     }
     fn request(&mut self, from: &str, to: &str, text: &str, cancel: &AtomicBool) -> Result<String> {
         let device=&mut self.device;
-        let mut run = |worker: &mut LineWorker| -> Result<String> {
-            let data = json!({"source":from,"target":to,"text":text});
-            let response = worker.request(data, Some(cancel), 120)?;
+        let stats=&mut self.stats;
+        let test=self.test.as_str();
+        let live=self.live;
+        let mut run = |worker: &mut LineWorker, legacy:bool| -> Result<String> {
+            let mut data = json!({"source":from,"target":to,"text":text});
+            if live && !legacy {data["live"]=json!(true);}
+            if !test.is_empty(){data["testDevice"]=json!(test);}
+            let response = worker.request(data, Some(cancel), if live {35} else {120})?;
+            device.clear();
             if matches!(response.s("device"),"cpu"|"cuda"|"mps"){*device=response.s("device").into()}
             let translated = response.s("translated").trim();
             if translated.is_empty() {
                 // A third party worker can echo private data in its error field.
                 // Only surface known, non-sensitive failure categories.
+                if let Some(reason)=crate::neural::startup_issue(response.s("reason")){bail!("{reason}")}
                 bail!("{}", match response.s("reason") {
+                    "gpu" => "GPU unavailable in this runtime. Check CUDA, GPU libraries or MPS support",
+                    "gpu_run" => "GPU translation failed. Check device compatibility and GPU libraries",
                     "language" => "Unsupported translation direction",
                     "too_long" => "Text exceeds the translation model's token limit",
                     "memory" => "Not enough memory to run this model",
+                    "dependency" => "Missing or incompatible Python dependency",
+                    "weights" => "Cannot open neural model weights or tokenizer",
                     "model" => "Cannot open the Argos model or tokenizer",
                     "inference" => "Translation failed during inference",
                     _ => "The translation engine returned no text",
                 });
             }
+            ensure!(match test {
+                "cpu" => response.s("device")=="cpu",
+                "gpu" => matches!(response.s("device"),"cuda"|"mps"),
+                "auto" => matches!(response.s("device"),"cpu"|"cuda"|"mps"),
+                _ => true,
+            }, "Requested device could not be verified");
+            if !test.is_empty(){*stats=response.clone();}
             Ok(translated.to_owned())
         };
-        let error = match run(self.active.as_mut().context("Translation worker closed")?) {
+        let error = match run(self.active.as_mut().context("Translation worker closed")?,self.legacy_protocol) {
             Ok(text) => return Ok(text),
             Err(error) => error,
         };
@@ -1072,7 +1165,8 @@ impl Worker {
         }
         self.active.take();
         let mut worker = LineWorker::translation(&mut command)?;
-        let result = run(&mut worker).map_err(|other| anyhow!("{error}. Media Center fallback: {other}"));
+        self.legacy_protocol=true;
+        let result = run(&mut worker,true).map_err(|other| anyhow!("{error}. Media Center fallback: {other}"));
         self.active = Some(worker);
         result
     }

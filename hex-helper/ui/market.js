@@ -23,9 +23,37 @@ function marketInstallPrompt(id,summary){
     tr("Install the PyTorch/Transformers runtime and selected pinned model if missing? This may require several GB and take a long time.","Eksikse PyTorch/Transformers motoru ve seçili sabit model sürümü kurulsun mu? Birkaç GB gerekebilir, uzun sürebilir."));
   return parts.filter(Boolean).join("\n\n")||tr("Verify and enable the existing local model?","Mevcut yerel model doğrulanıp etkinleştirilsin mi?");
 }
-const marketResults=new Map();
+// Memory budgets are conservative suggestions for simultaneous live speech and translation.
+function hardwareAdvice(gpu,media,direction,results){
+ const memory=gpu?.memory||{},card=memory.cards?.[0],free=card?.free,ram=memory.available;
+ const models=(media.models||[]).filter(m=>m.cpu||m.gpu),a=media.translation||{};
+ const constrained=(ram!=null&&ram<4096)||(free!=null&&free<2048);
+ const turbo=models.find(m=>m.kind==="ct2"&&m.gpu);
+ const small=models.filter(m=>m.cpu&&/tiny|base|small/i.test(m.name))
+  .sort((a,b)=>Number(/tiny/i.test(b.name))-Number(/tiny/i.test(a.name)))[0];
+ const speech=constrained?small:(free>=6144&&turbo)||models.find(m=>m.gpu&&/small|base/i.test(m.name))||small;
+ const usable=(id)=>{
+  if(startupFailures.has(id))return false;
+  if(["nllb","madlad"].includes(id)&&["nllb","madlad"].some(other=>results.get(other)?.repair==="repair-neural"))return false;
+  const result=results.get(id);
+  return !result||result.direction!==direction||result.ok||result.partial||
+   (result.mode==="gpu"&&!result.repair)
+ };
+ const argos=a.pairs?.includes(direction)&&usable(direction);
+ const neural=a.nllb&&usable("nllb")&&(ram==null||ram>=5120||free>=6144);
+ const large=a.madlad&&usable("madlad")&&free>=12288&&(ram==null||ram>=12288);
+ const provider=argos?"argos":neural?"nllb":large?"madlad":"offline";
+ const profile=constrained?"light":speech===turbo&&turbo?"performance":"auto";
+ const compute=constrained&&speech?.cpu?"cpu":"auto";
+ const chat=free>=12288?"7–8B Q4":free>=6144?"3–4B Q4":ram>=8192?"1–3B Q4 · CPU":null;
+ return {card,memory,constrained,speech,compute,profile,provider,chat}
+}
+
+const marketResults=new Map(),startupFailures=new Set();
 async function openMarket(){
- let currentFields=[],pending=[],testing=false,stopTests=false,testMode="light";
+ let direction="en-tr",filter="all",progress="",speechOpen=false;
+ const directions=["en-tr","tr-en","de-en","en-de","fr-en","en-fr"];
+ let currentFields=[],pending=[],testing=false,stopTests=false,testMode="auto";
  const body=dialog("AI Market"),wrap=el("div",null,"aiMarket");
  body.append(wrap);
  const banner=el("div",null,"marketHeader"),tabs=el("div",null,"marketTabs");
@@ -51,7 +79,7 @@ async function openMarket(){
    Object.assign(setup,await api("media"));paintDevices();renderMarket()
   }finally{refreshing=false}
  }
- async function install(id){
+ async function install(id,retest){
   if(inProgress)return;
   const gpu=id==="gpu-runtime";
   if(!confirm(marketInstallPrompt(id,setup.media.market)))return;
@@ -61,44 +89,90 @@ async function openMarket(){
   try{
    const r=await api("market-install",{id});
    message(r.repaired?tr("Private runtime verified. Test the translation again.","Özel motor doğrulandı. Çeviriyi tekrar dene."):r.reused?tr("Existing model reused.","Mevcut model kullanıldı."):gpu?tr("Build complete. Run the GPU test now.","Derleme tamamlandı. Şimdi GPU testini çalıştır."):tr("Ready. Choose your model in Local models.","Hazır. Yerel modellerden seçebilirsin."));
-   issue=null;await refresh()
+   if(r.repaired||["translation-runtime","neural-runtime","madlad","nllb"].includes(id))marketResults.clear();
+   if(r.repaired||["neural-runtime","madlad","nllb"].includes(id))startupFailures.clear();
+   issue=null;await refresh();
+   if(r.repaired&&retest&&wrap.isConnected){inProgress=false;await testTranslation(...retest)}
   }catch(e){issue={id,text:e.message};message(e.message,true)}
   finally{inProgress=false;renderMarket()}
  }
  async function testTranslation(id,source,target,engine){
   if(inProgress)return;
-  const profile=testMode==="light"?"light":currentFields[4]?.value||"auto";
-  inProgress=true;issue={id,text:tr("Testing actual translation…","Gerçek çeviri deneniyor…")};message(issue.text);renderMarket();
+  const profile=currentFields[4]?.value||"auto";
+  const modes=testMode==="compare"?["cpu","gpu"]:[testMode];
   const examples={tr:"Merhaba, bugün hava çok güzel.",en:"Hello, the weather is very nice today.",de:"Hallo, heute ist das Wetter sehr schön.",fr:"Bonjour, il fait très beau aujourd’hui."};
+  const lines=[];
+  inProgress=true;
+  let repair=null,passed=0,translation="";
   try{
-   const r=await api("translate-text",{source,target,engine,performance:profile,text:examples[source]||"Hello."});
-   if(!r.text?.trim())throw Error(tr("Empty translation","Boş çeviri"));
-   const device=r.device?.toUpperCase()||(profile==="light"?"CPU":"?");
-   issue={id,text:device+" · "+profile+" · "+r.text,ok:true};message(engine+" · "+r.text)
-  }catch(e){
-   const summary=setup.media.market;
-   const files=engine==="argos"?summary.files?.[id]:summary.neural?.find(m=>m.id===engine)?.path;
-   const hint=files?"":tr(" No complete standalone model was found. Check the original model and tokenizer files.",
-     " Bağımsız motor için gerekli model dosyaları eksik. Model ve sözcük ayırıcı dosyalarını kontrol et.");
-   const fileError=/cannot open|tokenizer|weight|model files missing/i.test(e.message);
-   const blocked=fileError||/memory|timed out|direction|token limit|signal: 9/i.test(e.message);
-   issue={id,text:e.message+hint+(fileError?tr(" Verify model files before repairing libraries."," Önce model dosyalarını doğrula."):""),repair:files&&!blocked?(engine==="argos"?"repair-argos":"repair-neural"):null,failed:true};
-   message(issue.text,true)
-  }
-  finally{inProgress=false;marketResults.set(id,{...issue,time:new Date().toLocaleTimeString()});renderMarket()}
+   for(const testDevice of modes){
+    const label=testDevice.toUpperCase();
+    issue={id,text:label+" · "+tr("Testing…","Deneniyor…"),lines:[...lines]};
+    message(issue.text);renderMarket();
+    try{
+     const r=await api("translate-text",{source,target,engine,performance:profile,testDevice,text:examples[source]});
+     if(!r.text?.trim())throw Error(tr("Empty translation","Boş çeviri"));
+     const gpu=["cuda","mps"].includes(r.device);
+     if((!gpu&&r.device!=="cpu")||(testDevice==="gpu"&&!gpu)||(testDevice==="cpu"&&gpu))
+      throw Error(tr("Device not verified","Cihaz doğrulanamadı"));
+     const parts=[r.device.toUpperCase()];
+     if(r.gpu)parts.push(r.gpu);
+     if(gpu){
+      const metric=r.memoryKind==="shared"?tr("Shared","Paylaşımlı"):r.memoryKind==="peak"?tr("Peak tensor VRAM","Tepe tensör VRAM"):tr("Process VRAM","İşlem VRAM");
+      parts.push(metric+" "+(Number.isFinite(r.memoryMiB)?r.memoryMiB+" MiB":"—"));
+     }
+     if(r.fallback)parts.push(tr("GPU fallback","GPU başarısız"));
+     if(Number.isFinite(r.loadMs))parts.push(tr("Load ","Yükleme ")+r.loadMs+" ms");
+     if(Number.isFinite(r.inferenceMs))parts.push(tr("Translate ","Çeviri ")+r.inferenceMs+" ms");
+     if(Number.isFinite(r.totalMs))parts.push(tr("Total ","Toplam ")+r.totalMs+" ms");
+     startupFailures.delete(id);translation=r.text;passed++;
+     lines.push({text:parts.join(" · "),ok:true})
+    }catch(e){
+     const files=engine==="argos"?setup.media.market.files?.[id]:setup.media.market.neural?.find(m=>m.id===engine)?.path;
+     const fileError=/cannot open|tokenizer|weight|model files missing/i.test(e.message);
+     if(/repair the neural runtime/i.test(e.message)||files&&!fileError&&!/GPU|device|memory|timed out|direction|token limit|signal: 9/i.test(e.message))
+      repair=engine==="argos"?"repair-argos":"repair-neural";
+     lines.push({text:label+" · "+e.message+(fileError?tr(" Verify model files before repairing libraries."," Önce model dosyalarını doğrula."):""),ok:false})
+    }
+   }
+   const ok=passed===modes.length;
+   issue={id,lines,ok,retest:[id,source,target,engine],failed:!ok,partial:!ok&&passed>0,repair,text:translation,mode:testMode,direction:source+"-"+target,time:new Date().toLocaleTimeString()};
+   marketResults.set(id,issue);
+   message(engine+" · "+(ok?translation:lines.find(x=>!x.ok).text),!ok)
+  }finally{inProgress=false;renderMarket()}
  }
  function modelIssue(row,id){
   const result=marketResults.get(id);const item=issue?.id===id?issue:result;
+  if(item?.mode&&(item.mode!==testMode||(["nllb","madlad"].includes(id)&&item.direction!==direction)))return;
   if(!item)return;
+  if(item.direction)row.children[0].append(el("small",item.direction.toUpperCase().replace("-"," → ")+" · "+item.mode.toUpperCase(),"testMeta"));
   showResult(row,item)
  }
  function showResult(row,issue){
   const badge=row.querySelector(".ok");
   if(badge&&issue.failed){badge.textContent=tr("Test failed","Test başarısız");badge.className="off"}
+  if(badge&&issue.partial)badge.textContent=tr("1 of 2 passed","2 testten 1’i geçti");
+  for(const line of issue.lines||[])row.children[0].append(el("small",line.text,line.ok?"deviceResult":"modelIssue"));
   if(badge&&issue.ok)badge.textContent=tr("Test passed","Test başarılı");
-  row.children[0].append(el("small",(issue.time?issue.time+" · ":"")+issue.text,issue.ok?"":"modelIssue"));
+  if(issue.text)row.children[0].append(el("small",(issue.time?issue.time+" · ":"")+issue.text,issue.ok||issue.partial||issue.diagnosed?"":"modelIssue"));
   const repair=issue.repair;
-  if(repair)button(row,tr("Repair runtime","Motoru onar"),()=>install(repair)).disabled=inProgress||active()
+  if(repair)button(row,tr("Repair runtime","Motoru onar"),()=>install(repair,issue.retest)).disabled=inProgress||testing||active()
+ }
+ async function diagnose(name){
+  if(inProgress||testing)return;
+  inProgress=true;
+  const text=tr("Checking Python, model libraries and tokenizer…","Python, model kitaplıkları ve tokenizer denetleniyor…");
+  issue={id:name,text};message(text);renderMarket();
+  try{
+   const r=await api("neural-check",{kind:name});
+   const result=(r.private?tr("Private runtime","Özel motor"):tr("Shared runtime","Paylaşılan motor"))+
+    (r.cuda?" · CUDA":" · CPU")+" · "+tr("Imports and tokenizer passed. Use Test to check the weights.","Kitaplıklar ve tokenizer çalışıyor. Ağırlıklar için Dene’ye bas.");
+   startupFailures.delete(name);issue={id:name,text:result,diagnosed:true};message(result)
+  }catch(e){
+   const repair=/model folder|files missing|tokenizer files/i.test(e.message)?null:"repair-neural";
+   startupFailures.add(name);issue={id:name,text:e.message,failed:true,repair,retest:[name,...direction.split("-"),name]};
+   message(e.message,true)
+  }finally{inProgress=false;renderMarket()}
  }
  function renderMarket(){
   const m=setup.media||{},list=m.models||[],a=m.translation||{},summary=m.market||{items:[]};
@@ -114,7 +188,7 @@ async function openMarket(){
    el("small",page==="discover"?tr("GGUF files and running servers","GGUF dosyaları ve çalışan sunucular"):ready.length+tr(" speech models"," konuşma modeli")+"  ·  "+pairs.length+tr(" language pairs"," dil çifti")));
   banner.append(intro);
   const scan=button(banner,tr("Rescan","Tekrar tara"),async()=>{message("");await refresh()});
-  scan.disabled=inProgress;scan.hidden=page==="discover";
+  scan.disabled=lock;scan.hidden=page==="discover";
   tabs.replaceChildren();
   for(const [key,title] of choices){
    const b=button(tabs,title,()=>{page=key;if(!inProgress)message("");renderMarket()},"");
@@ -122,6 +196,26 @@ async function openMarket(){
   }
   pane.replaceChildren();
   if(page==="installed"){
+   const plan=hardwareAdvice(setup.gpu,m,direction,marketResults);
+   const card=el("div",null,"deviceAdvice");
+   const mib=x=>(x/1024).toFixed(1)+" GiB";
+   const specs=[];
+   if(plan.card)specs.push(plan.card.name+" · "+mib(plan.card.free)+" / "+mib(plan.card.total)+" VRAM");
+   else specs.push(setup.gpu?.description||tr("VRAM unknown","VRAM bilinmiyor"));
+   if(plan.memory.ram)specs.push((plan.memory.available!=null?mib(plan.memory.available)+" / ":"")+mib(plan.memory.ram)+" RAM");
+   if(plan.memory.threads)specs.push(plan.memory.threads+tr(" threads"," iş parçacığı"));
+   const pairName=direction.toUpperCase().replace("-"," → ");
+   const status=plan.constrained?tr("Low free memory","Boş bellek az"):tr("Hardware suggestions","Donanım önerileri");
+   card.append(el("strong",status),el("small",tr("Free / total · ","Boş / toplam · ")+specs.join(" · ")));
+   const speechName=plan.speech?.name||tr("Auto","Otomatik");
+   const transName=({argos:"Argos",nllb:"NLLB 600M",madlad:"MADLAD 400"})[plan.provider];
+   card.append(el("div",tr("Speech · ","Konuşma · ")+speechName+"  /  "+pairName+" · "+(transName||tr("Test an offline model","Çevrimdışı bir modeli dene"))));
+   const why=plan.constrained?tr("Choose a small CPU model to free GPU memory.","GPU belleğini boşaltmak için küçük bir CPU modeli seç."):
+    plan.provider==="argos"?tr("Use Argos on CPU for this pair to leave room for speech.","Konuşmaya yer bırakmak için bu dil çiftinde Argos’u CPU’da kullan."):
+    transName?tr("Verify the suggested model with Test before a live session.","Canlı oturumdan önce önerilen modeli Dene ile doğrula."):
+    tr("Check failed tests or add a language pair in Get models.","Hatalı testleri kontrol et veya Model ekle’den bir dil çifti indir.");
+   card.append(el("small",why+(plan.chat?tr(" · Chat estimate when idle · "," · Boştayken tahmini sohbet modeli · ")+plan.chat:"")));
+   pane.append(card);
    const grid=el("div",null,"marketGrid");pane.append(grid);
    const models=(english,preferred)=>{
     const entries=[["",auto]];
@@ -146,11 +240,17 @@ async function openMarket(){
       tr("These are the extension defaults. You can override them per browser in AI · Sync.","Bunlar eklentinin varsayılanları. Tarayıcıda AI · Senk. ile farklı bir model seçebilirsin.")
    }
    explain();provider.onchange=explain;
-   const preset=field(pane,tr("Model profile","Model profili"),cfg.performance||"auto",profiles);
+   const preset=field(grid,tr("Model profile","Model profili"),cfg.performance||"auto",profiles);
    currentFields=[engine,compute,provider,english,preset];
    currentFields.forEach((f,i)=>{if(pending[i]!=null&&Array.from(f.options||[]).some(x=>x.value===pending[i]))f.value=pending[i];f.disabled=lock});
    explain();
    preset.onchange=()=>{engine.value="";english.value=""};
+   button(card,tr("Fill suggested settings","Önerilen ayarları doldur"),()=>{
+    engine.value=plan.speech?.id||"";compute.value=plan.compute;
+    provider.value=plan.provider;preset.value=plan.profile;english.value="";
+    explain();
+    message(tr("Review and click Use selected models to save. Brave text device is separate.","Kontrol edip Seçili modelleri kullan ile kaydet. Brave metin cihazı ayrı ayarlanır."))
+   }).disabled=lock||(!plan.speech&&!transName);
    const save=button(pane,tr("Use selected models","Seçili modelleri kullan"),async()=>{
     const chosen=ready.find(m=>m.id===engine.value);
     if(engine.value&&!chosen)return message(tr("Rescan and select an available speech model.","Tekrar tara ve kullanılabilir bir konuşma modeli seç."),true);
@@ -165,10 +265,14 @@ async function openMarket(){
     paintDevices();render();message(tr("Saved for the next caption session.","Sonraki altyazı oturumu için kaydedildi."))
    },"primary");
    save.disabled=lock;
-   section(tr("Speech models on disk","Bilgisayardaki konuşma modelleri"));
-   if(!list.length)pane.append(el("p",tr("No local Whisper models yet.","Henüz yerel Whisper modeli yok.")));
+   const speech=el("details",null,"marketSpeech");
+   speech.open=speechOpen;
+   speech.ontoggle=()=>{if(speech.isConnected)speechOpen=speech.open};
+   speech.append(el("summary",tr("Speech models on disk","Bilgisayardaki konuşma modelleri")+" · "+list.length));
+   pane.append(speech);
+   if(!list.length)speech.append(el("p",tr("No local Whisper models yet.","Henüz yerel Whisper modeli yok.")));
    for(const model of list){
-    const r=row(pane,model.name,model.id.replace(setup.home,"~"));
+    const r=row(speech,model.name,model.id.replace(setup.home,"~"));
     const kinds=[model.cpu&&"CPU",model.gpu&&tr("GPU candidate","GPU adayı")].filter(Boolean);
     if(!kinds.length&&model.kind==="ct2"){
      chip(r,tr("Runtime missing","Motor eksik"),false);
@@ -176,18 +280,38 @@ async function openMarket(){
     }else chip(r,kinds.join(" / ")||tr("Runtime missing","Motor eksik"),!!kinds.length);
     modelIssue(r,"faster-whisper-runtime")
    }
-   section(tr("Translation models","Çeviri modelleri"));
+   section(tr("Translation diagnostics","Çeviri tanılama"));
    const tests=pairs.filter(k=>a.pairs?.includes(k)&&/^(en|tr|fr|de)-/.test(k)).map(k=>[k,...k.split("-"),"argos"]);
-   for(const name of ["nllb","madlad"])if(a[name])tests.push([name,"tr","en",name]);
+   for(const name of ["nllb","madlad"])if(a[name])tests.push([name,...direction.split("-"),name]);
+   const outcome=id=>{
+    const item=marketResults.get(id);
+    return item&&(!["nllb","madlad"].includes(id)||item.direction===direction)&&item.mode===testMode?item:null
+   };
+   const passed=tests.filter(([id])=>outcome(id)?.ok).length;
+   const failed=tests.filter(([id])=>outcome(id)?.failed);
+   const counts=el("div",null,"testCounts");
+   for(const [id,title,n] of [["all",tr("Available","Mevcut"),tests.length],["ok",tr("Passed","Başarılı"),passed],["failed",tr("Needs attention","Kontrol et"),failed.length],["new",tr("Untested","Denenmedi"),tests.length-passed-failed.length]]){
+    const b=button(counts,title+" · "+n,()=>{filter=id;renderMarket()},"outline");
+    b.setAttribute("aria-pressed",String(filter===id));b.disabled=lock
+   }
+   pane.append(counts);
+   const visible=id=>filter==="all"||filter==="new"&&!outcome(id)||!!outcome(id)?.[filter];
    const tools=el("div",null,"testTools");pane.append(tools);
-   const mode=field(tools,tr("Test mode","Deneme modu"),testMode,[["light",tr("Quick · CPU","Hızlı · CPU")],["profile",tr("Selected profile","Seçili profil")]]);
-   mode.onchange=()=>testMode=mode.value;mode.disabled=lock;
-   button(tools,testing?tr("Stop after this test","Bu testten sonra dur"):tr("Test all","Tümünü dene")+" · "+tests.length,async()=>{
+   const mode=field(tools,tr("Test mode","Deneme modu"),testMode,[["auto",tr("Auto","Otomatik")],["cpu",tr("CPU only","Sadece CPU")],["gpu",tr("GPU only","Sadece GPU")],["compare",tr("Compare CPU vs GPU","CPU ve GPU karşılaştır")]]);
+   mode.onchange=()=>{testMode=mode.value;filter="all";renderMarket()};mode.disabled=lock;
+   const pair=field(tools,"NLLB · MADLAD",direction,directions.map(v=>[v,v.toUpperCase().replace("-"," → ")]));
+   pair.disabled=lock;pair.onchange=()=>{direction=pair.value;filter="all";renderMarket()};
+   button(tools,testing?tr("Stop after this test","Bu testten sonra dur"):(filter==="failed"?tr("Retry failed","Hatalıları dene")+" · "+failed.length:tr("Test all","Tümünü dene")+" · "+tests.length),async()=>{
     if(testing){stopTests=true;return}
-    testing=true;stopTests=false;
-    try{for(const t of tests){if(stopTests||active()||!wrap.isConnected)break;await testTranslation(...t)}}
-    finally{testing=false;renderMarket()}
-   },"outline").disabled=!testing&&(!tests.length||lock||active());
+    const batch=filter==="failed"?failed:tests;
+    testing=true;stopTests=false;filter="all";
+    try{for(const [i,t] of batch.entries()){
+     if(stopTests||active()||!wrap.isConnected)break;
+     progress=(i+1)+" / "+batch.length+" · "+t[0].toUpperCase();
+     await testTranslation(...t)
+    }}
+    finally{testing=false;progress="";renderMarket()}
+   },"outline").disabled=!testing&&(!(filter==="failed"?failed:tests).length||lock||active());
    button(tools,tr("Old runtimes","Eski motorlar"),async()=>{
     const r=await api("market-install",{id:"inspect-repairs"});
     if(!r.count)return message(tr("No retired runtimes.","Eski motor yok."));
@@ -195,18 +319,32 @@ async function openMarket(){
      await api("market-install",{id:"clean-repairs",confirmed:true});message(tr("Cleaned.","Temizlendi."))
     }
    }).disabled=lock||active();
-   if(a.whisperEnglish)chip(row(pane,"Whisper → EN",tr("Uses multilingual speech weights","Çok dilli ses modelini paylaşır")),installed);
+   pane.append(el("small",tr("Tests only. Total includes startup and model loading. — means unavailable.","Yalnız testler için. Toplam süre açılışı ve model yüklemeyi içerir. — ölçüm alınamadığını gösterir.")));
+   if(progress)pane.append(el("div",progress,"testProgress"));
+   if(filter!=="all"&&!tests.some(([id])=>visible(id)))pane.append(el("p",tr("No matching tests.","Bu filtrede sonuç yok.")));
+   if(filter==="all"&&a.whisperEnglish)chip(row(pane,"Whisper → EN",tr("Uses multilingual speech weights","Çok dilli ses modelini paylaşır")),installed);
    for(const key of pairs){
+    if(!visible(key)||filter!=="all"&&!tests.some(t=>t[0]===key))continue;
     const good=a.pairs?.includes(key);
     const r=row(pane,"Argos · "+key.toUpperCase().replace("-"," → "),summary.files[key]?.replace(setup.home,"~")||"Media Center");
-    if(good){chip(r,installed);const [source,target]=key.split("-");if(["tr","en","de","fr"].includes(source))button(r,tr("Test","Dene"),()=>testTranslation(key,source,target,"argos")).disabled=lock||active()}else button(r,tr("Enable","Etkinleştir"),()=>install("translation-runtime")).disabled=lock;
+    if(good){chip(r,tr("Detected","Bulundu"));const [source,target]=key.split("-");if(["tr","en","de","fr"].includes(source))button(r,tr("Test","Dene"),()=>testTranslation(key,source,target,"argos")).disabled=lock||active()}else button(r,tr("Enable","Etkinleştir"),()=>install("translation-runtime")).disabled=lock;
     modelIssue(r,good?key:"translation-runtime")
    }
    for(const name of ["nllb","madlad"]){
+    if(!visible(name)||filter!=="all"&&!a[name])continue;
     const model=(summary.neural||[]).find(x=>x.id===name);
     const r=row(pane,name==="nllb"?"NLLB 600M":"MADLAD 400",model?.path||tr("Not downloaded","İndirilmedi"));
-    if(a[name]){chip(r,installed);button(r,tr("Test","Dene"),()=>testTranslation(name,"tr","en",name)).disabled=lock||active()}else button(r,model?.path?tr("Enable","Etkinleştir"):tr("Download","İndir"),()=>install(name)).disabled=lock;
+    if(a[name]){chip(r,tr("Detected","Bulundu"));button(r,tr("Test","Dene"),()=>testTranslation(name,...direction.split("-"),name)).disabled=lock||active()}else button(r,model?.path?tr("Enable","Etkinleştir"):tr("Download","İndir"),()=>install(name)).disabled=lock;
+    if(model?.path)button(r,tr("Diagnose","Tanıla"),()=>diagnose(name)).disabled=lock||active();
     modelIssue(r,name)
+   }
+   if(filter==="all"&&a.pairs?.includes("en-tr")){
+    const recommended=outcome("en-tr")?.ok;
+    const tip=el("div",null,"marketTip");
+    tip.append(el("strong",tr("English video → Turkish captions","İngilizce video → Türkçe altyazı")),
+      el("small",recommended?tr("Argos passed this test. Use offline automatic translation for live captions.","Argos bu testi geçti. Canlı altyazı için çevrimdışı otomatik çeviriyi dene."):
+       tr("Test EN → TR on CPU first. In Brave, Low VRAM keeps GPU memory available for speech.","Önce EN → TR çiftini CPU’da dene. Brave’de Düşük VRAM ile GPU belleğini konuşmaya ayır.")));
+    pane.append(tip)
    }
    if(!pairs.length&&!a.whisperEnglish&&!a.nllb&&!a.madlad)pane.append(el("p",tr("Choose a language pair in Get models.","Model ekle bölümünden dil çifti seç.")))
   }else if(page==="download"){
@@ -281,8 +419,10 @@ async function openMarket(){
     const build=row(pane,tr("Linux GPU backend","Linux GPU motoru"),tr("Tries installed CUDA tools, then Vulkan. Keeps existing models and drivers.","Önce kurulu CUDA araçlarını, sonra Vulkan’ı dener. Model ve sürücüleri korur."));
     button(build,tr("Build","Derle"),()=>install("gpu-runtime")).disabled=lock
    }
-   pane.append(el("p",tr("Automatic falls back to CPU. GPU only reports a failure if the model cannot use an accelerator. Standalone Argos runs on CPU.","Otomatik mod gerekirse CPU’ya geçer. Sadece GPU seçildiğinde hızlandırma başarısız olursa hata gösterilir. Bağımsız Argos CPU’da çalışır.")))
+   pane.append(el("p",tr("Automatic falls back to CPU. GPU only reports a failure if the model cannot use an accelerator. Brave has a separate text translation device.","Otomatik mod gerekirse CPU’ya geçer. Sadece GPU seçildiğinde hızlandırma başarısız olursa hata gösterilir. Brave’de metin çevirisinin cihazı ayrı seçilir.")))
   }
  }
- message("");renderMarket()
+ message("");renderMarket();
+ // Refresh free memory on open without delaying the initial render.
+ if(wrap.isConnected)refresh().catch(()=>message(tr("Hardware scan failed. Rescan to retry.","Donanım taranamadı. Tekrar tara ile yeniden dene."),true))
 }

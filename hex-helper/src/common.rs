@@ -344,11 +344,13 @@ pub struct LineWorker {
 
 // Never relay raw model stderr, which can include transcript text, host paths
 // or access tokens. Classify just the bounded tail, with a fixed vocabulary.
-fn translation_failure(bytes: &[u8]) -> &'static str {
+pub(crate) fn translation_failure(bytes: &[u8]) -> &'static str {
     let tail = String::from_utf8_lossy(bytes).to_ascii_lowercase();
     if tail.contains("out of memory") || tail.contains("memoryerror") || tail.contains("cannot allocate memory") {
         return "Insufficient memory while loading or running the translation model";
     }
+    if tail.contains("torchvision"){return "Incompatible torchvision. Repair the neural runtime";}
+    if tail.contains("librosa"){return "Incompatible librosa. Repair the neural runtime";}
     if tail.contains("no module named") || tail.contains("cannot import name") || tail.contains("modulenotfounderror") {
         for (name, reason) in [
             ("tv_center", "Media Center worker package is unavailable"),

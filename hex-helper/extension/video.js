@@ -13,7 +13,7 @@
  const status=()=>({active:!!session,count:cues.length,message,error,language:lastLanguage,
     options:session?.opt,backend:session?.backend,phase:session?.phase||"off",
     drm:!!session?.drm,kind:session?.kind,sessionKey:session?.sessionKey,
-    canSystem:!!(session?.alt||session?.noSignal)&&session.kind!=="monitor",warning:session?.warning});
+    canSystem:!!(session?.alt||session?.noSignal)&&session.kind!=="monitor",waiting:session?.waiting?.size||0,skipped:session?.skipped||0,warning:session?.warning});
  const pageKey=()=>location.origin+location.pathname+"?"+(new URL(location.href).searchParams.get("v")||"");
  function link(onEvent=()=>{},lost=()=>{},name="captions"){
   const port=api.runtime.connect({name}),waiting=new Map();
@@ -235,7 +235,7 @@
   return clock<expires?c.text:""
  }
  function translationWarning(r){
-  if(r.warning)return t("Translation queue full · try a longer delay","Çeviri sırası dolu · gecikmeyi artır");
+  if(r.warning)return t("Catching up · cue skipped. Try Automatic or Argos.","Çeviri yetişemedi · satır atlandı. Otomatik veya Argos dene.");
   if(!r.missing?.length)return "";
   const codes=r.missing.join(", ").toUpperCase();
   const labels={
@@ -243,6 +243,10 @@
    no_runtime:t("Media Center AI runtime missing","Media Center yapay zekâ ortamı eksik"),
    missing_pair:t("Missing language pair","Dil çifti eksik"),
    model_missing:t("Translation model missing","Çeviri modeli eksik"),
+   memory:t("Translation memory exhausted · try CPU or Argos","Çeviri belleği yetersiz · CPU ya da Argos dene"),
+   timeout:t("Translation timed out · check AI Market","Çeviri zaman aşımı · AI Market’i kontrol et"),
+   dependency:t("Translation runtime needs repair","Çeviri motorunu onar"),
+   gpu:t("Translation GPU unavailable · try Auto","Çeviri GPU’su kullanılamıyor · Otomatik dene"),
    worker_failed:t("Translation worker failed","Çeviri işlemi başarısız"),
    english_only:t("Whisper only translates to EN","Whisper yalnızca İngilizceye çevirir"),
    need_target_model:t("Needs a translation model","Çeviri modeli gerekli"),
@@ -262,10 +266,11 @@
    s.warning=translationWarning(r);
    c.partial=!!s.warning;
    s.translator=[...c.engines].join(" · ");
+   if(s.warning)s.skipped=(s.skipped||0)+1;
    format(s,c)
   }else if(r.text&&s.opt.targets.includes(r.target)){
    const names={whisper:"Whisper",whisper_argos:"Whisper + Argos",argos:"Argos",nllb:"NLLB",madlad:"MADLAD",local:t("Desktop","Masaüstü")};
-   c.engines.add((names[r.engine]||t("Translated","Çevrildi"))+" → "+r.target.toUpperCase());
+   c.engines.add((names[r.engine]||t("Translated","Çevrildi"))+" → "+r.target.toUpperCase()+(r.device?" · "+r.device.toUpperCase():""));
    c.values.set(r.target,r.text);format(s,c)
   }
  }
@@ -576,9 +581,9 @@
  }
  async function start(s){
   try{
-   const {speech,sourceLanguage,targets,translator,compute,performance,keep,modelKey,englishKey}=s.opt;
+   const {speech,sourceLanguage,targets,translator,compute,translationCompute,performance,keep,modelKey,englishKey}=s.opt;
    s.host=link(r=>translated(s,r),e=>fail(s,e));
-   const reply=await s.host.ask({op:"start",speech,sourceLanguage,targets,translator,compute,performance,keep,modelKey,englishKey});
+   const reply=await s.host.ask({op:"start",speech,sourceLanguage,targets,translator,compute,translationCompute,performance,keep,modelKey,englishKey});
    if(!active(s))return;
    s.backend=reply.backend;
    s.ctx=new AudioContext();
@@ -820,7 +825,7 @@
   };
   try{
    s.host=host=link(r=>{if(s.host===host)translated(s,r)},lost);
-   host.ask({op:"start",input:"tracks",sourceLanguage:src,translator:s.opt.translator,targets:missing})
+   host.ask({op:"start",input:"tracks",sourceLanguage:src,translator:s.opt.translator,translationCompute:s.opt.translationCompute,performance:s.opt.performance,targets:missing})
      .then(()=>{if(active(s)&&s.host===host)s.textReady=true}).catch(lost)
   }catch{ s.warning=t("Text translation offline","Metin çevirisi çevrimdışı") }
  }
@@ -964,8 +969,8 @@
     const end=Math.round(Math.max(s.playAt+100,s.v.currentTime*1000-s.lag*s.v.playbackRate));
     accept(s,r,Math.max(Math.round(s.playAt),end-Math.round(3000*s.v.playbackRate)),end)
    },e=>fail(s,e),"monitor");
-   const {speech,sourceLanguage,targets,translator,compute,performance,keep,modelKey,englishKey}=s.opt;
-   const reply=await s.host.ask({op:"start",input:"monitor",permit:req.permit,speech,sourceLanguage,targets,translator,compute,performance,keep,modelKey,englishKey});
+   const {speech,sourceLanguage,targets,translator,compute,translationCompute,performance,keep,modelKey,englishKey}=s.opt;
+   const reply=await s.host.ask({op:"start",input:"monitor",permit:req.permit,speech,sourceLanguage,targets,translator,compute,translationCompute,performance,keep,modelKey,englishKey});
    if(!active(s))return status();
    s.backend=reply.backend;s.monitorReady=true;s.phase="live";
    for(const event of ["play","pause","playing","waiting","seeking","seeked","volumechange","ended"]){
@@ -1006,7 +1011,7 @@
    if(!confirm(t("Discard unsaved captions from the previous video?","Önceki videonun kaydedilmemiş altyazıları silinsin mi?")))return status();
    cues=[]
   }
-  const opt={appearance:HexAppearance.normalize(opts.appearance),route:["tracks","video","monitor"].includes(opts.route)?opts.route:"auto",lead:[6,10,16].includes(opts.lead)?opts.lead:0,speech:opts.speech||"smart",compute:opts.compute||"auto",performance:opts.performance||"desktop",sourceLanguage:opts.sourceLanguage||"auto",translator:opts.translator||"offline",keep:opts.keep===true,targets:opts.targets||[],reading:reading(opts.reading),syncMs:syncValue(opts.syncMs),modelKey:opts.modelKey||"",englishKey:opts.englishKey||""};
+  const opt={appearance:HexAppearance.normalize(opts.appearance),route:["tracks","video","monitor"].includes(opts.route)?opts.route:"auto",lead:[6,10,16].includes(opts.lead)?opts.lead:0,speech:opts.speech||"smart",compute:opts.compute||"auto",translationCompute:opts.translationCompute||"auto",performance:opts.performance||"desktop",sourceLanguage:opts.sourceLanguage||"auto",translator:opts.translator||"offline",keep:opts.keep===true,targets:opts.targets||[],reading:reading(opts.reading),syncMs:syncValue(opts.syncMs),modelKey:opts.modelKey||"",englishKey:opts.englishKey||""};
   source=v.currentSrc;sourcePage=pageKey();label=document.title.slice(0,90)||"Video";lastLanguage="";
   const drm=protectedPlayer(v);
   const alt=force||drm||opt.route==="tracks"||opt.route==="monitor"||!(v.captureStream||v.mozCaptureStream);

@@ -61,6 +61,121 @@ for line in sys.stdin:
             reply = self.api("translate-text", engine=engine, text="hello", source="tr", target="en", performance="light")
             self.assertEqual(reply["text"], "local en")
 
+    live_native = test_helper.Suite.live_native
+
+    def test_live_catchup_and_failure_backoff(self):
+        self.pair(self.app / "translation-pairs", "en-tr")
+        rt = self.app / "translation-runtime-v1"
+        py = rt / "bin/python3"
+        self.exe(py, """import json,sys,time,pathlib
+with (pathlib.Path.home()/"starts").open("a") as out:
+    print("start",file=out)
+for i,line in enumerate(sys.stdin):
+    j=json.loads(line)
+    assert j["live"]
+    if j["testDevice"]=="gpu":
+        print(json.dumps({"reason":"gpu"}),flush=True)
+        continue
+    assert j["testDevice"]=="cpu"
+    if i==0:time.sleep(.65)
+    print(json.dumps(dict(translated="tr-"+j["text"],device="cpu")),flush=True)
+""")
+        (rt / ".hex-ready").touch()
+        with self.live_native() as (write,read):
+            def start(mode):
+                write(op="start", id=1, realtime=True, input="tracks", sourceLanguage="en",
+                      targets=["en","tr"],translator="argos",translationCompute=mode)
+                self.assertIn("backend",read())
+            start("cpu")
+            for n in range(2,13):
+                write(op="cue",id=n,text="cue"+str(n),language="en")
+                self.assertTrue(read()["translating"])
+            ended=set()
+            skipped=set()
+            outputs={}
+            while len(ended)<11:
+                r=read()
+                if r.get("done"):
+                    ended.add(r["id"])
+                    if r.get("warning")=="catchup":skipped.add(r["id"])
+                else:
+                    self.assertEqual(r["device"],"cpu")
+                    outputs[r["id"]]=r["text"]
+            self.assertTrue(skipped)
+            self.assertEqual(set(outputs)|skipped, set(range(2,13)))
+            self.assertEqual(outputs[12],"tr-cue12")
+            start("gpu")
+            for n in (20,21,22):
+                write(op="cue",id=n,text="test",language="en")
+                self.assertTrue(read()["translating"])
+                self.assertEqual(read()["issues"],{"tr":"gpu"})
+            write(op="close",id=23)
+            self.assertTrue(read()["closed"])
+        self.assertEqual(len((self.root/"starts").read_text().splitlines()),2)
+
+    def test_neural_startup_and_diagnosis(self):
+        rt = self.app / "neural-runtime-v1"
+        py = rt / "bin/python3"
+        self.exe(py, """import sys,types
+from pathlib import Path
+# Exercise the embedded Python code with a controlled failing import.
+code = sys.argv[sys.argv.index("-c")+1]
+sys.argv = ["-c"] + sys.argv[sys.argv.index("-c")+2:]
+sys.modules["torch"]=types.SimpleNamespace(set_num_threads=lambda n:None,
+    cuda=types.SimpleNamespace(is_available=lambda:False))
+if not (Path.home()/"fixed").exists():
+    import builtins
+    old=builtins.__import__
+    def fail(name,*a,**kw):
+        if name=="transformers":
+            raise RuntimeError("operator torchvision::nms does not exist SECRET_PATH")
+        return old(name,*a,**kw)
+    builtins.__import__=fail
+else:
+    tok=types.SimpleNamespace(from_pretrained=lambda *a,**kw:True)
+    sys.modules["transformers"]=types.SimpleNamespace(AutoTokenizer=tok,AutoModelForSeq2SeqLM=tok,M2M100ForConditionalGeneration=tok)
+    sys.modules["sentencepiece"]=types.SimpleNamespace()
+exec(code)
+""")
+        (rt / ".hex-ready").touch()
+        model=self.app / "translator-models/nllb-600m"
+        model.mkdir(parents=True)
+        for file in ("tokenizer.json","config.json","model.safetensors"):
+            (model/file).touch()
+        for result in (self.api("neural-check",400,kind="nllb"),
+                       self.api("translate-text",400,source="en",target="tr",
+                                engine="nllb",testDevice="cpu",text="PRIVATE_INPUT")):
+            self.assertIn("torchvision", result["error"])
+            self.assertNotIn("SECRET_PATH", str(result))
+            self.assertNotIn("PRIVATE_INPUT", str(result))
+        (self.root/"fixed").touch()
+        self.assertEqual(self.api("neural-check",kind="nllb"),dict(ready=True,cuda=False,private=True))
+        self.api("neural-check",400,kind="../arbitrary")
+
+    def test_gpu_contract(self):
+        self.pair(self.app / "translation-pairs", "de-en")
+        rt = self.app / "translation-runtime-v1"
+        py = rt / "bin/python3"
+        self.exe(py, """import json,sys
+for line in sys.stdin:
+    job=json.loads(line)
+    mode=job["testDevice"]
+    device="cuda" if mode=="gpu" and job["text"]=="good" else "cpu"
+    print(json.dumps(dict(translated="ok",device=device,inferenceMs=3.5,
+        memoryMiB=456,gpu="fixture",memoryKind="process")),flush=True)
+""")
+        (rt / ".hex-ready").touch()
+        job = dict(engine="argos", source="de", target="en")
+        for mode, device in [("cpu", "cpu"), ("auto", "cpu"), ("gpu", "cuda")]:
+            result = self.api("translate-text", testDevice=mode, text="good", **job)
+            self.assertEqual(result["device"], device)
+            self.assertEqual(result["inferenceMs"], 3.5)
+            if device == "cuda":
+                self.assertEqual((result["gpu"], result["memoryMiB"]), ("fixture", 456))
+        msg = self.api("translate-text", 400, testDevice="gpu", text="fallback", **job)
+        self.assertIn("could not be verified", msg["error"])
+        self.api("translate-text", 400, testDevice="bad", text="bad", **job)
+
     def test_worker_diagnostics_and_transactional_repair(self):
         self.pair(self.app / "translation-pairs", "de-en")
         rt = self.app / "translation-runtime-v1"

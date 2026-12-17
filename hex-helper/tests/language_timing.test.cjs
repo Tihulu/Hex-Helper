@@ -60,3 +60,16 @@ now+=1200;
 test.translated(s,{id:1,text:"First",target:"en"});
 assert.equal(test.visibleLine(s,now,NaN),"Second");
 console.log("PASS strict targets, bilingual opt-in, failed translations, held frames, late packets, both offset directions");
+
+s=create(false,["en","tr"]);
+test.accept(s,{text:"Hello",language:"en",translating:true,id:20},0,3000);
+test.translated(s,{id:20,done:true,warning:"catchup"});
+assert.equal(s.skipped,1);
+assert.equal(s.waiting.size,0);
+assert.equal(test.saved(),"EN · Hello");
+test.accept(s,{text:"Next",language:"en",translating:true,id:21},3000,6000);
+test.translated(s,{id:21,target:"tr",text:"Sonraki",engine:"argos",device:"cpu"});
+test.translated(s,{id:21,done:true,missing:[]});
+assert.match(s.translator,/CPU/);
+assert.equal(s.warning,"");
+assert.match(test.saved(),/Sonraki/);
