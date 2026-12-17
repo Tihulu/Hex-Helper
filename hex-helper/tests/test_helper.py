@@ -417,9 +417,17 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.10.1")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.10.2")
         desktop=self.root/"data/applications/io.github.Tihulu.HexHelper.desktop"
         self.assertIn(str(app),desktop.read_text())
+        desktop_text=desktop.read_text()
+        self.assertIn("StartupWMClass=io.github.Tihulu.HexHelper",desktop_text)
+        self.assertIn("Icon=io.github.Tihulu.HexHelper",desktop_text)
+        for size in (256,512):
+            icon=self.root/f"data/icons/hicolor/{size}x{size}/apps/io.github.Tihulu.HexHelper.png"
+            self.assertEqual(icon.read_bytes()[:8],b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(int.from_bytes(icon.read_bytes()[16:20],"big"),size)
+        self.assertTrue((self.root/"data/icons/hicolor/scalable/apps/io.github.Tihulu.HexHelper.svg").is_file())
         self.assertTrue((self.root/"data/jarvis/hex-helper/current/hex-helper").is_file())
         if shutil.which("desktop-file-validate"):
             sp.run(["desktop-file-validate",str(desktop)],check=True)
@@ -427,6 +435,36 @@ class Suite(unittest.TestCase):
         r=sp.run(["bash",str(ROOT/"install.sh")],env=self.env,capture_output=True)
         self.assertNotEqual(r.returncode,0)
         self.assertEqual(app.read_text(),"someone else's file")
+
+    def test_rust_translation_runtime_setup_and_reuse(self):
+        # A fake Python interface records the Rust-owned orchestration. No pip
+        # download, model inference, shell injection or user installation.
+        import sys
+        fake=self.root/"python3"
+        fake.write_text("#!"+sys.executable+"\n"+"""import json,sys,os,pathlib
+home=pathlib.Path.home()
+with (home/'runtime-calls').open('a') as log:print(json.dumps(sys.argv[1:]),file=log)
+args=sys.argv[1:]
+if '-m' in args and 'venv' in args:
+    path=pathlib.Path(args[-1])
+    (path/'bin').mkdir()
+    (path/'bin/python3').symlink_to(home/'python3')
+if 'install' in args and (home/'pip-fail').exists():sys.exit(1)
+""")
+        fake.chmod(0o700)
+        rt=self.root/"data/jarvis/hex-helper/translation-runtime-v1"
+        (self.root/"pip-fail").touch()
+        self.api("market-install",400,id="translation-runtime")
+        self.assertFalse(rt.exists())
+        (self.root/"pip-fail").unlink()
+        self.api("market-install",id="translation-runtime")
+        self.assertTrue((rt/".hex-ready").is_file())
+        calls=[json.loads(line) for line in (self.root/"runtime-calls").read_text().splitlines()]
+        self.assertTrue(any("ctranslate2==4.6.1" in call and "sentencepiece==0.2.1" in call for call in calls))
+        self.assertTrue(any(str(rt) in call and "venv" in call for call in calls))
+        self.api("market-install",id="translation-runtime")
+        self.assertEqual(len((self.root/"runtime-calls").read_text().splitlines()),len(calls))
+        self.assertTrue(self.api("media")["media"]["market"]["localTranslation"])
 
     def test_pipewire_fallback(self):
         (self.root/"pactl").write_text("#!/bin/sh\nexit 1\n")
@@ -474,9 +512,30 @@ class Suite(unittest.TestCase):
             time.sleep(.02)
         args=(self.root/"args").read_text()
         self.assertIn("--app=file://",args)
+        self.assertIn("--class=io.github.Tihulu.HexHelper",args)
+        self.assertIn("--name=io.github.Tihulu.HexHelper",args)
+        self.assertIn("--user-data-dir="+str(self.root/"data/jarvis/hex-helper/desktop-ui-profile"),args)
         self.assertNotIn(self.conn["token"],args)
         self.assertIn(self.conn["token"],(self.root/"run/hex-helper-run/open.html").read_text())
         self.assertEqual(self.api("status")["state"],"idle")
+
+    def test_flatpak_gui_uses_private_profile(self):
+        fake=self.root/"flatpak"
+        fake.write_text('#!/bin/sh\nif [ "$1" = info ]; then [ "$2" = com.brave.Browser ]; exit $?; fi\nprintf "%s\\n" "$@" > "$HOME/flatpak-args"\n')
+        fake.chmod(0o700)
+        self.env["HEX_HELPER_BROWSER"]="flatpak"
+        self.cli_run("gui")
+        for _ in range(50):
+            if (self.root/"flatpak-args").exists():break
+            time.sleep(.02)
+        args=(self.root/"flatpak-args").read_text()
+        self.assertIn("run\ncom.brave.Browser",args)
+        self.assertIn("--class=io.github.Tihulu.HexHelper",args)
+        folder=self.root/".var/app/com.brave.Browser/data/hex-helper-desktop"
+        self.assertIn("--user-data-dir="+str(folder/"profile"),args)
+        self.assertNotIn(self.conn["token"],args)
+        self.assertIn(self.conn["token"],(folder/"open.html").read_text())
+        self.assertEqual((folder/"open.html").stat().st_mode&0o777,0o600)
 
     def test_window_guard(self):
         conn=http.client.HTTPConnection("127.0.0.1",self.conn["port"],timeout=8)
@@ -807,7 +866,7 @@ for line in sys.stdin:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.10.1")
+        self.assertEqual(hello["version"],"0.10.2")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)

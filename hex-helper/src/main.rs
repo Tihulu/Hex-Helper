@@ -6,6 +6,7 @@ mod browser;
 mod browser_link;
 mod common;
 mod documents;
+mod desktop;
 mod layout;
 mod market;
 mod mcp;
@@ -24,6 +25,8 @@ mod registration;
 mod server;
 mod store;
 mod studio;
+mod runtime;
+mod pair_archive;
 mod subtitles;
 
 use clap::{Args, Parser, Subcommand};
@@ -45,6 +48,18 @@ struct Cli {
 enum Action {
     /// Open the desktop
     Gui,
+    /// Write the built-in Hex Helper app icon (PNG).
+    AppIcon {
+        path: PathBuf,
+        #[arg(long)]
+        large: bool,
+    },
+    #[cfg(target_os = "linux")]
+    #[command(hide = true)]
+    DesktopEntry { launcher: PathBuf },
+    #[cfg(target_os = "linux")]
+    #[command(hide = true)]
+    InstallIcons,
     /// Run headlessly until shutdown
     Engine {
         #[arg(long, hide = true)]
@@ -267,48 +282,6 @@ fn launch(desktop: bool) -> Result<()> {
     }
     bail!("Engine did not start. See {}/engine.log", run().display())
 }
-fn gui() -> Result<()> {
-    launch(true)?;
-    let info = read_json(&server::discovery())?;
-    let file = run().join("open.html");
-    let url = format!("http://127.0.0.1:{}/#{}", port(&info)?, info.req("token")?);
-    atomic(&file,format!(r#"<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url={url}"><title>Hex Helper</title>"#).as_bytes())?;
-    #[cfg(not(target_os = "linux"))]
-    {
-        open_default(&file)
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let link = format!(
-            "file://{}",
-            file.to_string_lossy()
-                .replace('%', "%25")
-                .replace('#', "%23")
-                .replace(' ', "%20")
-                .replace('?', "%3F")
-        );
-        if env::var("HEX_HELPER_BROWSER").unwrap_or_default() != "default" {
-            if let Some(app) = [
-                "brave-browser",
-                "brave-browser-stable",
-                "google-chrome",
-                "google-chrome-stable",
-                "chromium",
-                "chromium-browser",
-            ]
-            .iter()
-            .find_map(|s| exe(s))
-            {
-                return spawn_background(Command::new(app).args([
-                    "--class=HexHelper",
-                    &format!("--app={link}"),
-                    "--window-size=1280,840",
-                ]));
-            }
-        }
-        open_default(link)
-    }
-}
 fn absolute(s: &str) -> Result<PathBuf> {
     Ok(env::current_dir()?.join(expand(s)))
 }
@@ -466,7 +439,12 @@ fn main() -> Result<()> {
     }
     let empty = json!({});
     let (op, body) = match args.cmd.unwrap_or(Action::Gui) {
-        Action::Gui => return gui(),
+        Action::Gui => return desktop::open(),
+        Action::AppIcon { path, large } => return desktop::write_icon(&path,large),
+        #[cfg(target_os = "linux")]
+        Action::DesktopEntry { launcher } => {print!("{}",desktop::entry(&launcher)?);return Ok(())},
+        #[cfg(target_os = "linux")]
+        Action::InstallIcons => return desktop::install_icons(),
         Action::Engine { desktop } => return server::serve(desktop),
         Action::Mcp => return mcp::serve(),
         Action::Opencode { v1 } => {

@@ -88,6 +88,11 @@ const evaluate=s=>vm.runInContext(s,context);
  evaluate(source("workspace.js"));
  await evaluate(source("app.js").replace(/init\(\)\.catch.*$/m,"init()"));
  assert.equal(fields.stage.textContent,"New session");
+ const argosPrompt=evaluate('marketInstallPrompt("translation-runtime",{items:[],localTranslation:false,neural:[]})');
+ assert(argosPrompt.includes("CTranslate2")&&!argosPrompt.includes("PyTorch"));
+ const neuralPrompt=evaluate('marketInstallPrompt("nllb",{items:[],localTranslation:false,neural:[{id:"nllb",path:"/models/nllb"}]})');
+ assert(neuralPrompt.includes("PyTorch")&&!neuralPrompt.includes("CTranslate2")&&neuralPrompt.includes("existing model weights"));
+
  assert(!requests.includes("start"));
  await fields.discover.onclick();
  assert.equal(fields.modelChoices.options.length,12);

@@ -5,9 +5,10 @@
 <key>CFBundleDisplayName</key><string>Hex Helper</string>
 <key>CFBundleIdentifier</key><string>com.tihulu.hex-helper</string>
 <key>CFBundleExecutable</key><string>hex-helper</string>
+<key>CFBundleIconFile</key><string>HexHelper.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.10.1</string>
-<key>CFBundleVersion</key><string>0.10.1</string>
+<key>CFBundleShortVersionString</key><string>0.10.2</string>
+<key>CFBundleVersion</key><string>0.10.2</string>
 <key>NSMicrophoneUsageDescription</key><string>Record speech for local transcription and translation.</string>
 <key>LSMinimumSystemVersion</key><string>13.3</string>
 </dict></plist>

@@ -1,5 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This script runs only in the authenticated desktop, never on a video page.
+function marketInstallPrompt(id,summary){
+  const item=summary.items.find(m=>m.id===id),gpu=id==="gpu-runtime";
+  const neural=["nllb","madlad","neural-runtime"].includes(id);
+  const argos=id==="translation-runtime"||!!(item&&!item.speech);
+  const runtime=argos&&!summary.localTranslation;
+  const existingNeural=(summary.neural||[]).find(m=>m.id===id);
+  const parts=[gpu?tr("Build a GPU backend from verified whisper.cpp sources? This takes several minutes and needs Make and C++. A temporary CMake will be downloaded if missing.","Doğrulanan whisper.cpp kaynaklarından GPU motoru derlensin mi? İşlem birkaç dakika sürebilir. Make ve C++ gerekir. CMake yoksa geçici olarak indirilir."):
+   item&&!item.installed?tr("Download","İndir")+" · "+item.title+"  ("+item.mb+" MB)":""];
+  if(runtime)parts.push(tr("Set up CTranslate2 and SentencePiece with Python in a private environment from PyPI. Existing language files will be reused.","CTranslate2 ve SentencePiece, PyPI üzerinden özel Python ortamına kurulacak. Mevcut dil dosyaları kullanılacak."));
+  if(neural)parts.push(existingNeural?.path?
+    tr("Enable the PyTorch/Transformers runtime if missing. The existing model weights will be reused.","Eksikse PyTorch/Transformers motorunu kur. Mevcut model ağırlıkları kullanılacak."):
+    tr("Install the PyTorch/Transformers runtime and selected pinned model if missing? This may require several GB and take a long time.","Eksikse PyTorch/Transformers motoru ve seçili sabit model sürümü kurulsun mu? Birkaç GB gerekebilir, uzun sürebilir."));
+  return parts.filter(Boolean).join("\n\n")||tr("Verify and enable the existing local model?","Mevcut yerel model doğrulanıp etkinleştirilsin mi?");
+}
 async function openMarket(){
  const body=dialog("AI Market"),wrap=el("div",null,"aiMarket");
  body.append(wrap);
@@ -28,13 +42,8 @@ async function openMarket(){
  }
  async function install(id){
   if(inProgress)return;
-  const item=setup.media.market.items.find(m=>m.id===id),gpu=id==="gpu-runtime";
-  const runtime=!gpu&&!item?.speech&&!setup.media.market.localTranslation;
-  const parts=[gpu?tr("Build a GPU backend from verified whisper.cpp sources? This takes several minutes and needs Make and C++. A temporary CMake will be downloaded if missing.","Doğrulanan whisper.cpp kaynaklarından GPU motoru derlensin mi? İşlem birkaç dakika sürebilir. Make ve C++ gerekir. CMake yoksa geçici olarak indirilir."):
-   item&&!item.installed?tr("Download","İndir")+" · "+item.title+"  ("+item.mb+" MB)":""];
-  if(runtime)parts.push(tr("Set up CTranslate2 and SentencePiece with Python in a private environment from PyPI. Existing language files will be reused.","CTranslate2 ve SentencePiece, PyPI üzerinden özel Python ortamına kurulacak. Mevcut dil dosyaları kullanılacak."));
-  if(["nllb","madlad"].includes(id))parts.push(tr("Install a separate PyTorch/Transformers runtime and the pinned model if missing? This may require several GB and take a long time. Existing weights are reused.","Eksikse ayrı PyTorch/Transformers motoru ve sabit model sürümü kurulsun mu? Birkaç GB gerekebilir, uzun sürebilir. Mevcut ağırlıklar korunur."));
-  if(!confirm(parts.filter(Boolean).join("\n\n")))return;
+  const gpu=id==="gpu-runtime";
+  if(!confirm(marketInstallPrompt(id,setup.media.market)))return;
   inProgress=true;
   message(gpu?tr("Building the GPU backend…","GPU motoru derleniyor…"):tr("Preparing and verifying local files…","Yerel dosyalar hazırlanıp doğrulanıyor…"));
   renderMarket();

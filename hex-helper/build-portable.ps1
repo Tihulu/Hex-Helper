@@ -13,6 +13,7 @@ try {
     cargo build --release --locked --target-dir "$PWD\target"
     if ($LASTEXITCODE) {throw "Rust build failed"}
     Copy-Item target\release\hex-helper.exe $Out
+    & "$Out\hex-helper.exe" app-icon "$Out\icon.png" --large
     Copy-Item ..\LICENSE,README.md,PORTABLE.md $Out
     Get-VerifiedResource 'https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.5' "$Temp\source.tar.gz" 'ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720'
     tar.exe -xzf "$Temp\source.tar.gz" -C $Temp

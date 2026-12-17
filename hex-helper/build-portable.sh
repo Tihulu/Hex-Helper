@@ -8,4 +8,5 @@ mkdir -p "$out"
 install -m 755 target/release/hex-helper "$out/hex-helper"
 bash build-speech.sh "$out"
 cp ../LICENSE README.md PORTABLE.md "$out"
+"$out/hex-helper" app-icon "$out/icon.png" --large
 echo "Portable build created at $out"

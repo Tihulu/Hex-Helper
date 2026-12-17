@@ -1,4 +1,4 @@
-# Hex Helper 0.10.1
+# Hex Helper 0.10.2
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
 
@@ -22,11 +22,11 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install.sh |
 
 Betik kurulu modelleri korur ve yerel motoru Türkçe → İngilizce ayarlarıyla dener. Çalışan GPU motoru varsa derlemeyi atlar. Gerekirse uyumlu CUDA araçlarını, ardından Vulkan'ı dener. Derleme için Make ve C++ gerekir. CMake yoksa doğrulanmış geçici bir kopyasını kullanır. Ekran kartı sürücüsünü değiştirmez. Bu işlem birkaç dakika sürebilir.
 
-Son kontrolde **PASS** ile birlikte **GPU · CUDA** veya **GPU · Vulkan** görmen gerekir. Brave'de eklentiyi yeniden yükle, video sayfasını yenile ve sürümün **0.10.1** olduğunu kontrol et. Sonra **AI Market → GPU ve motor → EN dene** ile aynı testi tekrarlayabilirsin. Terminalden `~/.local/bin/hex-helper gpu-check --english` komutu da çalışır. Test üç saniyelik yapay bir sinyal kullanır. Mikrofonu açmaz ve çeviri doğruluğunu ölçmez.
+Son kontrolde **PASS** ile birlikte **GPU · CUDA** veya **GPU · Vulkan** görmen gerekir. Brave'de eklentiyi yeniden yükle, video sayfasını yenile ve sürümün **0.10.2** olduğunu kontrol et. Sonra **AI Market → GPU ve motor → EN dene** ile aynı testi tekrarlayabilirsin. Terminalden `~/.local/bin/hex-helper gpu-check --english` komutu da çalışır. Test üç saniyelik yapay bir sinyal kullanır. Mikrofonu açmaz ve çeviri doğruluğunu ölçmez.
 
 ## Gecikmeli oynatmada ses
 
-The earlier 0.9.x playback fix, retained in 0.10.1, tabanlı tarayıcılarda 6, 10 ve 16 saniyelik oynatma sırasında duyulabilen düzenli tıklamaları giderir. Oynatıcı, kendi kaydettiği Opus paketlerini ses örneği sayısına göre art arda yerleştirir ve görüntü karelerini aynı zaman çizelgesine uyarlar. Güncellemeden sonra eklentide **0.10.1** yazdığını kontrol et. Gecikme ayarını değiştirmen gerekmez.
+The earlier 0.9.x playback fix, retained in 0.10.2, tabanlı tarayıcılarda 6, 10 ve 16 saniyelik oynatma sırasında duyulabilen düzenli tıklamaları giderir. Oynatıcı, kendi kaydettiği Opus paketlerini ses örneği sayısına göre art arda yerleştirir ve görüntü karelerini aynı zaman çizelgesine uyarlar. Güncellemeden sonra eklentide **0.10.2** yazdığını kontrol et. Gecikme ayarını değiştirmen gerekmez.
 
 ## Türkçe videoda yalnız İngilizce altyazı
 
@@ -60,7 +60,7 @@ Save your work, finish recording and stop captions before upgrading. Inspect [th
 - [Appearance and persistence test](hex-helper/tests/appearance_qa.py)
 - [AGPL-3.0-only](LICENSE)
 
-## 0.10.1 · Standalone studio
+## 0.10.0 · Standalone studio
 
 - **AI Market → Chat models:** scan an OpenAI-compatible local server (Jan, Ollama or LM Studio) and explicitly select any returned model ID. Downloaded models are not necessarily active chat endpoints; load the model in its server and check the reported error. Embedding models are marked separately.
 - **Performance profiles:** Automatic, Light, Medium, Performance in desktop and caption settings. Profiles select among installed compatible Whisper models; a manual model choice overrides the profile. Neural translation uses profile-dependent generation settings. A separate local chat server manages its own GPU and memory.
@@ -68,6 +68,10 @@ Save your work, finish recording and stop captions before upgrading. Inspect [th
 - **File queue:** process up to 100 local audio/video files sequentially, generate individual or combined summaries, reports, slides or HTML. Local models are optional for extractive documents. Audio is decoded with FFmpeg; video frames are not analyzed.
 - **Creation studio:** direct summary, model-generated search terms with explicit review, Wikipedia/Crossref sources, and the existing OpenAI search option. Other local models do not automatically gain web access.
 - **Release:** see [Releases](https://github.com/Tihulu/Hex-Helper/releases) and [cross-platform builds](https://github.com/Tihulu/Hex-Helper/actions). Native Linux, Apple Silicon macOS and Windows previews are published after successful CI builds. Mac app is ad-hoc signed (not notarized). FFmpeg is required for imported audio/video. Optional neural runtime requires compatible Python.
+
+## 0.10.2 · Desktop identity and more Rust
+
+The Linux launcher and icon theme use the same stable desktop ID, `io.github.Tihulu.HexHelper`. App windows use a private Chromium/Brave profile rather than sharing a running browser's window class. Flatpak browsers are supported as an app-window fallback. Pin the new Hex Helper entry instead of an old generic browser window. macOS packages include an ICNS icon; native Windows builds embed an executable icon. The local UI remains HTML/CSS/JavaScript in a browser window, while the launcher, private model-environment setup, verified Argos package extraction, speech orchestration, captions, queue, storage and document pipeline are Rust. Python is retained for the third-party model APIs (CTranslate2, SentencePiece, PyTorch, Transformers and Hugging Face SDK). Model files and previously installed runtimes are reused.
 
 ## 0.10.1 · Floating caption translation
 

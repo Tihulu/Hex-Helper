@@ -241,26 +241,10 @@ fn fetch(item: &Item, to: &Path) -> Result<()> {
     );
     Ok(())
 }
-fn setup_python(stage: &Path) -> Result<()> {
-    if python().is_some() {
-        return Ok(());
-    }
-    let path = stage.join("venv");
-    let (rc, _, err) = command(
-        Command::new(exe("python3").or_else(||exe("python")).context("Install Python 3 first")?)
-            .args(["-I", "-c", include_str!("prepare_translation.py")])
-            .arg(&path),
-        1200,
-        None,
-    )?;
-    ensure!(
-        rc == 0,
-        "Translation runtime setup failed. Install python3-venv or python3-pip. {}",
-        plain(err.lines().last().unwrap_or(""), 180)
-    );
-    fs::write(path.join(".hex-ready"), b"1")?;
-    fs::rename(path, data().join("translation-runtime-v1"))?;
-    Ok(())
+fn setup_python(_stage: &Path) -> Result<()> {
+    if python().is_some() { return Ok(()); }
+    crate::runtime::setup(&data().join("translation-runtime-v1"),
+        &["ctranslate2==4.6.1","sentencepiece==0.2.1"],"import ctranslate2,sentencepiece",1200)
 }
 pub fn install(v: &V) -> Result<V> {
     let id = v.req("id")?;
@@ -350,16 +334,7 @@ pub fn install(v: &V) -> Result<V> {
         fs::hard_link(&download, dest)?;
     } else {
         let folder = stage.0.join("pair");
-        let (rc, _, _) = command(
-            Command::new(python().context("Missing translation runtime")?)
-                .args(["-I", "-c", include_str!("extract_pair.py")])
-                .arg(download)
-                .arg(&folder)
-                .arg(id),
-            120,
-            None,
-        )?;
-        ensure!(rc == 0, "Invalid language package");
+        crate::pair_archive::extract(&download,&folder,id).context("Invalid language package")?;
         fs::rename(folder, dest)?;
     }
     Ok(json!({"installed":true}))

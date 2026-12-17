@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::common::*;
-pub fn interpreter(root: &Path) -> PathBuf {
-    root.join(if cfg!(windows) {"Scripts/python.exe"} else {"bin/python3"})
-}
+use crate::runtime::interpreter;
 pub fn python() -> Option<PathBuf> {
     let rt=data().join("neural-runtime-v1");
     if rt.join(".hex-ready").is_file() && executable(&interpreter(&rt)) {return Some(interpreter(&rt));}
@@ -36,16 +34,14 @@ pub fn worker(kind:&str,profile:&str)->Result<LineWorker>{
 pub fn install(kind:&str,stage:&Path)->Result<V>{
     if python().is_none(){
         let rt=data().join("neural-runtime-v1");
-        ensure!(!rt.exists(),"Incomplete neural runtime. Move the neural-runtime-v1 folder aside and retry.");
-        let (rc,_,_)=command(Command::new(exe("python3").or_else(||exe("python")).context("Install Python 3 (with venv) first")?).args(["-I","-c",include_str!("prepare_neural.py"),"runtime"]).arg(&rt),2400,None)?;
-        if rc!=0 {let _=fs::remove_dir_all(&rt);bail!("Neural runtime setup failed. Check Python version, disk space and network.");}
-        File::create(rt.join(".hex-ready"))?;
+        crate::runtime::setup(&rt,&["torch>=2.6,<3","transformers>=4.53,<5","sentencepiece>=0.2,<1","huggingface_hub>=0.30,<1"],
+            "import torch,transformers,sentencepiece,huggingface_hub",2400)?;
     }
     if kind=="neural-runtime" || model(kind).is_some(){return Ok(json!({"reused":true}));}
     let target=private(data().join("translator-models"))?.join(if kind=="nllb" {"nllb-600m"} else {"madlad400-3b-mt"});
     ensure!(!target.exists(),"Incomplete model directory already exists");
     let download=stage.join("model");
-    let (rc,_,_)=command(Command::new(python().unwrap()).args(["-I","-c",include_str!("prepare_neural.py"),kind]).arg(&download),7200,None)?;
+    let (rc,_,_)=command(Command::new(python().unwrap()).args(["-I","-c",include_str!("download_neural.py"),kind]).arg(&download),7200,None)?;
     ensure!(rc==0 && complete(&download),"Model download incomplete");
     fs::rename(download,target)?;
     Ok(json!({"ready":true}))

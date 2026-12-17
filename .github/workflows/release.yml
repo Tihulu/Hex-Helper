@@ -48,6 +48,15 @@ jobs:
           mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
           cp -R target/Hex-Helper-Darwin-arm64/. "$app/Contents/MacOS/"
           cp macos/Info.plist "$app/Contents/"
+          iconset="$(mktemp -d)/HexHelper.iconset"
+          mkdir "$iconset"
+          "$app/Contents/MacOS/hex-helper" app-icon "$iconset/source.png" --large
+          for size in 16 32 128 256 512; do
+            sips -z "$size" "$size" "$iconset/source.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
+            sips -z "$((size*2))" "$((size*2))" "$iconset/source.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+          done
+          rm "$iconset/source.png"
+          iconutil -c icns "$iconset" -o "$app/Contents/Resources/HexHelper.icns"
           codesign --force --deep --sign - "$app"
           "$app/Contents/MacOS/hex-helper" --version
           ditto -c -k --sequesterRsrc --keepParent "$app" ../Hex-Helper-macOS-AppleSilicon.zip

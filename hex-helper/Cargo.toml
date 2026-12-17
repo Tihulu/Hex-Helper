@@ -1,6 +1,6 @@
 [package]
 name = "hex-helper"
-version = "0.10.1"
+version = "0.10.2"
 license = "AGPL-3.0-only"
 edition = "2021"
 rust-version = "1.88"
@@ -22,8 +22,12 @@ signal-hook = "0.3"
 tiny_http = "0.12"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 whatlang = "0.18.0"
-zip = { version = "0.6.6", default-features = false }
+zip = { version = "0.6.6", default-features = false, features = ["deflate"] }
 
 [profile.release]
 strip = true
 codegen-units = 8
+
+[target.'cfg(windows)'.build-dependencies]
+base64 = "0.22"
+winresource = "0.1"

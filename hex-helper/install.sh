@@ -42,7 +42,7 @@ if [[ -z "$exe" ]]; then
    exe="$target/release/hex-helper"
  fi
 fi
-[[ "$("$exe" --version)" == "0.10.1" ]] || { echo 'Expected Hex Helper Rust 0.10.1'; exit 1; }
+[[ "$("$exe" --version)" == "0.10.2" ]] || { echo 'Expected Hex Helper Rust 0.10.2'; exit 1; }
 version="$stage/release"
 mkdir "$version"
 install -m 755 "$exe" "$version/hex-helper"
@@ -133,23 +133,7 @@ for what in launcher native-host; do
   fi
  } > "$stage/$what"
 done
-quoted=$(printf %s "$bin" | sed 's/[\\"$`]/\\&/g;s/\\/\\\\/g;s/%/%%/g')
-cat > "$stage/desktop" <<END
-[Desktop Entry]
-# Managed by Jarvis Hex Helper
-Type=Application
-Name=Hex Helper
-GenericName=Live Transcription
-GenericName[tr]=Canlı Altyazı ve Ses Notları
-Comment=Turn speech into live captions, presentations and reports
-Comment[tr]=Konuşmayı canlı altyazıya, sunuma ve rapora dönüştür
-Exec="$quoted" gui
-Icon=$base/current/icon.svg
-Terminal=false
-StartupWMClass=HexHelper
-Categories=AudioVideo;Audio;
-Keywords=Jarvis;dictation;transcription;voice;MCP;OpenCode;
-END
+"$exe" desktop-entry "$bin" > "$stage/desktop"
 for family in firefox brave; do
  [[ ! -L "$browser/$family" ]] || { echo "Refusing to replace a linked add-on folder."; exit 1; }
 done
@@ -163,6 +147,8 @@ mv -Tf "$stage/current" "$base/current"
 install -m 755 "$stage/launcher" "$bin"
 install -m 755 "$stage/native-host" "$base/native-host"
 install -m 644 "$stage/desktop" "$desktop"
+"$bin" install-icons
+command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -f -t "$data/icons/hicolor" >/dev/null 2>&1 || :
 mkdir -p "$browser"
 touch "$browser/.hex-helper"
 for family in firefox brave; do
@@ -177,10 +163,10 @@ if [[ -z "${HEX_HELPER_NO_HOSTS:-}" ]]; then
  "$bin" browser-repair --no-start
 fi
 command -v update-desktop-database >/dev/null && update-desktop-database "$data/applications" >/dev/null 2>&1 || :
-echo "Installed Hex Helper Rust 0.10.1 • $bin"
+echo "Installed Hex Helper Rust 0.10.2 • $bin"
 echo "Optional browser add-ons are ready in $browser"
 if ! command -v parec >/dev/null && ! command -v pw-record >/dev/null; then echo 'Audio capture needs pulseaudio-utils or pipewire-bin.'; fi
-if active=$("$bin" status 2>/dev/null) && [[ $active != *'"version":"0.10.1"'* ]]; then
+if active=$("$bin" status 2>/dev/null) && [[ $active != *'"version":"0.10.2"'* ]]; then
  echo "An older Hex Helper is still running. Save, quit the engine, then reopen Hex Helper."
  exit 0
 fi
