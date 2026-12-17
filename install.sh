@@ -4,8 +4,8 @@
 (
  set -euo pipefail
  umask 077
- revision=0a1b885044cfde20f056d10ab411bf8edf64fe89
- manifest_sha=14633de4aef001db59a8ea4d7839e8a585516f3e1c910834fa83ef6a75d01457
+ revision=fbe90eded2e65a323c8e7a3c14bd9de6e0a410b2
+ manifest_sha=fa6e1bb18f3c5780392eff3285e4dc2ce554b60043c4b79047a047fac5a38264
  repo=Tihulu/Hex-Helper
  # A source archive carries the exact manifest. Prefer that local copy.
  local_root=
@@ -19,11 +19,11 @@
  cat > checksums <<'SUMS'
 0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0  LICENSE
 b2fa9b06e81791da597c3a6ceed2e2d1ddf471342b3656cb5966cdd7570e60de  hex-helper/.gitignore
-776a8e3e0bd47ca7a409c6e258c300d88146d41975a81ab73d5c3301d78335c2  hex-helper/Cargo.lock
-d7f2c9112a8758193b4aaf0cbfe07c19c95cf47467fbc71dbce782b8bec7556b  hex-helper/Cargo.toml
-0dee452cab8568ad1f9c94546f114822cdb291b654f6e1d5709286b554a610b4  hex-helper/INSTALL.md
-5e34ab2de378156b3802349423fa7938c01bc630fd0830ca536878dc144d66f7  hex-helper/PORTABLE.md
-47b4b38d2473572c7a5a3a9197fb99eadcac6306e7156d1cd6e140f4beac90fb  hex-helper/README.md
+b0c55cf82fe0a2252dde911e1f507be9fb8ee8c13a14a9c44813aae383a8bafa  hex-helper/Cargo.lock
+5a1317e5c24f1875b142ff538ce2af7d153fa0d6bfc3b4252124d8f4d9516df4  hex-helper/Cargo.toml
+a30e533744f38835bd7b39eec423697f8a7d635116c52b6d9689decce13b1459  hex-helper/INSTALL.md
+b0d962dee01e1461680b3a0510375d76b832e73723470619d88afe0bc0f804ef  hex-helper/PORTABLE.md
+1b93dd45aa9a0c445a70ad676e6e5f960b0e57e3b8a4a0945435305d51af5900  hex-helper/README.md
 b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d  hex-helper/WHISPER-LICENSE
 e5682391b820bfcb740423cf7edcbefcc4e7981ba97b4b0f3a5341f7b597fb27  hex-helper/build-portable.ps1
 e62fa950349e4a959456c8f77fba1f85c0220c7092f166471e79ef1b0eeaff4c  hex-helper/build-portable.sh
@@ -31,20 +31,20 @@ e62fa950349e4a959456c8f77fba1f85c0220c7092f166471e79ef1b0eeaff4c  hex-helper/bui
 5ffec7f848528d6e88d1c44d055120bbe21a070b7959af8eca2b7c56f3cb7e6c  hex-helper/build.rs
 71915253b171d8bd3103816c39617d9c753dd654debd01a0e77d8ed019ddd15b  hex-helper/extension/appearance.css
 dd902ddd21206b8d5dace10b307b87703a750f6cd188782ff8caca20a6be77b4  hex-helper/extension/appearance.js
-3ac7b5de52d3c7ed110417abfed3e8dd81e09a710924a2e33f11de51086c4617  hex-helper/extension/brave.json
+05534dc4e79936920d06d21683a8e5220b640af12db09d7e9fc53a4da74505e9  hex-helper/extension/brave.json
 6f7ad6f2263619e03b5da6a1b3c084958450b5b0dba5a00d7985e114194b0f7b  hex-helper/extension/bridge.js
-363300fb6874d7a58c9cbf40cc26665955ea3caf29686422c4d78501dc7a7056  hex-helper/extension/firefox.json
+f7832ed205a95d13cca568d808ac33fb7b40270509799620cef6cf120632e042  hex-helper/extension/firefox.json
 3f7cbe241ff86638084799c31c6b12fee82834eb0285f39d0737f7f271ed0a46  hex-helper/extension/popup.html
-df05cb06b4a506d0e640acde0254b2cc3aff8cb2837856b358e0f89de8801f0a  hex-helper/extension/popup.js
+14b46d1920867ed18d1b760f417b810c16447ef5c4cd0275ad35c366507dd7c3  hex-helper/extension/popup.js
 ab12296a5dc5f8c9e95bf9051c63440c56e548864ca883c717cb6cfae1c1abd6  hex-helper/extension/transport.js
 6fbdea5c8930aad49c8ce56bb334fb1dd63c30d79aba02fda61972e923d18671  hex-helper/extension/video.js
 0d6f687b2e8275cf05815a76871da92b2f11479ef5dc24e5d5d8c0dbbeb99c71  hex-helper/flatpak/build.sh
 3eb08c401827d7c9a4c9406842bba8cb8c019e3bb0a105ba58da4818ec91d517  hex-helper/flatpak/io.github.Tihulu.HexHelper.desktop
 a1ca3ff7e3125587c8bcf3939ea23e541dbaa463187e06bf622a354731f297b6  hex-helper/flatpak/io.github.Tihulu.HexHelper.json
-059bad09a8184c8f679b978d79aea382a3a0d5bf17cefee7ba9cd0a9b686913f  hex-helper/flatpak/io.github.Tihulu.HexHelper.metainfo.xml
+67c0779f8fe3f6ce94a0fb556afd36b04b7066b4dcf47729ab5a1c6b30286872  hex-helper/flatpak/io.github.Tihulu.HexHelper.metainfo.xml
 f5a30d4a331d8b41c6dbd7a38f98696518ffd9aefde34d204c2a60b78b20050c  hex-helper/gpu-build.sh
-012628391c85ba31fb48a303a6e680ff62791d193d3b289b4531b9317d884c35  hex-helper/install.sh
-6ea49ad25c9529be298bbbe52bacf81c99ba92e8a06094ac5cd01cf7ebf378c9  hex-helper/macos/Info.plist
+002fc08b1c3780111aea058986abc1de6f36cbf13597392ebe0be4e8fc30072e  hex-helper/install.sh
+26b3490dea32df5c7734c08dcb7835f508b1036a4840380a961dbdc736d0e905  hex-helper/macos/Info.plist
 ee16ea4604c955a7fc31ddba908053e4e3e2b61c84b56f8a255a7ba6c42c6b3c  hex-helper/src/accelerator.rs
 65b550ff1798ed2b56573f651bea5162a453c929ac09fda1c456eb2cf7453867  hex-helper/src/accounts.rs
 a61ccd04cdadc379d622bb14904878de29947d0180c8be651a472dc1989e7210  hex-helper/src/audio.rs
@@ -78,7 +78,7 @@ f6b105f5c7aa4f194c2fdf7c9c001831d742ecb54b39071b860ab16de283cc82  hex-helper/src
 20aa5d462a52c683a2d4ddf0b8943c9c8f39891fd01cf29f5bb7faf5e771cdee  hex-helper/src/studio.rs
 594bc93afd6e9ca5b89d6349f6a130d0e60cf165cdaccb1634928b39eb234d8a  hex-helper/src/subtitles.rs
 057f571af6ae180a02df2193e1bd65a3125918aa88353947547625faaab31ff2  hex-helper/src/translate.py
-1ce3f66d1ef19b1781243b5fb0a8ddecffb3a95dc7308d783d0245595ab4675c  hex-helper/tests/appearance_qa.py
+65d12ff06a6358d021b8e138e0b87e7521e7c4d42830dcfef86660e82e392d77  hex-helper/tests/appearance_qa.py
 b7e799696b111325b4911aae01e508b2189cc9792a73d6178c8a89a68ed858c4  hex-helper/tests/audio_clock.test.cjs
 d50f015daf0e91671afa9ace86f408594500761b45e357c244f93239dcd4fdcb  hex-helper/tests/browser_link.test.cjs
 3806e442a972e75bdea0a1c58c88c507327932cf45f8ff48afc7556bf88e8223  hex-helper/tests/browser_qa.py
@@ -87,7 +87,7 @@ d50f015daf0e91671afa9ace86f408594500761b45e357c244f93239dcd4fdcb  hex-helper/tes
 97cbc723ebf4c094dff8ad65d313c81fe57a6e5e9002eb80b9de07e03f2848ba  hex-helper/tests/playback_qa.py
 74e834b8fd1663d729495248feb4c36a5900933becb82e3059d51ff8d7f5ae09  hex-helper/tests/stop_bridge.test.cjs
 9a33d7b825fc8f3120193876b7d193d8317c1b2d202ac53059759ada186591ef  hex-helper/tests/test_caption_stop.py
-cdb2877fb056f7927530314bf4a4fb110395c35f26815ed43059a42ad98f4589  hex-helper/tests/test_helper.py
+b75908a7eb02e91077f0aa28b845b734cc0f2b381d711bfbe5d589836467ee73  hex-helper/tests/test_helper.py
 109e118b91618ea720c9b800f620c57d2c380fd1cebc47e0bfb28ae89a00969b  hex-helper/tests/ui.test.cjs
 59d75d119dd3d8dbf8b3529ac1d6eff3f9c02a9ec50cc6590496126c52b3f3da  hex-helper/toolchain.sh
 5e7de78d5847ce6036b8174cfed9e42bb3a67e83803e0d386e5457abd4fb3247  hex-helper/ui/app.js
@@ -149,6 +149,6 @@ SUMS
      fi
    fi
  fi
- echo "Installing Hex Helper 0.11.5 in the current user account."
+ echo "Installing Hex Helper 0.11.6 in the current user account."
  bash hex-helper/install.sh
 )
