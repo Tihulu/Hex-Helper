@@ -109,9 +109,10 @@ jobs:
           set -euo pipefail
           version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' hex-helper/Cargo.toml | head -n1)"
           git archive --format=zip --prefix=Hex-Helper/ HEAD > "packages/Hex-Helper-${version}-Source.zip"
+          cp install.sh "packages/Hex-Helper-${version}-install.sh"
           (cd packages && sha256sum Hex-Helper-* > SHA256SUMS)
           if gh release view "v$version" >/dev/null 2>&1; then
             echo "Version already released; artifacts retained for inspection."
           else
-            gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Hex Helper $version" --notes "Native build previews. A Flatpak bundle is included if its runtime smoke checks pass. macOS is ad-hoc signed, not notarized. See the portable guide for FFmpeg and optional model runtime requirements." packages/*
+            gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Hex Helper $version" --notes "Native build previews. Includes the verified version-pinned Linux source installer. A Flatpak bundle is included if its runtime smoke checks pass. macOS is ad-hoc signed, not notarized. See the portable guide for FFmpeg and optional model runtime requirements." packages/*
           fi

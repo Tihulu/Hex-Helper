@@ -1,6 +1,11 @@
-# Hex Helper 0.11.5
+# Hex Helper 0.11.6
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
+
+## 0.11.6 · Verified installers
+
+- Fix stale file-count validation in the streamed source installer. The bootstrap now validates its exact manifest and checksums.
+- Each new cross-platform release includes a version-pinned installer asset, avoiding stale branch caches.
 
 ## 0.11.5 · Meeting captions and transcript-led research
 
@@ -14,7 +19,7 @@ See [Meeting setup and platform limitations](hex-helper/README.md#meeting-captio
 ## Linux x86_64 · One-line installation
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install.sh | bash
+curl -fsSL https://github.com/Tihulu/Hex-Helper/releases/download/v0.11.6/Hex-Helper-0.11.6-install.sh | bash
 ```
 
 Finish any recording, save your captions and stop caption sessions before upgrading. The script verifies the source code and builds the application in your user account without changing system packages. Bash, curl, tar, xz, sha256sum and a C compiler are required. Existing speech models are preserved. If CMake and a C++ compiler are available, the first installation also prepares Whisper and a small starter model. After installation, reload Hex Helper at `brave://extensions` and refresh the video tab. For the first installation, enable Developer mode and load the unpacked extension directory.
