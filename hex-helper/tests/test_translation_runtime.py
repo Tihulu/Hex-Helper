@@ -63,6 +63,82 @@ for line in sys.stdin:
 
     live_native = test_helper.Suite.live_native
 
+    def test_bad_segment_does_not_disable_madlad(self):
+        rt = self.app / "neural-runtime-v1"
+        self.exe(rt / "bin/python3", """import json,sys
+for i,line in enumerate(sys.stdin):
+    j=json.loads(line)
+    assert j["live"] and j["testDevice"]=="gpu"
+    assert j["source"]=="en" and j["target"]=="tr"
+    print(json.dumps({"translated":"Merhaba" if i else "", "device":"cuda"}),flush=True)
+""")
+        (rt / ".hex-ready").touch()
+        model=self.app / "translator-models/madlad400-3b-mt"
+        model.mkdir(parents=True)
+        for file in ("tokenizer.json","config.json","model.safetensors"):
+            (model/file).touch()
+        with self.live_native() as (write,read):
+            write(op="start",id=1,realtime=True,input="tracks",sourceLanguage="en",
+                  targets=["tr"],translator="madlad",translationCompute="gpu")
+            self.assertIn("backend",read())
+            write(op="cue",id=2,text="bad",language="en")
+            self.assertTrue(read()["translating"])
+            self.assertEqual(read()["issues"],{"tr":"inference"})
+            write(op="cue",id=3,text="Hello",language="en")
+            self.assertTrue(read()["translating"])
+            r=read()
+            self.assertEqual((r["text"],r["engine"],r["device"]),("Merhaba","madlad","cuda"))
+            self.assertEqual(read()["missing"],[])
+            write(op="close",id=4)
+            self.assertTrue(read()["closed"])
+
+    def test_nllb_live_generation_compatibility(self):
+        rt = self.app / "neural-runtime-v1"
+        self.exe(rt / "bin/python3", """import sys,types,contextlib
+code=sys.argv[sys.argv.index("-c")+1]
+sys.argv=["-c"]+sys.argv[sys.argv.index("-c")+2:]
+sys.modules["torch"]=types.SimpleNamespace(set_num_threads=lambda n:None,
+    cuda=types.SimpleNamespace(is_available=lambda:True),
+    float16="fp16",inference_mode=contextlib.nullcontext)
+class Tokens(dict):
+    def to(self,d):return self
+class Model:
+    @classmethod
+    def from_pretrained(cls,*args,**kw):return cls()
+    def to(self,d):return self
+    def eval(self):return self
+    def convert_tokens_to_ids(self,x):
+        assert x=="tur_Latn"
+        return 42
+    def __call__(self,*args,**kw):
+        assert self.src_lang=="eng_Latn"
+        return Tokens(input_ids=types.SimpleNamespace(shape=[1,2]),token_type_ids=1)
+    def generate(self,**kw):
+        assert "token_type_ids" not in kw and kw["forced_bos_token_id"]==42
+        if kw.get("use_cache",True):raise ValueError("unsupported cache")
+        assert kw["num_beams"]==1
+        return ["Merhaba"]
+    def batch_decode(self,out,**kw):return out
+sys.modules["transformers"]=types.SimpleNamespace(AutoTokenizer=Model,AutoModelForSeq2SeqLM=Model)
+exec(code)
+""")
+        (rt / ".hex-ready").touch()
+        model=self.app / "translator-models/nllb-600m"
+        model.mkdir(parents=True)
+        for file in ("tokenizer.json","config.json","model.safetensors"):
+            (model/file).touch()
+        with self.live_native() as (write,read):
+            write(op="start",id=1,realtime=True,input="tracks",sourceLanguage="en",
+                  targets=["tr"],translator="nllb",translationCompute="auto",performance="light")
+            self.assertIn("backend",read())
+            write(op="cue",id=2,text="Hello",language="en")
+            self.assertTrue(read()["translating"])
+            r=read()
+            self.assertEqual((r["text"],r["engine"],r["device"]),("Merhaba","nllb","cuda"))
+            self.assertEqual(read()["missing"],[])
+            write(op="close",id=3)
+            self.assertTrue(read()["closed"])
+
     def test_live_catchup_and_failure_backoff(self):
         self.pair(self.app / "translation-pairs", "en-tr")
         rt = self.app / "translation-runtime-v1"

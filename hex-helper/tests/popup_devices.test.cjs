@@ -14,11 +14,18 @@ const box=vm.createContext({
  localStorage:{getItem:()=>null,setItem:(key,v)=>{saved=JSON.parse(v)}},
  chrome:{tabs:{query:async()=>[{id:1}],sendMessage:async(id,data)=>{
   posted=data;return data.op==="on"?{active:true,backend:"Whisper · GPU · CUDA",waiting:2,skipped:1}:{}
- }}},HexTransport:{probe:async()=>({info:{version,translation:{pairs:["en-tr"],argos:true}},mode:"flatpak"})}
+ }}},HexTransport:{probe:async()=>({info:{version,translation:{pairs:["en-tr"],argos:true,madlad:true}},mode:"flatpak"})}
 });
 (async()=>{
  vm.runInContext(ext("appearance.js"),box);
  await vm.runInContext(ext("popup.js").replace(/init\(\)\.catch.*$/m,"init()"),box);
+ assert.equal(fields.madladGpu.hidden,false);
+ fields.madladGpu.onclick();
+ assert.deepEqual(saved.targets,["tr"]);
+ assert.equal(saved.sourceLanguage,"en");
+ assert.equal(saved.translator,"madlad");
+ assert.equal(saved.translationCompute,"gpu");
+ assert.equal(saved.lead,10);
  fields.dual.onclick();
  fields.transDevice.onchange({target:{value:"gpu"}});
  assert.equal(saved.translationCompute,"gpu");

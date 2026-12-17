@@ -223,7 +223,8 @@
    const last=s.shown;
    const until=delayed?latest.end:latest.readyAt+hold(latest,s.opt.reading);
    const minimum=s.opt.reading==="fast"?650:s.opt.reading==="relaxed"?1450:1050;
-   if(clock<=until+700*speed&&(!last||clock-s.shownAt>=minimum*speed||clock<last.start)){
+   const recent=delayed&&!s.opt.keep&&latest.values.size&&now-latest.readyAt<1800;
+   if(clock<=until+(recent?3500:700)*speed&&(!last||clock-s.shownAt>=minimum*speed||clock<last.start)){
     s.shown=latest;s.shownAt=clock
    }
   }
@@ -247,6 +248,7 @@
    timeout:t("Translation timed out · check AI Market","Çeviri zaman aşımı · AI Market’i kontrol et"),
    dependency:t("Translation runtime needs repair","Çeviri motorunu onar"),
    gpu:t("Translation GPU unavailable · try Auto","Çeviri GPU’su kullanılamıyor · Otomatik dene"),
+   inference:t("Could not translate this line · continuing","Bu satır çevrilemedi · devam ediliyor"),
    worker_failed:t("Translation worker failed","Çeviri işlemi başarısız"),
    english_only:t("Whisper only translates to EN","Whisper yalnızca İngilizceye çevirir"),
    need_target_model:t("Needs a translation model","Çeviri modeli gerekli"),
@@ -720,9 +722,11 @@
    s.meter.hidden=false;s.meter.value=Math.min(1,ahead/lead);
    state=t("Buffering","Tampon doluyor")+" · "+Math.min(lead,ahead).toFixed(1)+" / "+lead+t(" s"," sn");
    if(full&&s.pending&&!s.processed)state=t("Preparing the first caption…","İlk altyazı hazırlanıyor…");
+   const warming=full&&!s.drain&&!s.opt.keep&&s.waiting.size&&!s.display.some(c=>c.text)&&ahead<lead+4&&(v.currentTime-s.initial)/s.rate<lead+5;
+   if(warming)state=t("Preparing translation…","Çeviri hazırlanıyor…");
    if(v.paused&&!s.drain){state=t("Paused","Duraklatıldı");s.toggle.hidden=false}
    s.note.textContent=state;
-   if(full&&r.readyState>=2&&(!v.paused||s.drain)&&(s.processed||(!s.pending&&s.drain)||ahead>lead+5||s.drain&&now-s.draining>4500))playReplay(s);
+   if(full&&!warming&&r.readyState>=2&&(!v.paused||s.drain)&&(s.processed||(!s.pending&&s.drain)||ahead>lead+5||s.drain&&now-s.draining>4500))playReplay(s);
    if((!v.paused&&!s.stalled&&(v.currentTime-s.initial)/s.rate>lead+18&&(!full||r.readyState<2))||(s.drain&&now-s.draining>9000&&(!end||r.readyState<2)))return fallback(s,t("Replay buffer stalled","Tampon ilerlemiyor"))
   }else if(lead&&s.phase==="refilling"){
    // Wait for one full three-second speech window plus encoder margin instead

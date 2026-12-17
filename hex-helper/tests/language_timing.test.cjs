@@ -73,3 +73,10 @@ test.translated(s,{id:21,done:true,missing:[]});
 assert.match(s.translator,/CPU/);
 assert.equal(s.warning,"");
 assert.match(test.saved(),/Sonraki/);
+
+s=create(false,["tr"]);
+test.accept(s,{id:5,text:"Hello",language:"en",translating:true},0,3000);
+assert.equal(test.visibleLine(s,now,4400),"");
+test.translated(s,{id:5,text:"Merhaba",target:"tr",engine:"madlad",device:"cuda"});
+assert.equal(test.visibleLine(s,now,4500),"Merhaba");
+assert.equal(test.visibleLine(s,now+5000,9500),"");

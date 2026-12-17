@@ -73,7 +73,8 @@ def choose(mode):
 def load(device):
     weights = AutoModelForSeq2SeqLM.from_pretrained(
         path, local_files_only=True, trust_remote_code=False, weights_only=True,
-        torch_dtype=torch.float16 if device=="cuda" else torch.float32)
+        torch_dtype=torch.float16 if device=="cuda" else torch.float32,
+        **({"attn_implementation":"eager"} if kind=="nllb" else {}))
     return weights.to(device).eval()
 
 
@@ -81,7 +82,10 @@ def infer(a,b,text,live):
     kw={}
     if kind=="nllb":
         tok.src_lang=codes[a]
-        kw["forced_bos_token_id"]=tok.convert_tokens_to_ids(codes[b])
+        target=tok.convert_tokens_to_ids(codes[b])
+        if target is None or target==getattr(tok,"unk_token_id",None):
+            return {"reason":"language_token"}
+        kw["forced_bos_token_id"]=target
     else:
         text="<2"+b+"> "+text
     enc=tok(text,return_tensors="pt",truncation=False).to(device)
@@ -90,8 +94,19 @@ def infer(a,b,text,live):
     # A single beam keeps short streaming captions responsive. Batch quality is unchanged.
     beams=1 if live else {"light":1,"medium":3,"performance":5}.get(profile,3)
     with torch.inference_mode():
-        out=model.generate(**enc,**kw,max_new_tokens=256 if live else 768,num_beams=beams)
-    return {"device":device,"translated":tok.batch_decode(out,skip_special_tokens=True)[0]}
+        inputs={k:v for k,v in enc.items() if k in ("input_ids","attention_mask")}
+        def generate(**options):
+            out=model.generate(**inputs,**kw,max_new_tokens=256 if live else 768,**options)
+            return tok.batch_decode(out,skip_special_tokens=True)[0].strip()
+        try:
+            translated=generate(num_beams=beams)
+        except (ValueError,TypeError,RuntimeError,AttributeError) as exc:
+            if kind!="nllb" or any(x in str(exc).lower() for x in ("out of memory","cuda","cublas","cudnn")):
+                raise
+            translated=""
+        if not translated and kind=="nllb":
+            translated=generate(num_beams=1,use_cache=False)
+    return {"device":device,"translated":translated}
 
 
 for line in sys.stdin:

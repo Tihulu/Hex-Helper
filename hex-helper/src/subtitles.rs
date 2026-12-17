@@ -596,6 +596,7 @@ struct Job {
 }
 #[derive(Default)]
 struct LiveState {
+    preferred: std::collections::HashMap<(String,String), &'static str>,
     retry: std::collections::HashMap<(&'static str, usize, String, String), (Instant, &'static str)>,
     issue: Option<&'static str>,
     device: String,
@@ -674,12 +675,19 @@ impl Translator {
             "missing_pair"
         };
         if !job.lang.is_empty() {
-            for kind in ["argos", "nllb", "madlad"] {
+            let pair = (job.lang.clone(), to.to_owned());
+            let remember = self.out.is_some() && self.service == "offline";
+            let mut order = ["argos", "nllb", "madlad"];
+            if let Some(best) = self.live.preferred.get(&pair) {
+                order.sort_by_key(|k| k != best);
+            }
+            for kind in order {
                 if self.service != "offline" && self.service != kind {
                     continue;
                 }
                 if let Some(idx) = self.assets.profile(kind, &job.lang, to) {
                     if let Some(text) = self.request(kind, idx, &job.lang, to, &job.text) {
+                        if remember { self.live.preferred.insert(pair, kind); }
                         return Ok((text, kind));
                     }
                     reason = "worker_failed";
@@ -770,6 +778,9 @@ impl Translator {
                 if streaming {
                     worker.live=true;
                     let mode=self.cfg.s("translationCompute");
+                    if mode=="auto" && kind!="argos" && !worker.legacy_protocol {
+                        worker.test="auto".into();
+                    }
                     if matches!(mode,"cpu"|"gpu"){
                         ensure!(idx>=self.assets.profiles.len()||worker.legacy.is_some(),"Device cannot be verified");
                         worker.test=mode.to_owned();
@@ -786,9 +797,14 @@ impl Translator {
         match attempt {
             Ok(reply)=>Some(plain(&reply,1200)).filter(|s|!s.is_empty()),
             Err(e)=>{
+                let msg=e.to_string().to_lowercase();
+                // A valid reply with a bad segment leaves the protocol synchronized.
+                if streaming && (msg.contains("returned no text") || msg.contains("during inference") || msg.contains("token limit")) {
+                    self.live.issue=Some("inference");
+                    return None;
+                }
                 self.workers.remove(&key);
                 if streaming {
-                    let msg=e.to_string().to_lowercase();
                     let why=if msg.contains("memory") {"memory"}
                         else if msg.contains("gpu")||msg.contains("cuda")||msg.contains("device") {"gpu"}
                         else if msg.contains("timed out") {"timeout"}
@@ -796,9 +812,8 @@ impl Translator {
                         else if msg.contains("tokenizer")||msg.contains("model files") {"model_missing"}
                         else {"worker_failed"};
                     self.live.issue=Some(why);
-                    if !msg.contains("token limit") {
-                        self.live.retry.insert(direction,(Instant::now()+Duration::from_secs(30),why));
-                    }
+                    let delay=if why=="worker_failed" {2} else {30};
+                    self.live.retry.insert(direction,(Instant::now()+Duration::from_secs(delay),why));
                 }
                 None
             }
@@ -1135,6 +1150,7 @@ impl Worker {
                     "gpu" => "GPU unavailable in this runtime. Check CUDA, GPU libraries or MPS support",
                     "gpu_run" => "GPU translation failed. Check device compatibility and GPU libraries",
                     "language" => "Unsupported translation direction",
+                    "language_token" => "NLLB tokenizer is missing a language token",
                     "too_long" => "Text exceeds the translation model's token limit",
                     "memory" => "Not enough memory to run this model",
                     "dependency" => "Missing or incompatible Python dependency",
@@ -1157,6 +1173,9 @@ impl Worker {
             Ok(text) => return Ok(text),
             Err(error) => error,
         };
+        if live && (error.to_string().contains("returned no text") || error.to_string().contains("token limit")) {
+            return Err(error);
+        }
         let Some(mut command) = self.legacy.take() else { return Err(error) };
         // Never load a second copy after a timeout, cancellation or OOM kill.
         let reason = error.to_string().to_ascii_lowercase();
