@@ -365,6 +365,11 @@
         <section id="draftView" hidden></section>
       </div>
       <fieldset id="reviewDock">
+        <div id="scopeTools" hidden>
+          <button id="scopeWhole" class="outline"></button><button id="scopeSlide" class="outline"></button>
+          <select id="reviewTarget" data-tip="Choose a section|Bölüm seç"></select>
+          <small id="scopeHint"></small>
+        </div>
         <details id="reviewOptions">
           <summary data-tr="Tam metin, kapsam ve görseller">Full script, scope and images</summary>
           <div class="reviewInside">
@@ -380,7 +385,7 @@
               </div>
             </div>
             <div id="reviewScope">
-              <label><span data-tr="Düzenleme kapsamı">Apply edits to</span><select id="reviewTarget"></select></label>
+
               <label class="flexLine"><input type="checkbox" id="reviewLock"><span data-tr="Mevcut temayı koru">Keep current theme</span></label>
               <label class="flexLine"><input type="checkbox" id="reviewPhotos"><span data-tr="En fazla iki görsel ekle veya değiştir">Add or replace up to two images</span></label>
               <button id="reviewPreview" data-tr="Gönderilecek metni incele">Preview text for review</button>

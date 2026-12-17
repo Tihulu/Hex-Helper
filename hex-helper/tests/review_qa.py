@@ -143,6 +143,11 @@ def exercise(page, model, home):
     page.click("#reportTab")
     assert review("report", "Clarify the introduction.")["sections"][0]["body"] == "A clearer introduction."
     page.click("#reviewUndo")
+    page.click("#slidesTab")
+    assert draft() == original  # Website changes never leak into a presentation.
+    review("slides")
+    page.click("#webTab")
+    assert draft() == edited
     web = save(page, home, "web")
     ppt = save(page, home, "slides")
     html = web.read_text(encoding="utf-8")

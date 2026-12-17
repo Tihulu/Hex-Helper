@@ -74,11 +74,11 @@ function editStudioPhoto(parent,d,s,redraw){
    const opts=settings.approve(1,subject);
    if(!opts)return;
    find.disabled=true;use.hidden=true;preview.replaceChildren();candidate=null;
-   status.textContent=opts.allowGeneration?tr("Preparing image…","Görsel hazırlanıyor…"):tr("Searching image collections…","Görsel koleksiyonlarında aranıyor…");
+   status.textContent=opts.allowGeneration||opts.allowModelImages?tr("Preparing image…","Görsel hazırlanıyor…"):tr("Searching image collections…","Görsel koleksiyonlarında aranıyor…");
    try{
     const r=await api("studio-image",{...opts,query:subject,exclude:exclude.slice(-12)});
     if(busy())return;
-    candidate=r.photo;
+    candidate=renderDrawing(r.photo);
     if(candidate.url)exclude.push(candidate.url);
     preview.append(draftPhoto(candidate));use.hidden=false;
     status.textContent=tr("Review the image and credit before use.","Kullanmadan önce görseli ve kaynağını kontrol et.");
@@ -94,42 +94,85 @@ function editStudioPhoto(parent,d,s,redraw){
  parent.append(panel)
 }
 
-// Search and paid generation have independent controls. Never copy a text
-// provider credential or include the image credential in snapshots/exports.
+function renderDrawing(photo){
+ if(!photo?.drawing)return photo;
+ const canvas=document.createElement("canvas");canvas.width=960;canvas.height=640;
+ const ctx=canvas.getContext("2d"),scene=photo.drawing;
+ ctx.fillStyle=scene.background;ctx.fillRect(0,0,960,640);
+ for(const [kind,color,x,y,a,b,c,d] of scene.shapes){
+  ctx.fillStyle=ctx.strokeStyle=color;ctx.beginPath();
+  if(kind==="rect")ctx.fillRect(x,y,a,b);
+  if(kind==="oval"){ctx.ellipse(x,y,Math.abs(a),Math.abs(b),0,0,Math.PI*2);ctx.fill()}
+  if(kind==="line"){ctx.lineWidth=Math.max(1,Math.min(96,c));ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.stroke()}
+  if(kind==="triangle"){ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.lineTo(c,d);ctx.closePath();ctx.fill()}
+ }
+ for(const q of [.9,.72,.5]){
+  const data=canvas.toDataURL("image/jpeg",q).split(",")[1];
+  if(data&&data.length<=320000)return {data,width:960,height:640,alt:photo.alt,credit:photo.credit,url:""}
+ }
+ throw Error(tr("Drawing too large","Çizim çok büyük"))
+}
+function finishDrawings(state){
+ for(const s of state.draft?.sections||[])if(s.photo?.drawing){
+  try{s.photo=renderDrawing(s.photo)}
+  catch(e){s.photo=s.photo.previous||null;(state.warnings??=[]).push(e.message);state.addedPhotos--}
+ }
+ return state
+}
 function imageSettings(parent){
  const wrap=el("div",null,"imageSettings");
  parent.append(wrap);
- const mode=field(wrap,tr("Image source","Görsel kaynağı"),"all",[
-  ["all",tr("Search · Openverse, Wikimedia, NASA","Ara · Openverse, Wikimedia, NASA")],
-  ["openverse","Openverse"],["commons","Wikimedia Commons"],["nasa","NASA Image Library"],
-  ["generate",tr("Generate with AI · OpenAI API","AI ile üret · OpenAI API")],
-  ["fallback",tr("Search first, generate if missing","Önce ara, bulunamazsa üret")]]);
+ const sources=el("div",null,"imageChoices");wrap.append(sources);
+ const choices=[["openverse","Openverse"],["commons","Wikimedia Commons"],["nasa","NASA Image Library"]];
+ const boxes=choices.map(([id,title])=>{
+  const label=el("label"),box=el("input");box.type="checkbox";box.value=id;box.checked=true;
+  label.append(box,el("span",title));sources.append(label);return box
+ });
+ const toggle=button(sources,"",()=>{const on=!boxes.every(b=>b.checked);boxes.forEach(b=>b.checked=on);update()});
+ const mode=field(wrap,tr("After searching selected collections","Seçili koleksiyonlarda aradıktan sonra"),"search",[
+  ["search",tr("Search only","Yalnızca ara")],
+  ["model",tr("Generate if missing · connected model","Bulunamazsa üret · bağlı model")],
+  ["drawing",tr("Draw with the current model","Mevcut modelle çiz")],
+  ["paid",tr("Separate OpenAI Images API · paid","Ayrı OpenAI Images API · ücretli")]]);
  const paid=el("div",null,"imageBilling");wrap.append(paid);
  const model=field(paid,tr("Image model","Görsel modeli"),"gpt-image-2.5-flare",["gpt-image-2.5-flare","gpt-image-2.5-sunburst","gpt-image-1.5","gpt-image-1-mini"].map(x=>[x,x]));
- const key=field(paid,tr("OpenAI API key · this window only","OpenAI API anahtarı · yalnızca bu pencere"),"");
+ const key=field(paid,tr("Separate OpenAI API key · this window only","Ayrı OpenAI API anahtarı · yalnızca bu pencere"),"");
  key.type="password";key.autocomplete="off";key.className="imageKey";
- paid.append(el("small",tr("Each generated image can incur an API charge. Requires a separate API key even when signed in with ChatGPT.","Her görsel için API ücreti oluşabilir. ChatGPT ile giriş yapsan da ayrı bir API anahtarı gerekir.")));
  const hint=el("small");wrap.append(hint);
- const billing=()=>["generate","fallback"].includes(mode.value);
- mode.onchange=()=>{
-  paid.hidden=!billing();if(paid.hidden)key.value="";
-  hint.textContent=mode.value==="generate"?tr("Only the image description goes to the image model.","Görsel modeline yalnızca görsel tarifi gönderilir."):
-    tr("Use short public keywords. Search may return no match. Check each source and usage terms.","Kısa, herkese açık arama terimleri kullan. Sonuç bulunamayabilir. Kaynağı ve kullanım koşullarını kontrol et.");
- };
- mode.onchange();
- function approve(documents,subject=""){
-  const n=subject?1:documents*2;
-  const names=["all","fallback"].includes(mode.value)?"Openverse, Wikimedia Commons, NASA":mode.value;
-  const lines=[subject||tr("The text model chooses up to two public image subjects per document.","Metin modeli belge başına herkese açık en fazla iki görsel konusu seçer.")];
-  if(mode.value!=="generate")lines.push(tr("Send search terms to ","Arama terimlerini şu kaynaklara gönder ")+names+"?");
-  if(billing()){
-   if(!key.value.trim())throw Error(tr("Enter the image API key first.","Önce görsel API anahtarını gir."));
-   lines.push(tr("Allow up to ","En fazla ")+n+tr(" paid image requests to OpenAI using "," ücretli OpenAI görsel isteğine izin verilsin mi? ")+model.value+"?");
-  }
-  if(!confirm(lines.join("\n\n")))return null;
-  return {imageMode:mode.value,allowIllustrations:true,...(billing()?{allowGeneration:true,imageModel:model.value,imageKey:key.value.trim()}:{})}
+ function update(){
+  const any=boxes.some(b=>b.checked);
+  toggle.textContent=boxes.every(b=>b.checked)?tr("Clear all","Tümünü kaldır"):tr("Select all","Hepsini seç");
+  paid.hidden=mode.value!=="paid";if(paid.hidden)key.value="";
+  const plan=mode.value==="search"?tr("No generation.","Üretim kapalı."):
+    mode.value==="paid"?tr("Separate API billing.","Ayrı API ücreti uygulanır."):
+    mode.value==="drawing"?tr("The model designs shapes. Hex renders them locally.","Model şekilleri tasarlar. Hex çizimi cihazda oluşturur."):
+    tr("ChatGPT and OpenAI use the image tool if supported. Other models design a drawing. Plan limits or charges may apply.","ChatGPT ve OpenAI destekliyorsa görsel aracını kullanır. Diğer modeller çizim tasarlar. Plan sınırı veya ücret uygulanabilir.");
+  hint.textContent=(any?tr("Search in order until a match. ","Eşleşene kadar sırayla ara. "):tr("No image search. ","Görsel arama kapalı. "))+plan
  }
- return {wrap,approve,clear(){key.value="";mode.value="all";mode.onchange()}}
+ boxes.forEach(b=>b.onchange=update);mode.onchange=update;update();
+ function approve(documents,subject="",connection=providerArgs()){
+  const n=subject?1:documents*2,selected=choices.filter((_,i)=>boxes[i].checked);
+  const imageSources=selected.map(([id])=>id);
+  const lines=[subject||tr("Up to two subjects per document.","Belge başına en fazla iki konu.")];
+  if(selected.length)lines.push(tr("Send search terms to ","Arama terimlerini şu kaynaklara gönder ")+selected.map(x=>x[1]).join(", ")+"?");
+  const args={imageMode:"all",imageSources,allowIllustrations:true};
+  if(mode.value==="search"){
+   if(!selected.length)throw Error(tr("Select a collection or enable generation.","Bir koleksiyon seç veya üretimi aç."))
+  }else if(mode.value==="paid"){
+   if(!key.value.trim())throw Error(tr("Separate Images API selected. Choose connected model to use your sign-in.","Ayrı Images API seçildi. Oturumunu kullanmak için bağlı modeli seç."));
+   Object.assign(args,{imageMode:selected.length?"fallback":"generate",allowGeneration:true,imageModel:model.value,imageKey:key.value.trim()});
+   lines.push(tr("Paid OpenAI image requests, maximum ","Ücretli OpenAI görsel isteği, en fazla ")+n+" · "+model.value);
+  }else{
+   if(!connection?.model||connection.provider==="offline")throw Error(tr("Select a connected model.","Bağlı bir model seç."));
+   args.imageMode=mode.value==="model"&&["chatgpt","openai"].includes(connection.provider)?"connected":"drawing";
+   args.allowModelImages=true;
+   lines.push((args.imageMode==="connected"?tr("Image tool","Görsel aracı"):tr("Model drawing","Model çizimi"))+" · "+connection.provider+" · "+connection.model,
+    tr("Send the subject for up to ","Konuyu şu sayıda isteğe kadar gönder ")+n+tr(" requests. Plan limits or fees may apply."," istek. Plan sınırı veya ücret uygulanabilir."));
+   if(subject)Object.assign(args,connection,{allowCloud:connection.provider in remoteHosts})
+  }
+  return confirm(lines.join("\n\n"))?args:null
+ }
+ return {wrap,approve,clear(){key.value="";mode.value="search";boxes.forEach(b=>b.checked=true);update()}}
 }
 function updateDesignReceipt(state){
  const d=state.designReport;

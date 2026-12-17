@@ -1,4 +1,4 @@
-# Hex Helper 0.12.5
+# Hex Helper 0.12.6
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
 
@@ -12,10 +12,14 @@ Finish any recording, save your captions and stop caption sessions and the LAN s
 
 Use **Aa Style** to adjust the typeface, font size, weight, text shadow or outline, colors, separate text and background opacity, and position on the video. On the desktop, choose **Session → Aa · Caption style** or use **Aa** in the floating caption window. Try **10 sec** for additional buffering during short network interruptions.
 
-## 0.12.5 · AI Market and caption translation
+## 0.12.6 · Creation Studio
 
-The Linux one-line installer above builds 0.12.5. Open AI Market to review hardware suggestions, compare CPU and GPU translation or diagnose an NLLB runtime. Reload the browser extension and refresh video tabs after upgrading.
+The Linux one-line installer above builds 0.12.6. Open AI Market to review hardware suggestions, compare CPU and GPU translation or diagnose an NLLB runtime. Reload the browser extension and refresh video tabs after upgrading.
 
+
+Choose **Slides → This slide**, **Whole presentation**, or **Interactive → Whole website** before using **Auto Enhance** or **Apply**. The model reads the full script. Each output keeps its own version in memory. Save each version separately before replacing the draft.
+
+Check one or more image collections, or clear them to skip search. **Generate if missing · connected model** uses the ChatGPT image tool where available. **Draw with the current model** renders a constrained drawing locally from structured text. Only the optional standalone Images API asks for a separate image key. [Image settings and access](hex-helper/README.md#pictures-and-image-generation)
 
 ### Check a caption model before opening a video
 
@@ -124,11 +128,11 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install.sh |
 
 The installer preserves existing models and tests the local engine with Turkish-to-English settings. It skips compilation when a working GPU backend is available. If necessary, it tries compatible CUDA tools followed by Vulkan. Building requires Make and a C++ compiler. If CMake is missing, the script can use a verified temporary copy. It does not change the graphics driver. This may take several minutes.
 
-The final check should report **PASS** with **GPU · CUDA** or **GPU · Vulkan**. Reload the Brave extension, refresh the video page and check that the extension reports **0.12.5**. Repeat the test under **AI Market → GPU & runtime → Test EN**, or run `~/.local/bin/hex-helper gpu-check --english` in a terminal. The test uses a three-second synthetic signal. It does not activate the microphone or measure translation accuracy.
+The final check should report **PASS** with **GPU · CUDA** or **GPU · Vulkan**. Reload the Brave extension, refresh the video page and check that the extension reports **0.12.6**. Repeat the test under **AI Market → GPU & runtime → Test EN**, or run `~/.local/bin/hex-helper gpu-check --english` in a terminal. The test uses a three-second synthetic signal. It does not activate the microphone or measure translation accuracy.
 
 ## Audio during delayed playback
 
-The earlier 0.9.x playback fix, retained in 0.10.2, addresses periodic clicks during 6, 10 and 16 second delayed playback in Chromium-based browsers. For compatible recordings, the player places its own recorded Opus packets consecutively according to their audio sample counts and aligns video frames with the same timeline. Check that the upgraded extension reports **0.12.5**. There is no need to change your delay setting.
+The earlier 0.9.x playback fix, retained in 0.10.2, addresses periodic clicks during 6, 10 and 16 second delayed playback in Chromium-based browsers. For compatible recordings, the player places its own recorded Opus packets consecutively according to their audio sample counts and aligns video frames with the same timeline. Check that the upgraded extension reports **0.12.6**. There is no need to change your delay setting.
 
 ## English-only captions for Turkish videos
 

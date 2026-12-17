@@ -11,6 +11,20 @@ const loginTypes=["chatgpt","google-account","claude-account","router-account"];
 function makeStatus(msg="",error=false){
  const n=$(maker.connecting?"connectorStatus":"makeStatus");n.hidden=!msg;n.textContent=msg;n.className=error?"bad":""
 }
+function showStudioResult(text,warnings=[]){
+ makeStatus(text);
+ if(!warnings.length)return;
+ const list=el("details"),unique=[...new Set(warnings)];
+ const noMatch=/no (matching|usable|titled)|no cited evidence/i;
+ const empty=unique.filter(w=>noMatch.test(w)&&!/HTTP|rejected|failed|connect/i.test(w));
+ const errors=unique.filter(w=>!empty.includes(w));
+ const counts=[];
+ if(empty.length)counts.push(tr("No matches","Eşleşme yok")+" · "+empty.length);
+ if(errors.length)counts.push(tr("Warnings","Uyarılar")+" · "+errors.length);
+ list.append(el("summary",counts.join("  /  ")));
+ for(const w of [...errors,...empty])list.append(el("div",w));
+ $("makeStatus").append(list)
+}
 function protect(fn){
  return async(...args)=>{try{return await fn(...args)}catch(e){makeStatus(e.message||String(e),true)}}
 }
@@ -264,7 +278,9 @@ async function autoResearchPlan(model,source,title,output,engines,lang,cancel=()
     const key=item.url.replace(/\/+$/,"");if(seen.has(key))continue;
     seen.add(key);items.push(item);if(++added===4||items.length===16)break
    }
+   for(const id of active)if(r.items?.some(x=>x.engine===id))problems.delete(id);
    for(const err of r.errors||[]){
+    if(items.some(x=>x.engine===err.engine)&&/no (matching|usable|titled)/i.test(err.message))continue;
     const name=researchOptions.find(([,e])=>e===err.engine)?.[2]||err.engine;
     problems.set(err.engine,err.message.startsWith(name)?err.message:name+" · "+err.message);
     // One rejected/billable request is enough for this research run.
@@ -281,6 +297,16 @@ async function autoResearchPlan(model,source,title,output,engines,lang,cancel=()
    if(next.queries?.length)await search(next.queries[0]);
    else if(!items.length&&topics.length>3)await search(topics[3])
   }catch(e){problems.set("follow",e.message)}
+ }
+ // Automatic research only. Keep the four-query ceiling, avoid
+ // extra paid searches and use only already approved public terms.
+ if(!items.length&&searched.length&&searched.length<4&&!cancel()){
+  const shorter=searched[0].query.trim().split(/\s+/);
+  const retry=engines.filter(x=>["wiki","openaire"].includes(x)&&/no (matching|usable)/i.test(problems.get(x)||""));
+  if(shorter.length>2&&retry.length){
+   for(const id of engines)if(!retry.includes(id))paused.add(id);
+   await search({query:shorter.slice(0,2).join(" ")})
+  }
  }
  plan.queries=searched;
  return {plan,items,errors:[...new Set(problems.values())]}
@@ -367,9 +393,9 @@ async function generate(refine=false,forceResearch=false,request=""){
      makeStatus(kind==="offline"?tr("Sentence selection ready. Edit before sharing.","Cümle seçkisi hazır. Paylaşmadan önce düzenleyebilirsin."):
         tr("Draft ready. Verify the claims against source excerpts.","Taslak hazır. İddiaları kaynak satırlarıyla karşılaştır."))
     }
-    if(!refine)resetReview();maker.theme=maker.draft.theme||"ink";
+    if(!refine)resetReview();else rememberEdition();maker.theme=maker.draft.theme||"ink";
     maker.page=0;maker.files=[];showPanel(maker.intent||"brief");
-    if(state.warnings?.length)makeStatus(state.warnings.join(" · "),true);
+    if(state.warnings?.length)showStudioResult($("makeStatus").textContent,state.warnings);
   }
  }finally{maker.ticket=null;lockMaker(false)}
 }
@@ -389,7 +415,7 @@ async function studioJob(args,kind){
     continue
    }
    if(state.state==="error")throw Error(state.message);
-   if(state.state==="ready")return state;
+   if(state.state==="ready")return finishDrawings(state);
    return null
   }
   return null
@@ -408,6 +434,8 @@ async function stopGeneration(){
 }
 
 function showPanel(name){
+ if(name!==maker.tab){maker.slideOnly=false;if(["slides","web","brief","report"].includes(name)){maker.scope=null;maker.scopeLost=false}}
+ switchEdition(name);
  const d=maker.draft;
  if(!d)name="source";
  maker.tab=name;refreshReview();
@@ -486,16 +514,19 @@ function showPanel(name){
  body.append(paper)
 }
 function chapters(d){
- const pages=[{title:d.title,body:d.summary,points:[],notes:"",refs:[]}];
- const parts=[...d.sections];
- if(d.actions.length)parts.push({title:tr("Next steps","Sonraki adımlar"),points:d.actions,notes:"",refs:[]});
- if(d.web?.length)parts.push({title:tr("References","Kaynaklar"),points:d.web.map((w,i)=>"[W"+(i+1)+"] "+w.title+" · "+w.url),notes:"",refs:[]});
+ const pages=[{cover:true,title:d.title,body:d.summary,points:[],notes:"",refs:[]}];
+ const parts=d.sections.map((s,i)=>({...s,origin:i+1}));
+ if(d.actions.length)parts.push({actions:true,title:tr("Next steps","Sonraki adımlar"),points:d.actions,notes:"",refs:[]});
+ if(d.web?.length)parts.push({reference:true,title:tr("References","Kaynaklar"),points:d.web.map((w,i)=>"[W"+(i+1)+"] "+w.title+" · "+w.url),notes:"",refs:[]});
  for(const s of parts){
   const lines=s.points.length?s.points:[s.body];
   const step=["concept","comparison"].includes(s.visual?.kind)?lines.length:4;
-  for(let n=0;n<lines.length;n+=step)pages.push({...s,visual:n?null:s.visual,photo:n||s.visual?null:s.photo,points:lines.slice(n,n+step),
-   title:s.title+(lines.length>step&&n?" · "+(1+n/step):"")})
-  if(s.visual&&s.photo)pages.push({...s,visual:null,points:[s.photo.alt||s.body]})
+  const split=lines.length>step||!!(s.visual&&s.photo);
+  for(let n=0;n<lines.length;n+=step){
+   pages.push({...s,split,offset:n,visual:n?null:s.visual,photo:n||s.visual?null:s.photo,points:lines.slice(n,n+step),
+    title:s.title+(lines.length>step&&n?" · "+(1+n/step):"")});
+   if(!n&&s.visual&&s.photo)pages.push({...s,split,photoOnly:true,visual:null,points:[s.photo.alt||s.body]})
+  }
  }
  return pages
 }
@@ -519,6 +550,8 @@ function deckPreview(body,d){
  },"primary");
  function drawSlide(){
    const p=deck[maker.page],cover=!maker.page;
+   if(p.reference)maker.slideOnly=false;
+   paintScope();
    label.textContent=(maker.page+1)+" / "+deck.length;
    prev.disabled=cover;next.disabled=maker.page===deck.length-1;
    frame.className="previewFrame "+maker.theme+(cover?" cover":"")+(p.visual?" hasVisual":"")+(p.photo?" hasPhoto":"");
@@ -633,7 +666,11 @@ function savePanel(body,d){
     "Düzenlenebilir metinler ve konuşmacı notları içerir. Asıl transkript değişmez."):
    tr("Creates a new file without overwriting existing copies.","Var olan dosyaları koruyarak yeni kopya oluşturur.")
  };
- update();kind.onchange=update;theme.onchange=()=>d.theme=maker.theme=theme.value;
+ update();kind.onchange=()=>{
+  switchEdition(kind.value);d=maker.draft;
+  if(!memo.name)name.value=d.title;
+  theme.value=maker.theme;update();refreshReview()
+ };theme.onchange=()=>d.theme=maker.theme=theme.value;
  const save=controlButton(box,tr("Save file","Dosyayı kaydet"),async()=>{
   save.disabled=true;
   try{
@@ -792,6 +829,7 @@ function makeBind(){
  hook("redact",async()=>{
   const data=await api("prepare",{...sourceArgs(),guidance:val("instructions"),mask:true});
   if(maker.draft){
+   if(maker.editions)maker.editions=maskProject(maker.editions);
    maker.previous=maker.draft;maker.draft=maskProject(maker.draft);
    maker.scope=maker.draft.sections[Number(val("reviewTarget"))-1]||null;maker.reviewFor=maker.draft;
    maker.scriptFor=maker.draft;refreshReview()

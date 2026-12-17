@@ -547,7 +547,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.12.5")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.12.6")
         current=self.root/"data/jarvis/hex-helper/current"
         self.assertIn(str(app),(current/"Hex-Helper-MCP.md").read_text())
         self.assertEqual(json.loads((current/"opencode-v2.json").read_text())["mcp"]["servers"]["hex-helper"]["command"],[str(app),"mcp"])
@@ -1075,7 +1075,7 @@ with wave.open(sys.argv[2]) as w:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.12.5")
+        self.assertEqual(hello["version"],"0.12.6")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)
@@ -1724,6 +1724,32 @@ else:
                     for part in f.namelist():
                         if part.endswith((".xml",".rels")): ET.fromstring(f.read(part))
                     self.assertIn(b"example.org/study",b"".join(f.read(n) for n in f.namelist()))
+
+    def test_connected_drawing_no_image_key(self):
+        calls=[]
+        class Model(Mock):
+            def do_POST(self):
+                b=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                calls.append(b)
+                subject=b["messages"][-1]["content"]
+                shapes=[["rect","#aabbcc",1,2,70,30],["oval","#ffddee",40,50,5,8]]
+                if subject=="invalid":shapes[0][0]="script"
+                text=json.dumps(dict(background="#000000",shapes=shapes))
+                self.send(dict(choices=[dict(message=dict(content=text))]))
+        with mock_server(Model) as port:
+            a=dict(provider="local",model="model",port=port,imageMode="drawing",
+                imageSources=[],allowIllustrations=True,query="pottery wheel")
+            self.api("studio-image",400,**a)
+            self.assertFalse(calls)
+            a["allowModelImages"]=True
+            photo=self.api("studio-image",**a)["photo"]
+            self.assertEqual(photo["drawing"]["shapes"][0][0],"rect")
+            self.assertEqual(calls[0]["messages"][-1]["content"],"pottery wheel")
+            a["query"]="invalid"
+            self.api("studio-image",400,**a)
+            a["imageMode"]="connected"
+            self.api("studio-image",400,**a)
+            self.assertEqual(len(calls),2)
 
     def test_art_direction_and_image_consent(self):
         import zipfile

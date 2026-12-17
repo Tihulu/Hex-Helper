@@ -325,7 +325,7 @@ impl Service {
             "catalog" => h.catalog(&a),
             "runtime-start" => h.runtime.lock().unwrap().start(&a),
             "runtime-stop" => Ok(h.runtime.lock().unwrap().stop()),
-            "studio-image" => crate::illustrations::preview(&a),
+            "studio-image" => crate::illustrations::preview(h,&a),
             "research" => providers::research_with_hub(&a, Some(h)),
             "ppt-import" => crate::ppt_import::read(&a),
             "ai-guide" => if a["folder"].is_null() {

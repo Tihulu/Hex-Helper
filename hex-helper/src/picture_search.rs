@@ -109,12 +109,17 @@ fn nasa(row: &V, query: &str) -> Option<Candidate> {
 fn retrieve(url: &str, preview: bool) -> Result<Vec<u8>> {
     ensure!(url.starts_with(OPENVERSE) || url.starts_with(NASA) || url.starts_with(ASSETS),
         "Unsupported image source");
-    let response = agent(10).get(url)
+    let request = |accept:&str| agent(10).get(url)
         .timeout(Duration::from_secs(12))
-        .set("Accept", if preview { "image/jpeg" } else { "application/json" })
+        .set("Accept", accept)
         .set("User-Agent", concat!("HexHelper/",env!("CARGO_PKG_VERSION")," (https://github.com/Tihulu/Hex-Helper)"))
-        .call()
-        .map_err(|e| match e {
+        .call();
+    // Thumbnail proxies can negotiate as a JSON endpoint before returning
+    // image bytes. Accept the response generically and validate actual bytes.
+    let response=match request(if preview {"*/*"} else {"application/json"}) {
+        Err(ureq::Error::Status(406,_)) if !preview => request("*/*"),
+        r=>r,
+    }.map_err(|e| match e {
             ureq::Error::Status(429, _) => anyhow!("Image service rate limit reached. Try again later."),
             ureq::Error::Status(code, _) => anyhow!("Image service HTTP {code}"),
             _ => anyhow!("Cannot connect to image service. Check the network."),

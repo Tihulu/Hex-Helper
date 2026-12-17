@@ -306,6 +306,7 @@ async function makeBatchDocument(text,title,options,model,cancel,notice){
   if(s.state==="error")throw Error(s.message);
   if(s.state==="running"&&s.phase!==phase){phase=s.phase;if(phase)notice(({design:tr("Designing diagrams and interactions","Şemalar ve etkileşimler tasarlanıyor"),generateImage:tr("Generating an illustration","Görsel üretiliyor"),illustrate:tr("Finding photos","Görseller aranıyor"),plan:tr("Finding evidence gaps","Kanıt eksikleri aranıyor"),search:tr("Researching during creation","Üretim sırasında araştırılıyor"),refine:tr("Enhancing draft","Taslak geliştiriliyor")})[phase]||phase)}
   if(s.state==="ready"){
+   finishDrawings(s);
    for(const warning of s.warnings||[])notice(warning);
    for(const topic of s.researchQueries||[])notice(tr("Search · ","Arama · ")+topic.query);
    for(const term of s.photoQueries||[])notice(term);
@@ -432,7 +433,7 @@ function openBatch(saved={}){
   if(research.isBusy())throw Error(tr("Wait for the active research search.","Araştırma aramasının bitmesini bekle."));
   const options={formats,extra,illustrate:!photos.disabled&&photos.checked,question:question.value,lang,folder:dest,intent:intent.value,style:style.value,size:sectionCount,theme:theme.value,guidance:guidance.value,enhancements:enhancement.values(),mask:masking.values().includes("mask"),researchEngines:research.choices.values(),researchDuring:["during","both"].includes(scope),web:scope==="shared"?research.selected():[]};
   if(options.illustrate){
-   options.images=imagePanel.approve(grouping==="combined"?1:files.length);
+   options.images=imagePanel.approve(grouping==="combined"?1:files.length,"",document.model);
    if(!options.images)return;
   }
   if(["auto","during","both"].includes(scope)){
