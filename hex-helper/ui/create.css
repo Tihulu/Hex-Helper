@@ -189,3 +189,15 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 #creator .researchReceipt{padding:9px 14px;border:1px solid var(--line);border-radius:8px;font-size:13px;margin:10px 0 15px}
 .researchReceipt summary{cursor:pointer;color:var(--teal)}
 .researchReceipt p{font-size:13px;overflow-wrap:anywhere}
+.imageSettings,.imageBilling{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:10px;align-items:end;min-width:0}
+.imageSettings,.imageEditor{padding:12px;background:rgba(127,147,168,.065);border-radius:10px;grid-column:1/-1}
+.imageSettings label,.imageEditor label{display:grid;gap:6px;min-width:0;font-size:12px}
+.imageSettings small,.imageEditor small{font-size:12px;line-height:1.55;color:var(--muted);overflow-wrap:anywhere;display:block}
+.imageBilling,.imageSettings small{grid-column:1/-1}
+.imageSettings select,.imageSettings input{width:100%;min-width:0}
+.imageEditor summary{color:var(--teal);cursor:pointer;font-size:13px;font-weight:600}
+.imageEditor[open]>*+*{margin-top:12px}
+.imageSettings[hidden],.imageBilling[hidden],.studioPhotoTools [hidden]{display:none}
+.imagePreview img{max-height:270px;object-fit:contain}
+#creator .designReceipt{display:block;color:var(--teal);font-size:12px;margin:6px 0 12px;line-height:1.5}
+#creator .researchReceipt section{padding:10px 0;border-top:1px solid var(--line);margin-top:8px;overflow-wrap:anywhere}

@@ -1,6 +1,13 @@
-# Hex Helper 0.11.7
+# Hex Helper 0.11.8
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
+
+## 0.11.8 · AI presentation and website design
+
+1. Choose a text model in **Create**. Select **Presentation** or **Interactive site** to enable the design pass. The model plans each section after research and revision. It can design interactive concept maps, comparisons, step diagrams and evidence-based charts. In File Queue, selecting slides or HTML also enables design. Existing drafts support **Enhance with AI** and **Research & enhance**.
+2. Select research sources and enable **Research and refine during creation**. Wikipedia retries with a second search method and an English edition fallback. The app can ask for supporting excerpts if new results were not cited. Unconfirmed sources remain available for review.
+3. Enable **Search for images or generate with AI** to search Openverse, Wikimedia Commons and NASA. **Edit** also lets you search, preview and place a single image. Optional OpenAI generation requires its own API key and confirmation. Review image rights, credits and AI illustrations before publication.
+4. Save editable PowerPoint shapes or a self-contained HTML site with a live overview, selectable relationships and comparisons. The design report distinguishes model output and maps built locally from existing points.
 
 ## 0.11.7 · Research-driven visual creation
 
@@ -28,7 +35,7 @@ See [Meeting setup and platform limitations](hex-helper/README.md#meeting-captio
 ## Linux x86_64 · One-line installation
 
 ```bash
-curl -fsSL https://github.com/Tihulu/Hex-Helper/releases/download/v0.11.7/Hex-Helper-0.11.7-install.sh | bash
+curl -fsSL https://github.com/Tihulu/Hex-Helper/releases/download/v0.11.8/Hex-Helper-0.11.8-install.sh | bash
 ```
 
 Finish any recording, save your captions and stop caption sessions before upgrading. The script verifies the source code and builds the application in your user account without changing system packages. Bash, curl, tar, xz, sha256sum and a C compiler are required. Existing speech models are preserved. If CMake and a C++ compiler are available, the first installation also prepares Whisper and a small starter model. After installation, reload Hex Helper at `brave://extensions` and refresh the video tab. For the first installation, enable Developer mode and load the unpacked extension directory.

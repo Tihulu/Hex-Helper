@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Only the app supplies markup and event handlers. Model text is always inert.
 function studioVisual(v,lang="en",interactive=true){
- if(!v||!Array.isArray(v.items)||v.items.length<2||!["bar","line","process"].includes(v.kind))return null;
+ if(!v||!Array.isArray(v.items)||v.items.length<2||v.items.length>6||!["bar","line","process","concept","comparison"].includes(v.kind))return null;
  const rows=v.items,process=v.kind==="process",line=v.kind==="line";
  const t=(en,tr)=>lang==="tr"?tr:en;
  const e=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n};
@@ -11,6 +11,105 @@ function studioVisual(v,lang="en",interactive=true){
  fig.append(e("h3",v.title));
  if(v.illustrative)fig.append(e("span",t("Illustrative example","Temsili örnek"),"visualNote"));
  const chart=e("div",null,"visualChart"), info=e("div",null,"visualDetail"),controls=e("div",null,"visualControls");
+ // Unordered ideas and qualitative contrasts have no numerical scale.
+ // The printed document and the slide editor must also expose unselected items.
+ if(v.kind==="concept"||v.kind==="comparison"){
+  const all=e("div",null,"visualInventory");
+  for(const row of rows){
+   const item=e("div",null,"inventoryItem");
+   item.append(e("strong",row.label));
+   if(row.detail)item.append(e("span",row.detail));
+   all.append(item)
+  }
+  info.setAttribute("aria-live","polite");
+  info.setAttribute("aria-atomic","true");
+  if(v.kind==="concept"){
+   // Both wings have equal-height rows. The SVG lives between them so even
+   // long, translated labels stay in the document flow and outside the paths.
+   const layers=Math.ceil(rows.length/2),branches=[],nodes=[];
+   chart.classList.add("visualConcept");
+   const hub=e("div",null,"conceptHub");
+   const paths=svg("svg",{viewBox:"0 0 200 200",preserveAspectRatio:"none","aria-hidden":"true"});
+   hub.style.gridRow="1 / span "+(layers*2);
+   const core=e("span",null,"conceptCore");core.setAttribute("aria-hidden","true");
+   hub.append(paths,core);chart.append(hub);
+   const choose=i=>{
+    nodes.forEach((node,j)=>{
+     if(interactive)node.setAttribute("aria-pressed",String(i===j));
+     branches[j].classList.toggle("chosen",i===j)
+    });
+    core.textContent=String.fromCharCode(65+i);
+    info.replaceChildren(e("strong",rows[i].label));
+    if(rows[i].detail)info.append(e("span",rows[i].detail,"visualExplanation"))
+   };
+   rows.forEach((row,i)=>{
+    const right=i%2,layer=Math.floor(i/2),end=right?200:0;
+    const rowStart=layer*2+1+(right&&rows.length%2?1:0);
+    const h=rowStart*100/layers;
+    const branch=svg("path",{d:"M100 100 C"+(right?160:40)+" 100 "+(right?140:60)+" "+h+" "+end+" "+h,"vector-effect":"non-scaling-stroke"});
+    paths.append(branch);branches.push(branch);
+    const node=interactive?button(null,"conceptNode"):e("div",null,"conceptNode");
+    node.style.gridColumn=right?"3":"1";node.style.gridRow=rowStart+" / span 2";
+    node.append(e("span",String.fromCharCode(65+i),"conceptLetter"),e("strong",row.label));
+    if(interactive){
+     node.onclick=()=>choose(i);
+     node.onkeydown=event=>{
+      const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-2,ArrowDown:2}[event.key];
+      if(!step||event.altKey||event.metaKey||event.ctrlKey)return;
+      event.preventDefault();event.stopPropagation();
+      const next=(i+step+nodes.length)%nodes.length;choose(next);nodes[next].focus()
+     }
+    }
+    nodes.push(node);chart.append(node)
+   });
+   fig.append(chart);
+   if(interactive){fig.append(info);choose(0)}
+  }else if(interactive){
+   chart.classList.add("visualComparison");
+   const choices=e("div",null,"compareChoices"),pair=e("div",null,"comparePair");
+   choices.setAttribute("role","group");
+   choices.setAttribute("aria-label",t("Choose a comparison","Karşılaştırılacak öğeyi seç"));
+   pair.setAttribute("aria-live","polite");pair.setAttribute("aria-atomic","true");
+   const swap=button("⇄","compareSwap");
+   swap.setAttribute("aria-label",t("Swap sides","Yer değiştir"));
+   swap.title=swap.getAttribute("aria-label");
+   let left=0,right=1;
+   const card=(letter,row)=>{
+    const section=e("div",null,"compareCard");
+    section.append(e("span",letter,"compareLetter"),e("strong",row.label));
+    if(row.detail)section.append(e("span",row.detail,"compareDetail"));
+    return section
+   };
+   const update=()=>{
+    pair.replaceChildren(card("A",rows[left]),card("B",rows[right]));
+    options.forEach((option,i)=>{
+     option.setAttribute("aria-pressed",String(i===left||i===right));
+     option.firstChild.textContent=i===left?"A":i===right?"B":"+"
+    })
+   };
+   const exchange=()=>{[left,right]=[right,left];update()};
+   swap.onclick=exchange;
+   const options=rows.map((row,i)=>{
+    const option=button(null,"compareOption");
+    option.append(e("b"),e("span",row.label));
+    option.onclick=()=>{
+     if(i===left||i===right){exchange();return}
+     right=i;update()
+    };
+    return option
+   });
+   const toolbar=e("div",null,"compareToolbar");
+   toolbar.append(e("span",rows.length>2?t("Choose B or swap sides to change A.","B’yi seç. A’yı değiştirmek için yer değiştir."):t("Side by side","Yan yana")),swap);
+   chart.append(toolbar);
+   if(rows.length>2){choices.append(...options);chart.append(choices)}
+   chart.append(pair);fig.append(chart);update()
+  }
+  if(interactive)all.classList.add("visualPrintOnly");
+  else if(v.kind==="concept")all.classList.add("conceptInventory");
+  fig.append(all);
+  if(v.caption)fig.append(e("figcaption",v.caption));
+  return fig
+ }
  const slider=e("input");slider.type="range";slider.min=0;slider.max=rows.length-1;slider.value=0;
  slider.setAttribute("aria-label",process?t("Explore steps","Adımları incele"):t("Select data point","Veri noktası seç"));
  const play=button(t("Play","Oynat"),"visualPlay");

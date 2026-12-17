@@ -204,8 +204,26 @@ fn wrap_text(text: &str, width: i32) -> Vec<String> {
     }
     lines
 }
+fn illustration_label(lang: &str) -> &'static str {
+    match lang {
+        "tr" => "Temsili örnek",
+        "de" => "Beispieldaten",
+        "es" => "Ejemplo ilustrativo",
+        "fr" => "Exemple illustratif",
+        _ => "Illustrative example",
+    }
+}
+
+fn wide_visual(section: &V) -> bool {
+    matches!(section["visual"].s("kind"), "concept" | "comparison")
+        && (2..=6).contains(&section["visual"]["items"].rows().len())
+}
+
 impl Page {
     fn shape(&mut self, box_: [i32; 4], fill: &str, text: &str) {
+        self.geometry(box_, fill, text, "rect", "Item")
+    }
+    fn geometry(&mut self, box_: [i32; 4], fill: &str, text: &str, preset: &str, name: &str) {
         self.id += 1;
         let id = self.id;
         let [x, y, w, h] = box_.map(|n| n * 12700);
@@ -214,9 +232,9 @@ impl Page {
         } else {
             rgb(fill)
         };
-        let tx = if text.is_empty() { 0 } else { 1 };
+        let tx = (!text.is_empty() && fill.is_empty()) as u8;
         self.shapes += &format!(
-            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="Item {id}"/><p:cNvSpPr txBox="{tx}"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>{bg}<a:ln><a:noFill/></a:ln></p:spPr>{text}</p:sp>"#
+            r#"<p:sp><p:nvSpPr><p:cNvPr id="{id}" name="{name} {id}"/><p:cNvSpPr txBox="{tx}"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="{preset}"><a:avLst/></a:prstGeom>{bg}<a:ln><a:noFill/></a:ln></p:spPr>{text}</p:sp>"#
         )
     }
     fn center(&mut self, text: &str, rect: [i32; 4], size: i32, c: &str, bold: bool) {
@@ -225,7 +243,10 @@ impl Page {
     fn text(&mut self, text: &str, rect: [i32; 4], size: i32, c: &str, bold: bool) {
         self.write_text(text, rect, size, c, bold, "l")
     }
-    fn write_text(&mut self, text: &str, rect: [i32; 4], mut size: i32, c: &str, bold: bool, align: &str) {
+    fn write_text(&mut self, text: &str, rect: [i32; 4], size: i32, c: &str, bold: bool, align: &str) {
+        self.shape(rect, "", &Self::text_xml(text, rect, size, c, bold, align))
+    }
+    fn text_xml(text: &str, rect: [i32; 4], mut size: i32, c: &str, bold: bool, align: &str) -> String {
         let mut lines;
         loop {
             let width = rect[2] * 100 / size;
@@ -262,7 +283,7 @@ impl Page {
             )
         }
         body += "</p:txBody>";
-        self.shape(rect, "", &body)
+        body
     }
     fn connector(&mut self, from: (i32,i32), to: (i32,i32), c: &str, arrow: bool) {
         self.id += 1;
@@ -288,6 +309,127 @@ impl Page {
         let y = top + (height - h) / 2;
         self.shapes += &format!(r#"<p:pic><p:nvPicPr><p:cNvPr id="{id}" name="Photo {id}" descr="{}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId3"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#,escape(photo.s("alt")));
     }
+    // Each branch connects one peer to the central topic. No arrowheads or
+    // numbering: unlike process steps these relationships imply no ordering.
+    fn concept(&mut self, v: &V, paper: bool, top: i32, bottom: i32) {
+        let items = v["items"].rows();
+        let mid = (top + bottom) / 2;
+        let (ink, label, link, core, reverse) = if paper {
+            ("17263A", "344D64", "237975", "134A56", "FFFFFF")
+        } else {
+            ("F2F6F5", "C4D7E2", "65E6C0", "65E6C0", "102734")
+        };
+        let left_count = items.len().div_ceil(2);
+        for (left, group) in [(true, &items[..left_count]), (false, &items[left_count..])] {
+            let (x, edge, spine, hub, align) = if left {
+                (54, 331, 356, 380, "r")
+            } else {
+                (640, 629, 604, 580, "l")
+            };
+            let count = group.len() as i32;
+            let height = (bottom - top) / count;
+            let first = mid - (count - 1) * height / 2;
+            if count > 1 {
+                self.connector((spine, first), (spine, first + height * (count - 1)), link, false);
+            }
+            self.connector((hub, mid), (spine, mid), link, false);
+            for (i, item) in group.iter().enumerate() {
+                let cy = first + i as i32 * height;
+                self.connector((edge, cy), (spine, cy), link, false);
+                self.geometry([edge - 4, cy - 4, 8, 8], link, "", "ellipse", "Branch end");
+                let heading = item.s("label");
+                let detail = item.s("detail");
+                let font = if count == 3 { 18 } else { 21 };
+                if detail.is_empty() || detail == heading {
+                    self.write_text(heading, [x, cy-height/2+2, 266, height-4], font, ink, true, align);
+                    continue;
+                }
+                // Place each label next to its explanation, reserving room
+                // for a wrapped heading before computing the detail area.
+                let label_height = if wrap_text(heading, 26600/font).len() == 1 { 27 } else { 46 };
+                let limit = (height - label_height - 10).min(118);
+                let body_height = (wrap_text(detail, 26600/17).len() as i32 * 22).min(limit);
+                let y = cy - (label_height + 3 + body_height) / 2;
+                self.write_text(heading, [x, y, 266, label_height], font, ink, true, align);
+                self.write_text(detail, [x, y+label_height+3, 266, body_height], 17, label, false, align);
+            }
+        }
+        let title = v.s("title");
+        let text = Self::text_xml(title, [0, 0, 174, 123], 23, reverse, true, "ctr");
+        self.geometry([380, mid-72, 200, 144], core, &text, "roundRect", "Central concept");
+    }
+
+    // One heading band per option. Use the same height and baseline for every
+    // heading in a row, including when a single long label needs two lines.
+    fn comparison(&mut self, v: &V, paper: bool, top: i32, bottom: i32) {
+        let items = v["items"].rows();
+        let colors = if paper {
+            ["124960", "286364", "305888"]
+        } else {
+            ["205776", "14605E", "384F82"]
+        };
+        let fg = if paper { "17263A" } else { "F2F6F5" };
+        let rows = if items.len() <= 3 { 1 } else { 2 };
+        let columns = items.len().div_ceil(rows);
+        let row_height = (bottom - top) / rows as i32;
+        let gap = if rows == 1 { 22 } else { 16 };
+        let width = (850 + gap) / columns as i32 - gap;
+        let heading = if rows == 1 { 25 } else { 20 };
+        let detail = if columns == 2 && rows == 1 { 22 } else { 18 };
+        for (r, group) in items.chunks(columns).enumerate() {
+            let lines = group.iter().map(|x| wrap_text(x.s("label"), (width-22)*100/heading).len())
+                .max().unwrap_or(1) as i32;
+            let band = if rows == 1 { if lines <= 1 { 66 } else { 92 } }
+                else if lines <= 1 { 42 } else { 61 };
+            let text_height = group.iter().map(|x| wrap_text(x.s("detail"), (width-20)*100/detail).len())
+                .max().unwrap_or(0) as i32 * (detail*125/100+1);
+            let area = text_height.min(row_height-band-22);
+            let y = top + row_height*r as i32 + (row_height-band-area-8)/2;
+            let x0 = 480 - ((width + gap)*group.len() as i32-gap)/2;
+            for (col, row) in group.iter().enumerate() {
+                let x = x0 + (width + gap)*col as i32;
+                let text = Self::text_xml(row.s("label"), [0,0,width-22,band-7], heading, "FFFFFF", true, "ctr");
+                self.geometry([x, y, width, band], colors[col], &text, "rect", "Comparison heading");
+                if area > 0 {
+                    let rect = [x+10, y+band+8, width-20, area];
+                    let text = Self::text_xml(row.s("detail"), rect, detail, fg, false, "ctr")
+                        .replacen(r#"anchor="ctr""#, r#"anchor="t""#, 1);
+                    self.geometry(rect, "", &text, "rect", "Comparison detail");
+                }
+            }
+        }
+    }
+
+    fn wide_visual(&mut self, s: &V, paper: bool, fg: &str, muted: &str) {
+        let v = &s["visual"];
+        let caption = v.s("caption");
+        let first = s["points"][0].as_str().unwrap_or_default();
+        let text = first.trim_end_matches(['.', '!', '?']);
+        let repeated = v["items"].rows().iter().any(|item|
+            text == item.s("label") || text == item.s("detail").trim_end_matches(['.', '!', '?']));
+        let mut takeaway = if !caption.is_empty() { caption.to_owned() }
+            else if repeated { String::new() } else { shorten(first, 160) };
+        if v.yes("illustrative") {
+            let tag = illustration_label(s.s("lang"));
+            takeaway = if takeaway.is_empty() { tag.to_owned() } else { format!("{tag}. {takeaway}") };
+        }
+        let mut top = 143;
+        if v.s("kind") == "comparison" && v.s("title") != s.s("title") {
+            self.text(v.s("title"), [54, 141, 850, 35], 20, muted, false);
+            top = 178;
+        }
+        let mut bottom = 468;
+        if !takeaway.is_empty() && takeaway != s.s("title") && takeaway != v.s("title") {
+            self.center(&takeaway, [54, 427, 850, 45], 17, fg, false);
+            bottom = 420;
+        }
+        match v.s("kind") {
+            "concept" => self.concept(v, paper, top, bottom),
+            "comparison" => self.comparison(v, paper, top, bottom),
+            _ => unreachable!(),
+        }
+    }
+
     fn visual(&mut self, v: &V, fg: &str, accent: &str, muted: &str, rule: &str, lang: &str) {
         let rows = v["items"].rows();
         let title = if v.s("unit").is_empty() || v.s("kind") == "process" {
@@ -298,13 +440,7 @@ impl Page {
         self.text(&title, [435, 145, 470, 43], 19, fg, true);
         let mut note = v.s("caption").to_owned();
         if v.yes("illustrative") {
-            let tag = match lang {
-                "tr" => "Temsili örnek",
-                "de" => "Beispieldaten",
-                "es" => "Ejemplo ilustrativo",
-                "fr" => "Exemple illustratif",
-                _ => "Illustrative example",
-            };
+            let tag = illustration_label(lang);
             note = if note.is_empty() { tag.to_owned() } else { format!("{tag} · {note}") };
         }
         let top = 194;
@@ -411,40 +547,10 @@ impl Page {
             }
         } else {
             p.text(s.s("title"), [52, 52, 850, 86], 34, fg, true);
-            let points = s["points"].rows();
-            let photo = &s["photo"];
-            let has_visual = s["visual"].is_object() || photo.is_object();
-            let h = 293 / points.len().max(1) as i32;
-            let content_width = if has_visual { 349 } else { 850 };
-            for (k, v) in points.iter().enumerate() {
-                let y = 173 + k as i32 * h;
-                p.shape([54, y, content_width, 1], rule, "");
-                p.text(
-                    &format!("{:02}", k + 1),
-                    [55, y + 4, 56, h - 8],
-                    16,
-                    accent,
-                    true,
-                );
-                p.text(
-                    v.as_str().unwrap_or_default(),
-                    [118, y + 5, content_width-72, h - 10],
-                    if has_visual {19} else if points.len() < 4 { 23 } else { 20 },
-                    fg,
-                    false,
-                )
-            }
-            if s["visual"].is_object() {
-                p.visual(&s["visual"],fg,accent,muted,rule,s.s("lang"))
-            } else if photo.is_object() {
-                if points.is_empty() {
-                    p.photo(photo, [54, 152, 472, 317]);
-                    p.text(photo.s("alt"), [550, 152, 354, 185], 20, fg, false);
-                    p.text(photo.s("credit"), [550, 345, 354, 124], 14, muted, false);
-                } else {
-                    p.photo(photo, [435, 152, 469, 255]);
-                    p.center(photo.s("credit"), [435, 413, 469, 60], 14, muted, false);
-                }
+            if wide_visual(s) {
+                p.wide_visual(s, paper, fg, muted);
+            } else {
+                p.section(s, fg, accent, muted, rule);
             }
         }
         p.text(&refs(s), [54, 475, 840, 24], 12, muted, false);
@@ -455,6 +561,43 @@ impl Page {
             rgb(bg),
             p.shapes
         )
+    }
+    fn section(&mut self, s: &V, fg: &str, accent: &str, muted: &str, rule: &str) {
+        let points = s["points"].rows();
+        let photo = &s["photo"];
+        let has_visual = s["visual"].is_object() || photo.is_object();
+        let h = 293 / points.len().max(1) as i32;
+        let content_width = if has_visual { 349 } else { 850 };
+        for (k, v) in points.iter().enumerate() {
+            let y = 173 + k as i32 * h;
+            self.shape([54, y, content_width, 1], rule, "");
+            self.text(
+                &format!("{:02}", k + 1),
+                [55, y + 4, 56, h - 8],
+                16,
+                accent,
+                true,
+            );
+            self.text(
+                v.as_str().unwrap_or_default(),
+                [118, y + 5, content_width-72, h - 10],
+                if has_visual {19} else if points.len() < 4 { 23 } else { 20 },
+                fg,
+                false,
+            )
+        }
+        if s["visual"].is_object() {
+            self.visual(&s["visual"],fg,accent,muted,rule,s.s("lang"))
+        } else if photo.is_object() {
+            if points.is_empty() {
+                self.photo(photo, [54, 152, 472, 317]);
+                self.text(photo.s("alt"), [550, 152, 354, 185], 20, fg, false);
+                self.text(photo.s("credit"), [550, 345, 354, 124], 14, muted, false);
+            } else {
+                self.photo(photo, [435, 152, 469, 255]);
+                self.center(photo.s("credit"), [435, 413, 469, 60], 14, muted, false);
+            }
+        }
     }
 }
 fn slides(d: &V, paper: bool) -> Result<Vec<u8>> {
@@ -471,7 +614,10 @@ fn slides(d: &V, paper: bool) -> Result<Vec<u8>> {
         if points.is_empty() {
             points.push(s["body"].clone())
         }
-        for (k, chunk) in points.chunks(4).enumerate() {
+        // The diagram is the primary exhibit. Preserve all supporting points
+        // in the notes instead of adding a text-only overflow slide.
+        let per_page = if wide_visual(&s) { points.len().max(1) } else { 4 };
+        for (k, chunk) in points.chunks(per_page).enumerate() {
             let mut page = s.clone();
             page["lang"]=d["lang"].clone();
             if k > 0 { page["visual"] = V::Null; }
@@ -545,6 +691,13 @@ fn slides(d: &V, paper: bool) -> Result<Vec<u8>> {
             }
         }
         lines.push(refs(s));
+        // Keep each cited source accessible on the slide it supports, even
+        // when a long URL on the final reference slide must be abbreviated.
+        for id in s["webRefs"].rows().iter().filter_map(V::as_u64) {
+            if let Some(web) = id.checked_sub(1).and_then(|i| d["web"].get(i as usize)) {
+                lines.push(format!("[W{id}] {}  {}", web.s("title"), web.s("url")));
+            }
+        }
         let text = lines
             .iter()
             .filter(|x| !x.is_empty())
@@ -606,7 +759,7 @@ pub fn html(d: &V, evidence: bool) -> String {
     include_str!("../ui/lesson.html")
         .replace("@@VISUAL_CSS@@", include_str!("../ui/visual.css"))
         .replace("@@VISUAL_JS@@", include_str!("../ui/visual.js"))
-        .replace("@@PHOTO_JS@@", include_str!("../ui/photos.js"))
+        .replace("@@PHOTO_JS@@", include_str!("../ui/photos.js").split("// Desktop only").next().unwrap())
         .replace("@@DATA@@", &data)
 }
 pub fn save(a: &V) -> Result<V> {
@@ -672,6 +825,42 @@ mod tests {
         }
         let label = "Değerlendirmeleri";
         assert_eq!(wrap_text(label, 450).concat(), label);
+    }
+
+    #[test]
+    fn diagrams_are_editable_and_keep_supporting_evidence() -> Result<()> {
+        for kind in ["concept", "comparison"] {
+            for n in 2..=6 {
+                let items = (0..n).map(|i| json!({"label":format!("Peer {i}"),"detail":"Background"}))
+                    .collect::<Vec<_>>();
+                let draft = json!({
+                    "title":"Lecture", "lang":"en", "summary":"Summary",
+                    "web":[{"title":"Test study", "url":"https://example.org/study"}],
+                    "sections":[{"title":"Options", "body":"Full explanation", "webRefs":[1],
+                        "points":["One","Two","Three","Four","Five","Six"],
+                        "visual":{"title":"Source types","kind":kind,"items":items}}]
+                });
+                let mut file = zip::ZipArchive::new(Cursor::new(slides(&draft, n % 2 == 0)?))?;
+                let mut slide = String::new();
+                file.by_name("ppt/slides/slide2.xml")?.read_to_string(&mut slide)?;
+                assert_eq!(slide.matches("Peer ").count(), n);
+                assert!(!slide.contains("tailEnd"));
+                if kind == "concept" {
+                    assert!(slide.contains("Central concept"));
+                    assert_eq!(slide.matches("Branch end").count(), n);
+                    assert!(slide.contains("<p:cxnSp>"));
+                } else {
+                    assert_eq!(slide.matches("Comparison heading").count(), n);
+                    assert_eq!(slide.matches("Comparison detail").count(), n);
+                }
+                let mut notes = String::new();
+                file.by_name("ppt/notesSlides/notesSlide2.xml")?.read_to_string(&mut notes)?;
+                assert!(notes.contains("Six") && notes.contains("Full explanation"));
+                assert!(notes.contains("[W1] Test study  https://example.org/study"));
+                assert!(file.by_name("ppt/slides/slide4.xml").is_err());
+            }
+        }
+        Ok(())
     }
 
     #[test]

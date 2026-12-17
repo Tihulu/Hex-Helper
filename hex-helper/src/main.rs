@@ -7,6 +7,8 @@ mod browser_link;
 mod common;
 mod documents;
 mod illustrations;
+mod design;
+mod picture_search;
 mod desktop;
 #[cfg(target_os = "linux")]
 mod native_window;

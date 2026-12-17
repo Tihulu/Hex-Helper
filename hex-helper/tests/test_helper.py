@@ -458,7 +458,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.7")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.8")
         desktop=self.root/"data/applications/io.github.Tihulu.HexHelper.desktop"
         self.assertIn(str(app),desktop.read_text())
         desktop_text=desktop.read_text()
@@ -982,7 +982,7 @@ with wave.open(sys.argv[2]) as w:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.11.7")
+        self.assertEqual(hello["version"],"0.11.8")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)
@@ -1631,6 +1631,57 @@ else:
                     for part in f.namelist():
                         if part.endswith((".xml",".rels")): ET.fromstring(f.read(part))
                     self.assertIn(b"example.org/study",b"".join(f.read(n) for n in f.namelist()))
+
+    def test_art_direction_and_image_consent(self):
+        import zipfile
+        seen=[]
+        class Model(Mock):
+            def do_POST(self):
+                b=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                prompt=b["messages"][0]["content"];seen.append(prompt)
+                assert "separate-image-secret" not in str(b)
+                if "Act as a presentation designer" in prompt:
+                    response={"designs":[dict(section=1,visual=dict(kind="comparison",title="Microphone positions",items=[
+                        dict(label="Near",detail="Less room sound"),dict(label="Far",detail="More room sound")]),
+                        question="What changed?",answer="Microphone position.",notes="Discuss the room.")]}
+                elif "Convert the proposed answer" in prompt:
+                    response=dict(title="Recording setup",summary="Placement matters",sections=[
+                        dict(title="Positions",body="Compare near and far.",points=["Near","Far"],refs=[1]),
+                        dict(title="Other factors",body="Consider the room.",points=["Noise: Fans","Echo: Walls"],refs=[1])])
+                else:
+                    self.send(dict(choices=[dict(message=dict(content="Plain text answer about placement."))]))
+                    return
+                self.send(dict(choices=[dict(message=dict(content=json.dumps(response)))]))
+        for opts in [{},{"allowIllustrations":True},{"allowIllustrations":True,"allowGeneration":True,"imageModel":"invalid"}]:
+            denied=self.api("studio-image",expected=400,imageMode="generate",query="microphone",imageKey="separate-image-secret",**opts)
+            self.assertNotIn("separate-image-secret",str(denied))
+        self.api("studio-image",expected=400,imageMode="all",query="a@example.net",allowIllustrations=True)
+        with mock_server(Model) as port:
+            job=self.api("compose",provider="local",model="model",port=port,
+                source="A near microphone captures less room sound than a distant one. Fans produce noise. Walls reflect sound.",
+                output="slides",visualDesign=True,designSlides=True,designWeb=True,imageKey="separate-image-secret")
+            for _ in range(160):
+                state=self.api("production",ticket=job["ticket"])
+                if state["state"]!="running":break
+                time.sleep(.025)
+            self.assertEqual(state["state"],"ready",state)
+            self.assertEqual(len(seen),3)
+            self.assertEqual(state["designReport"]["designed"],1)
+            self.assertEqual(state["designReport"]["mapped"],1)
+            self.assertNotIn("separate-image-secret",str(state))
+            draft=state["draft"]
+            self.assertEqual([s["visual"]["kind"] for s in draft["sections"]],["comparison","concept"])
+            for kind in ("web","slides"):
+                path=Path(self.api("publish-file",draft=draft,format=kind,folder=str(self.root))["path"])
+                if kind=="web":
+                    page=path.read_text()
+                    for value in ("visualComparison","visualConcept","heroVisual","What changed?"):
+                        self.assertIn(value,page)
+                    self.assertNotIn("imageKey",page)
+                else:
+                    with zipfile.ZipFile(path) as f:
+                        self.assertIn(b"Less room sound",f.read("ppt/slides/slide2.xml"))
+                        self.assertIn(b"Fans",f.read("ppt/slides/slide3.xml"))
 
     def test_creation_research_and_visual_enhancement(self):
         import zipfile,xml.etree.ElementTree as ET

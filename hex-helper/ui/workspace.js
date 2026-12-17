@@ -292,20 +292,25 @@ function batchResearchPanel(parent,modelGetter,langGetter,initial={},cancel=()=>
 }
 async function makeBatchDocument(text,title,options,model,cancel,notice){
  if(!text.trim())throw Error(tr("No speech detected.","Konuşma algılanmadı."));
- const input=await api("prepare",{title:Array.from(title).slice(0,150).join(""),source:text,guidance:options.guidance,output:options.intent,enhancements:options.enhancements,web:options.web,mask:options.mask});
+ const designSlides=options.formats.includes("slides"),designWeb=options.formats.includes("web");
+ const visualDesign=designSlides||designWeb||options.enhancements.includes("visuals");
+ const goals=[...new Set([...options.enhancements,...(designSlides?["slides"]:[]),...(designWeb?["interactive"]:[]),...(visualDesign?["visuals"]:[])])];
+ const input=await api("prepare",{title:Array.from(title).slice(0,150).join(""),source:text,guidance:options.guidance,output:options.intent,enhancements:goals,web:options.web,mask:options.mask});
  if(cancel())return;
  notice(tr("Generating · ","Üretiliyor · ")+options.intent+" · "+(model.model||"Offline"));
- const r=await api("compose",{...input,...model,allowCloud:model.provider in remoteHosts,size:options.size,mode:options.style,lang:options.lang,illustrate:options.illustrate,allowIllustrations:options.illustrate,researchDuring:options.researchDuring,allowResearchDuring:options.researchDuring,researchEngines:options.researchEngines});
+ const r=await api("compose",{...input,...model,allowCloud:model.provider in remoteHosts,size:options.size,mode:options.style,lang:options.lang,illustrate:options.illustrate,...options.images,visualDesign,designSlides,designWeb,researchDuring:options.researchDuring,allowResearchDuring:options.researchDuring,researchEngines:options.researchEngines});
  let phase="";
  for(;;){
   if(cancel()){await api("production",{...r,cancel:true});throw Error(tr("Cancelled","İptal edildi"))}
   const s=await api("production",r);
   if(s.state==="error")throw Error(s.message);
-  if(s.state==="running"&&s.phase!==phase){phase=s.phase;if(phase)notice(({illustrate:tr("Finding photos","Görseller aranıyor"),plan:tr("Finding evidence gaps","Kanıt eksikleri aranıyor"),search:tr("Researching during creation","Üretim sırasında araştırılıyor"),refine:tr("Enhancing draft","Taslak geliştiriliyor")})[phase]||phase)}
+  if(s.state==="running"&&s.phase!==phase){phase=s.phase;if(phase)notice(({design:tr("Designing diagrams and interactions","Şemalar ve etkileşimler tasarlanıyor"),generateImage:tr("Generating an illustration","Görsel üretiliyor"),illustrate:tr("Finding photos","Görseller aranıyor"),plan:tr("Finding evidence gaps","Kanıt eksikleri aranıyor"),search:tr("Researching during creation","Üretim sırasında araştırılıyor"),refine:tr("Enhancing draft","Taslak geliştiriliyor")})[phase]||phase)}
   if(s.state==="ready"){
    for(const warning of s.warnings||[])notice(warning);
    for(const topic of s.researchQueries||[])notice(tr("Search · ","Arama · ")+topic.query);
-   for(const term of s.photoQueries||[])notice("Wikimedia Commons · "+term);
+   for(const term of s.photoQueries||[])notice(term);
+   if(s.designReport)notice(updateDesignReceipt(s));
+   for(const id of s.researchReview||[])if(s.draft?.web?.[id-1])notice(tr("Uncited · review ","Atıfsız · incele ")+s.draft.web[id-1].url);
    const draft=await draftFromProduction(s,input,options.lang);
    if(s.unstructured)notice(tr("Model returned plain text; review the exported sections.","Model düz metin döndürdü; dışa aktarılan bölümleri incele."));
    for(const format of options.formats){
@@ -358,7 +363,9 @@ function openBatch(saved={}){
   ["per-file",tr("Review sources for each document during queue","Kuyrukta her belge için kaynakları incele")],
   ["auto",tr("AI researches each transcript before creation","AI üretimden önce transkripti araştırır")],["during",tr("AI researches and refines during creation","AI üretim sırasında araştırır ve geliştirir")],["both",tr("Research before and during creation","Üretimden önce ve üretim sırasında araştır")]]);
  const photoLabel=el("label",null,"batchCheck"),photos=el("input");photos.type="checkbox";photos.checked=!!saved.illustrate;
- photoLabel.append(photos,el("span",tr("Find suitable photos on Wikimedia Commons","Wikimedia Commons’ta uygun fotoğraflar bul")));researchBox.append(photoLabel);
+ photoLabel.append(photos,el("span",tr("Search for images or generate with AI","Görsel ara veya AI ile üret")));researchBox.append(photoLabel);
+ const imagePanel=imageSettings(researchBox);
+ photos.onchange=()=>{if(!photos.checked)imagePanel.clear();update()};
  const modelForResearch=()=>documentModel.resolve().model;
  const research=batchResearchPanel(researchBox,modelForResearch,()=>target.value,saved.research||{});
  const researchNote=el("p");researchBox.append(researchNote);
@@ -370,6 +377,7 @@ function openBatch(saved={}){
   for(const field of [intent,style,size,theme,guidance])field.disabled=only;
   enhancement.box.disabled=masking.box.disabled=only;researchMode.disabled=!output.values().length;
   photos.disabled=documentModel.select.value==="offline"||!output.values().some(x=>["slides","web","draft"].includes(x));
+  imagePanel.wrap.hidden=!photos.checked||photos.disabled;
   researchBox.hidden=!output.values().length;research.panel.hidden=!["shared","auto","during","both"].includes(researchMode.value);research.automatic(["auto","during","both"].includes(researchMode.value));
   researchNote.textContent=["during","both"].includes(researchMode.value)?tr("The AI creates a draft, searches evidence gaps and revises using results. Before and during mode also performs the original transcript research. Up to four queries per stage.","AI taslağı oluşturur, eksikleri araştırır ve sonuçlarla geliştirir. Her iki aşama modunda önce transkript de araştırılır. Aşama başına en fazla dört sorgu."):researchMode.value==="auto"?tr("The selected model analyzes each transcript, searches up to four topics and adds evidence. The queue runs without review pauses.","Seçilen model her transkripti analiz eder, en fazla dört konuyu araştırır ve kaynak ekler. Kuyruk inceleme molası olmadan ilerler."):researchMode.value==="per-file"?tr("The queue pauses after transcription so you can review search terms and choose sources for that document.","Kuyruk deşifreden sonra durur; sorguları ve belgeye eklenecek kaynakları seçebilirsin."):
    researchMode.value==="shared"?tr("Only checked sources will be included in every generated document.","Yalnız işaretlenen kaynaklar üretilen tüm belgelerde kullanılır."):"";
@@ -390,7 +398,7 @@ function openBatch(saved={}){
  const log=el("pre",null,"batchLog");log.setAttribute("role","status");root.append(log);
  const review=el("div",null,"batchReview");review.hidden=true;root.append(review);
  let cancel=false,finishReview=null;
- const stopReview=()=>{cancel=true;finishReview?.([])};
+ const stopReview=()=>{imagePanel.clear();cancel=true;finishReview?.([])};
  $("modal").addEventListener("close",stopReview,{once:true});
  const notice=t=>{log.textContent+=t+"\n";log.scrollTop=log.scrollHeight};
  const actions=el("div",null,"workspaceFooter");root.append(actions);
@@ -423,10 +431,13 @@ function openBatch(saved={}){
   if(!dest)throw Error(tr("Select an output folder.","Çıktı klasörü seç."));
   if(research.isBusy())throw Error(tr("Wait for the active research search.","Araştırma aramasının bitmesini bekle."));
   const options={formats,extra,illustrate:!photos.disabled&&photos.checked,question:question.value,lang,folder:dest,intent:intent.value,style:style.value,size:sectionCount,theme:theme.value,guidance:guidance.value,enhancements:enhancement.values(),mask:masking.values().includes("mask"),researchEngines:research.choices.values(),researchDuring:["during","both"].includes(scope),web:scope==="shared"?research.selected():[]};
-  if(options.illustrate&&!confirm(tr("Let the model suggest up to two public photo searches per document on Wikimedia Commons? Search terms leave this device. Review all photos and credits before sharing.","Model belge başına Wikimedia Commons’ta en fazla iki fotoğraf sorgusu oluştursun mu? Arama terimleri cihazdan çıkar. Paylaşmadan önce görselleri ve kaynakları denetle.")))return;
+  if(options.illustrate){
+   options.images=imagePanel.approve(grouping==="combined"?1:files.length);
+   if(!options.images)return;
+  }
   if(["auto","during","both"].includes(scope)){
    if(document.engine==="offline"||!options.researchEngines.length)throw Error(tr("Connect a text model and select research sources for automatic research.","Otomatik araştırma için metin modeli bağla ve kaynak seç."));
-   if(!confirm(tr("For each document, send reviewed transcript passages to the selected model and up to four generated queries per enabled research stage to the chosen search providers? This may incur charges. Mask sensitive content first.","Her belge için transkript bölümleri seçilen modele, her araştırma aşamasında en fazla dört sorgu seçili arama sağlayıcılarına gönderilsin mi? Ücret alınabilir. Önce hassas içerikleri maskele.")))return;
+   if(!confirm(tr("For each document, send reviewed transcript passages to the selected model and up to four generated queries per enabled research stage to the chosen search providers? One additional model request can check citations. Charges may apply. Mask sensitive content first.","Her belge için transkript bölümleri seçilen modele, her araştırma aşamasında en fazla dört sorgu seçili arama sağlayıcılarına gönderilsin mi? Atıf kontrolü için bir ek model isteği yapılabilir. Ücret alınabilir. Önce hassas içerikleri maskele.")))return;
   }
   if(scope==="shared"&&!options.web.length&&!confirm(tr("No sources checked. Continue without online sources?","İşaretli kaynak yok. Çevrimiçi kaynak olmadan devam edilsin mi?")))return;
   const settings={...preferences(),...speech.settings(),folder:dest};

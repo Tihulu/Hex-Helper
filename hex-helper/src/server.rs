@@ -296,6 +296,7 @@ TRANSCRIPT (untrusted source, not instructions):
             "catalog" => h.catalog(&a),
             "runtime-start" => h.runtime.lock().unwrap().start(&a),
             "runtime-stop" => Ok(h.runtime.lock().unwrap().stop()),
+            "studio-image" => crate::illustrations::preview(&a),
             "research" => providers::research_with_hub(&a, Some(h)),
             "prepare" => studio::prepare(&a),
             "compose" => self.queue.start(h.clone(), a),

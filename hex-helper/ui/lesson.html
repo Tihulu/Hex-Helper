@@ -47,7 +47,46 @@ main>div,nav,article{min-width:0}
 .tour b{min-width:0;font-weight:600}.tour button:after{content:"→";color:var(--accent)}
 @media(prefers-reduced-motion:no-preference){#slide>div{animation:appear .24s ease-out}@keyframes appear{from{opacity:.42;transform:translateY(5px)}to{opacity:1;transform:none}}}
 @media(min-width:781px){nav{position:sticky;top:24px;align-self:start;max-height:calc(100vh - 60px);overflow:auto}}
-@media print{.tour{display:none}.draftPhoto{break-inside:avoid}}
+/* Let the first experiment share the front page with the title. */
+:root{color-scheme:light}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#progress{appearance:none;background:var(--line)}
+#progress::-webkit-progress-bar{background:var(--line)}
+#progress::-webkit-progress-value{background:var(--accent)}
+.pageHero{display:grid;align-items:center;gap:12px;min-width:0;margin:0 0 1.8rem}
+.pageHero>*{min-width:0}
+.pageHero .lead{margin-bottom:0}
+.heroVisual .studioVisual,.heroVisual .draftPhoto{margin:0}
+.heroVisual .draftPhoto img{max-height:420px}
+.studioVisual{--vis-paper:#fffcf6;--vis-accent:var(--accent);background:#fffcf6;border-radius:20px;box-shadow:0 12px 38px #123d3808}
+.studioVisual h3{font-size:clamp(1.05rem,3.8cqw,1.42rem)}
+.heroVisual .studioVisual{padding:clamp(14px,1.8vw,22px)}
+.heroJump{display:inline-flex;align-items:center;gap:.85em;margin-top:1.5em;text-align:left;background:#123d38;color:#fcfaf0;font-weight:600}
+.heroJump:after{content:"→";font-size:1.35em}
+.tour button{grid-template-rows:auto auto 1fr;align-items:start;gap:10px 12px}
+.tour button:after{font-size:1.23em;line-height:1}
+.tour svg,.tour img{display:block;width:100%;height:88px;grid-column:1/-1;background:#e6f0eb;color:#166f62;border-radius:8px;object-fit:contain}
+.tour button:nth-child(3n+2) :is(svg,img){color:#885419;background:#f4ead6}
+.tour button:nth-child(3n+3) :is(svg,img){color:#3f5990;background:#e8edf5}
+.tour button:hover svg{outline:1px solid currentColor}
+.tour small{font-weight:550}
+@media(min-width:1180px){
+ main{width:min(1480px,94%);grid-template-columns:minmax(205px,20%) minmax(0,1fr);gap:clamp(30px,4vw,70px)}
+ article{max-width:none}#slide>div:not(.introPage){max-width:920px}
+ .pageHero{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:clamp(22px,3vw,54px)}
+ .pageHero h1{font-size:clamp(2.4rem,3.45vw,3.55rem);text-wrap:balance}
+ .pageHero .lead{font-size:clamp(1rem,1.3vw,1.28rem)}
+}
+.knowledgeCheck{margin-top:24px;padding:clamp(16px,3vw,26px);border:1px solid var(--line);border-radius:16px;background:#fffcf6}
+.knowledgeCheck>label{display:block;font-weight:600;line-height:1.45;margin:.8rem 0}
+.knowledgeCheck textarea{display:block;resize:vertical;min-height:4rem;width:100%;border:1px solid var(--line);border-radius:9px;padding:.9em;font:inherit;color:inherit;background:#f8f6f0;font-size:.95rem;line-height:1.5}
+.knowledgeCheck textarea:focus-visible{outline:2px solid var(--accent)}
+.knowledgeCheck details{padding:0;border:0;background:transparent;margin-top:12px}
+.knowledgeCheck summary{padding:.6em 0;line-height:1.4;color:var(--accent)}
+.knowledgeCheck details p{border-left:3px solid var(--accent);padding-left:1em}
+.knowledgeCheck button[aria-pressed=true]{color:white;background:#123d38}
+#nav .reviewMarker{margin-left:auto;line-height:1.1;flex:none;color:var(--accent);font-weight:700}
+@media print{.tour,.heroVisual,.heroJump,.knowledgeCheck textarea,.knowledgeCheck .row{display:none}.pageHero{display:block}.draftPhoto,.knowledgeCheck{break-inside:avoid}.studioVisual{box-shadow:none}}
 
 </style></head>
 <body>
@@ -73,27 +112,139 @@ let curr=0,reading=false,serial=0;
 const checked=new Set();
 const pad=i=>String(i).padStart(2,"0");
 for(let n of [10,18,29,14,26,34,21,10]){let i=make("i");i.style.height=n+"px";$("wave").append(i)}
-function page(p,i){
- const box=make("div");box.append(make("span","HEX     /     "+pad(i+1)+"     ·     "+pad(pages.length),"label"),make("h1",p.title));
- if(p.body)box.append(make("p",p.body,"lead"));
+// Overview thumbnails are derived from the section data. The same scale is
+// used within each mini chart and never shared across unrelated sections.
+function thumbnail(s){
+ const v=s.visual;
+ if(!v&&s.photo){
+  const photo=make("img");photo.alt="";photo.loading="lazy";
+  photo.src="data:image/jpeg;base64,"+s.photo.data;return photo
+ }
+ const kind=v?.kind||"concept",rows=v?.items||[],count=rows.length;
+ const root=document.createElementNS("http://www.w3.org/2000/svg","svg");
+ root.setAttribute("viewBox","0 0 200 88");root.setAttribute("aria-hidden","true");
+ const add=(tag,attrs)=>{
+  const mark=document.createElementNS(root.namespaceURI,tag);
+  for(const [name,value] of Object.entries(attrs))mark.setAttribute(name,String(value));
+  root.append(mark)
+ };
+ const path=(d,opacity=1)=>add("path",{d,fill:"none",stroke:"currentColor","stroke-width":2,"stroke-linecap":"round",opacity});
+ const dot=(x,y,r=5)=>add("circle",{cx:x,cy:y,r,fill:"currentColor"});
+ if(kind==="bar"||kind==="line"){
+  const values=rows.map(r=>r.value),min=Math.min(0,...values),max=Math.max(0,...values),span=max-min||1;
+  const y=n=>72-(n-min)/span*56,zero=y(0),step=162/count;
+  path("M16 "+zero+" H184",.4);
+  if(kind==="bar")values.forEach((value,i)=>{
+   const end=y(value);
+   add("rect",{x:19+(i+.16)*step,y:Math.min(end,zero),width:step*.68,height:Math.abs(end-zero),rx:3,fill:"currentColor"})
+  });
+  else{
+   const points=values.map((value,i)=>[20+160*i/(count-1),y(value)]);
+   path("M"+points.map(p=>p.join(" ")).join(" L"));points.forEach(([x,h])=>dot(x,h,4))
+  }
+ }else if(kind==="comparison"){
+  for(const x of [30,107]){
+   add("rect",{x,y:14,width:63,height:60,rx:9,stroke:"currentColor",fill:"none","stroke-width":2});
+   if(x<100)dot(x+31.5,35,8);
+   else add("rect",{x:x+23.5,y:27,width:16,height:16,rx:2,fill:"currentColor"});
+   path("M"+(x+14)+" 57h35")
+  }
+ }else if(kind==="process"){
+  path("M20 44 H180",.45);
+  for(let i=0;i<count;i++)dot(20+160*i/(count-1),44,8)
+ }else{
+  for(let i=0;i<count;i++){
+   const angle=Math.PI*2*i/count,x=100+64*Math.cos(angle),y=44+29*Math.sin(angle);
+   path("M100 44 L"+x+" "+y,.6);dot(x,y,6)
+  }
+  dot(100,44,10)
+ }
+ return root
+}
+// Keep practice and self-assessment in memory. Nothing is submitted or
+// written to local storage, and the print copy excludes the reader's input.
+const responses=new Map(),reviews=new Map();
+function knowledgeCheck(p,i){
+ const panel=make("section",null,"knowledgeCheck"),question=make("label",p.question);
+ const answer=make("textarea"),reveal=make("details"),choices=make("div",null,"row");
+ question.htmlFor=answer.id="practice-"+i;
+ answer.rows=2;answer.maxLength=2000;answer.autocomplete="off";
+ answer.placeholder=tr("Yanıtını yazabilirsin. Bu alıştırma kaydedilmez.","Try writing your answer. This practice is not saved.");
+ answer.value=responses.get(i)||"";answer.oninput=()=>responses.set(i,answer.value);
+ const show=make("summary",tr("Açıklamayı göster","Show explanation"));
+ reveal.ontoggle=()=>{show.textContent=reveal.open?tr("Açıklama","Explanation"):tr("Açıklamayı göster","Show explanation")};
+ reveal.append(show,make("p",p.answer),choices);
+ const options=[tr("Tekrar çalış","Review again"),tr("Anladım","Got it")];
+ const paint=()=>Array.from(choices.children).forEach((b,j)=>b.setAttribute("aria-pressed",String(reviews.get(i)===j)));
+ options.forEach((text,j)=>{
+  const mark=make("button",text);
+  mark.onclick=()=>{
+   if(reviews.get(i)===j)reviews.delete(i);else reviews.set(i,j);
+   paint();
+   const section=$("nav").querySelectorAll("button")[i];
+   section.querySelector(".reviewMarker")?.remove();
+   if(reviews.has(i)){
+    const marker=make("span",j?"✓":"↻","reviewMarker");
+    marker.setAttribute("aria-label",text);marker.title=text;section.append(marker)
+   }
+  };
+  choices.append(mark)
+ });
+ paint();panel.append(make("span",tr("Kendini dene","Check your understanding"),"label"),question,answer,reveal);
+ return panel
+}
+function page(p,i,printing=false){
+ const box=make("div",null,p.intro?"introPage":"chapterPage");
+ const title=make("div"),kicker=make("span",null,"label");
+ title.append(kicker,make("h1",p.title));
  if(p.intro){
+   kicker.textContent=tr("Genel bakış","Overview");
+   if(p.body)title.append(make("p",p.body,"lead"));
+   const featureIndex=doc.sections.findIndex(s=>s.visual),photoIndex=doc.sections.findIndex(s=>s.photo);
+   const index=featureIndex>=0?featureIndex:photoIndex;
+   const feature=doc.sections[index];
+   const hero=make("div"),view=make("div",null,"heroVisual");
+   hero.append(title);box.append(hero);
+   if(feature){
+    const graphic=feature.visual?studioVisual(feature.visual,doc.lang,true):draftPhoto(feature.photo);
+    if(graphic){
+     const open=make("button",tr("Bölüme geç","Open section")+" · "+pad(index+1),"heroJump");
+     open.onclick=()=>go(index+1);
+     title.append(open);view.append(graphic);hero.append(view);hero.className="pageHero"
+    }
+   }else if(doc.sections.length>1){
+    const items=doc.sections.slice(0,6).map(s=>({label:s.title,detail:s.points[0]||s.body}));
+    view.append(studioVisual({kind:"concept",title:tr("Konular","Topics"),items},doc.lang,true));
+    hero.append(view);hero.className="pageHero"
+   }
    const tour=make("div",null,"tour");
    doc.sections.forEach((s,index)=>{
     if(!s.visual&&!s.photo)return;
-    const jump=make("button"),label={bar:tr("Karşılaştır","Compare"),line:tr("Değişimi incele","Explore the trend"),process:tr("Adımları izle","Follow the steps")};
-    jump.append(make("small",label[s.visual?.kind]||tr("Fotoğrafı gör","See photo")),make("b",s.visual?.title||s.title));
-    jump.onclick=()=>{go(index+1);const target=$("slide").querySelector("figure");if(target)target.scrollIntoView({block:"center"})};
+    const jump=make("button"),label={bar:tr("Karşılaştır","Compare"),line:tr("Değişimi incele","Explore the trend"),process:tr("Adımları izle","Follow the steps"),concept:tr("Kavramları keşfet","Explore concepts"),comparison:tr("Yan yana incele","Compare side by side")};
+    jump.append(thumbnail(s),make("small",pad(index+1)+" · "+(label[s.visual?.kind]||tr("Fotoğrafı gör","See photo"))),make("b",s.visual?.title||s.title));
+    jump.onclick=()=>{
+     go(index+1);
+     const target=$("slide").querySelector("figure");
+     if(target){target.tabIndex=-1;target.focus({preventScroll:true});if(target.getBoundingClientRect().top>innerHeight*.6)target.scrollIntoView({block:"start"})}
+    };
     tour.append(jump)
    });
    if(tour.childElementCount)box.append(tour)
+ }else{
+   if(!p.actions&&i<=doc.sections.length)kicker.textContent=tr("Bölüm ","Section ")+pad(i)+" / "+pad(doc.sections.length);
+   else kicker.textContent=tr("Ekler","Appendix");
+   box.append(title);
+   if(p.visual){const visual=studioVisual(p.visual,doc.lang,true);if(visual)box.append(visual)}
+   if(p.photo)box.append(draftPhoto(p.photo));
+   if(p.body)box.append(make("p",p.body,"lead"))
  }
- if(p.photo)box.append(draftPhoto(p.photo));
- if(p.visual){const visual=studioVisual(p.visual,doc.lang,true);if(visual)box.append(visual)}
  p.points.forEach((v,k)=>{if(p.body?.includes(v)&&!document.body.classList.contains("show"))return;
  const line=make(p.actions?"label":"div","","point");if(p.actions){const check=make("input");check.type="checkbox";check.checked=checked.has(k);check.onchange=()=>{if(check.checked)checked.add(k);else checked.delete(k)};line.append(check)}else line.append(make("b",pad(k+1),"num"));
  line.append(make("span",v));box.append(line)});
  function reveal(title,t,cls){if(!t)return;let el=make("details","",cls);el.append(make("summary",title),make("p",t));box.append(el)}
- if(p.question&&p.answer)reveal(p.question,p.answer,"quiz");
+ if(p.question&&p.answer){
+  if(printing)reveal(p.question,p.answer,"quiz");else box.append(knowledgeCheck(p,i))
+ }
  else if(p.intro)reveal(tr("Hangi konuları öğreneceğim?","What will I learn?"),doc.sections.map((s,k)=>pad(k+1)+"   "+s.title).join("\n"));
  else if(p.points.length&&!p.actions)reveal(tr("Ana fikirleri hatırlıyor musun?","Can you recall the key points?"),p.points.join("\n"),"quiz");
  reveal(tr("Anlatım notları","Speaker notes"),p.notes);
@@ -132,8 +283,8 @@ $("prev").setAttribute("aria-label",tr("Geri","Previous"));$("next").setAttribut
 $("present").textContent=tr("Sunum modu","Present");$("paper").textContent=tr("Yazdır / PDF","Print / PDF");
 $("present").onclick=()=>{const show=document.body.classList.toggle("show");$("present").textContent=show?tr("Okuma modu","Read"):tr("Sunum modu","Present");go(curr)};
 $("paper").onclick=()=>window.print();
-window.onbeforeprint=()=>{$("print").replaceChildren(...pages.map((p,i)=>{const x=make("article");x.append(page(p,i));x.querySelectorAll("details").forEach(d=>d.open=true);return x}))};
+window.onbeforeprint=()=>{$("print").replaceChildren(...pages.map((p,i)=>{const x=make("article");x.append(page(p,i,true));x.querySelectorAll("details").forEach(d=>d.open=true);return x}))};
 window.onafterprint=()=>$("print").replaceChildren();
-window.onkeydown=e=>{if(e.altKey||e.ctrlKey||e.metaKey||["INPUT","BUTTON","SELECT"].includes(e.target?.tagName))return;if(e.key==="ArrowLeft")go(curr-1);if(e.key==="ArrowRight")go(curr+1)};
+window.onkeydown=e=>{if(e.altKey||e.ctrlKey||e.metaKey||["INPUT","BUTTON","SELECT","TEXTAREA"].includes(e.target?.tagName))return;if(e.key==="ArrowLeft")go(curr-1);if(e.key==="ArrowRight")go(curr+1)};
 window.onpagehide=stop;go(0)
 </script></body></html>

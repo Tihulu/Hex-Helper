@@ -444,33 +444,127 @@ pub fn research_with_hub(a: &V, hub: Option<&Hub>) -> Result<V> {
     }
     research_one(a, hub)
 }
+// Wikipedia's Action API can return matching pages without a usable intro.
+// The REST search endpoint also supplies excerpts from the body of the article.
+// Keep the same approved terms and provider, even when changing editions.
+fn wikipedia(query: &str, language: &str) -> Result<Vec<V>> {
+    let client = agent(8);
+    let start = Instant::now();
+    wiki_search(query, language, |url| {
+        let remaining = Duration::from_secs(14).saturating_sub(start.elapsed());
+        ensure!(remaining >= Duration::from_millis(100), "Wikipedia could not respond in time. Try again later.");
+        let response = client.get(url)
+            .set("User-Agent", concat!("HexHelper/", env!("CARGO_PKG_VERSION"), " (https://github.com/Tihulu/Hex-Helper)"))
+            .set("Accept", "application/json")
+            .timeout(remaining.min(Duration::from_secs(8)))
+            .call();
+        let response = match response {
+            Ok(r) | Err(ureq::Error::Status(_, r)) => r,
+            Err(_) => bail!("Wikipedia could not be reached. Check the network and TLS settings."),
+        };
+        let status = response.status();
+        if status != 200 {
+            return Ok((status, V::Null));
+        }
+        let bytes = body(response, 1 << 20).context("Wikipedia returned an incomplete or oversized response.")?;
+        let data = serde_json::from_slice(&bytes).context("Wikipedia returned an invalid response. Try again later.")?;
+        Ok((status, data))
+    })
+}
+
+fn wiki_search(query: &str, language: &str, mut load: impl FnMut(&str) -> Result<(u16, V)>) -> Result<Vec<V>> {
+    let lang = match language {
+        "tr" | "de" | "es" | "fr" => language,
+        _ => "en",
+    };
+    let action = encode(&json!({
+        "action":"query","format":"json","formatversion":"2","generator":"search",
+        "gsrsearch":query,"gsrlimit":"5","prop":"extracts|info","exintro":"1",
+        "explaintext":"1","inprop":"url","exchars":"1150","exlimit":"5"
+    }));
+    let rest = encode(&json!({"q":query,"limit":"5"}));
+    let mut routes = vec![(lang, false), (lang, true)];
+    if lang != "en" {
+        routes.push(("en", true));
+    }
+    let mut error = None;
+    for (edition, from_rest) in routes {
+        let origin = format!("https://{edition}.wikipedia.org");
+        let url = if from_rest {
+            format!("{origin}/w/rest.php/v1/search/page?{rest}")
+        } else {
+            format!("{origin}/w/api.php?{action}")
+        };
+        let (status, data) = match load(&url) {
+            Ok(reply) => reply,
+            Err(e) => {
+                error = Some(e);
+                continue;
+            }
+        };
+        match status {
+            200 => {}
+            401 | 403 => bail!("Wikipedia HTTP {status}. Access denied. Check network restrictions or select another source."),
+            429 | 503 => bail!("Wikipedia HTTP {status}. Service busy or rate limited. Try again later."),
+            _ => {
+                error = Some(anyhow!("Wikipedia HTTP {status}. Try again later or choose another source."));
+                continue;
+            }
+        }
+        if !data["error"].is_null() {
+            if matches!(data["error"].s("code"), "ratelimited" | "maxlag" | "readonly" | "blocked" | "readapidenied") {
+                bail!("Wikipedia rejected the request. Try later or choose another source.");
+            }
+            error = Some(anyhow!("Wikipedia rejected the search. Try shorter keywords."));
+            continue;
+        }
+        let mut pages = if from_rest { data["pages"].rows() } else { data["query"]["pages"].rows() }
+            .iter().collect::<Vec<_>>();
+        if !from_rest {
+            pages.sort_by_key(|page| page.n("index"));
+        }
+        let mut hits = vec![];
+        for page in pages.into_iter().take(5) {
+            let title = page.s("title").trim();
+            if title.is_empty() || page.yes("missing") {
+                continue;
+            }
+            let excerpt = if from_rest {
+                // REST marks search terms with spans. Keep evidence as plain text.
+                page.s("excerpt").replace("<span class=\"searchmatch\">", "").replace("</span>", "")
+                    .replace("&quot;", "\"").replace("&#039;", "'").replace("&#39;", "'")
+                    .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+            } else {
+                page.s("extract").to_owned()
+            };
+            if excerpt.trim().is_empty() {
+                continue;
+            }
+            let page_url = if !from_rest && page.s("fullurl").starts_with(&format!("{origin}/wiki/")) && valid_url(page.s("fullurl")) {
+                page.s("fullurl").to_owned()
+            } else {
+                let key = title.replace(' ', "_");
+                let slug = form_urlencoded::byte_serialize(key.as_bytes()).collect::<String>();
+                format!("{origin}/wiki/{slug}")
+            };
+            if valid_url(&page_url) {
+                hits.push(citation(title, &page_url, &excerpt));
+            }
+        }
+        if !hits.is_empty() {
+            return Ok(hits);
+        }
+    }
+    Err(error.unwrap_or_else(|| anyhow!("Wikipedia found no matching excerpts. Try shorter keywords or another source.")))
+}
+
 fn research_one(a: &V, hub: Option<&Hub>) -> Result<V> {
     ensure!(a.yes("allowSearch"), "Confirm the search query first");
     let query = plain(a.req("query")?, 350);
     ensure!(!query.is_empty(), "Enter a search term");
-    let lang = match a.s("lang") {
-        "tr" | "de" | "es" | "fr" => a.s("lang"),
-        _ => "en",
-    };
     let mut hits = vec![];
     match a.s("engine") {
-        "wiki" => {
-            let qs = encode(
-                &json!({"action":"query","format":"json","formatversion":"2","generator":"search","gsrsearch":query,"gsrlimit":"5","prop":"extracts|info","exintro":"1","explaintext":"1","inprop":"url","exchars":"1150","exlimit":"5"}),
-            );
-            let v = fetch(
-                &format!("https://{lang}.wikipedia.org/w/api.php?{qs}"),
-                &[],
-                None,
-            )?;
-            for page in v["query"]["pages"].rows() {
-                hits.push(citation(
-                    page.s("title"),
-                    page.s("fullurl"),
-                    page.s("extract"),
-                ))
-            }
-        }
+        "wiki" => hits = wikipedia(&query, a.s("lang"))?,
         "crossref" => {
             let qs = encode(
                 &json!({"query.bibliographic":query,"rows":"6","select":"DOI,title,abstract,published,container-title"}),
@@ -543,6 +637,55 @@ fn research_one(a: &V, hub: Option<&Hub>) -> Result<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wiki_prefers_ranked_intros_and_escapes_titles() {
+        let hits = wiki_search("a & b", "tr", |url| {
+            assert!(url.starts_with("https://tr.wikipedia.org/w/api.php?"));
+            assert!(url.contains("gsrsearch=a+%26+b"));
+            Ok((200, json!({"query":{"pages":[
+                {"index":2,"title":"Köln #2", "extract":"Second article"},
+                {"index":1,"title":"A", "fullurl":"https://tr.wikipedia.org/wiki/A", "extract":"First article"}
+            ]}})))
+        }).unwrap();
+        assert_eq!(hits[0]["text"], "First article");
+        assert_eq!(hits[1]["url"], "https://tr.wikipedia.org/wiki/K%C3%B6ln_%232");
+    }
+
+    #[test]
+    fn wiki_uses_rest_then_english_with_the_same_query() {
+        let mut urls = vec![];
+        let hits = wiki_search("public term", "tr", |url| {
+            urls.push(url.to_owned());
+            Ok((200, match urls.len() {
+                1 => json!({"query":{"pages":[{"title":"Missing intro"}]}}),
+                2 => json!({"pages":[]}),
+                _ => json!({"pages":[{"title":"Public term","excerpt":"<span class=\"searchmatch\">Public</span> &amp; private"}]}),
+            }))
+        }).unwrap();
+        assert_eq!(urls.len(), 3);
+        assert!(urls[1].starts_with("https://tr.wikipedia.org/w/rest.php/v1/search/page?"));
+        assert!(urls[2].starts_with("https://en.wikipedia.org/w/rest.php/v1/search/page?"));
+        assert!(urls.iter().all(|u| u.contains("public+term")));
+        assert_eq!(hits[0]["text"], "Public & private");
+        assert_eq!(hits[0]["url"], "https://en.wikipedia.org/wiki/Public_term");
+    }
+
+    #[test]
+    fn wiki_honors_rate_limits_and_distinguishes_empty_results() {
+        let mut count = 0;
+        let err = wiki_search("private phrase", "unknown", |url| {
+            assert!(url.starts_with("https://en.wikipedia.org/"));
+            count += 1;
+            Ok((429, V::Null))
+        }).unwrap_err().to_string();
+        assert_eq!(count, 1);
+        assert!(err.starts_with("Wikipedia HTTP 429"));
+        assert!(!err.contains("private phrase"));
+        let empty = wiki_search("other", "en", |_| Ok((200, json!({"pages":[]}))))
+            .unwrap_err().to_string();
+        assert!(empty.starts_with("Wikipedia found no matching excerpts."));
+    }
+
     #[test]
     fn sse_requires_end() {
         let data = b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"OK\"}\n";
