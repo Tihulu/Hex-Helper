@@ -4,7 +4,7 @@
 (
  set -euo pipefail
  umask 077
- revision=e0dd3d28db6457e0691c397ad8b08102d46151a9
+ revision=80fa2f534feb49413f4a038802763d63167d984d
  repo=Tihulu/Hex-Helper
  # A source archive carries the exact manifest. Prefer that local copy.
  local_root=
