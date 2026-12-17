@@ -1,6 +1,15 @@
-# Hex Helper 0.11.4
+# Hex Helper 0.11.5
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
+
+## 0.11.5 · Meeting captions and transcript-led research
+
+- Separate microphone and system-audio caption tracks with independent source and target languages. Live calls keep playing; Automatic, Fast and sentence-pause timing never pause or buffer meeting playback.
+- Local camera compositing with independent camera/subtitle mirroring, Auto / Easy Read / Box layouts, styles and a clean OBS capture window. On Linux, an existing v4l2loopback device can receive the captioned camera directly; on Windows and macOS, use OBS Virtual Camera.
+- The model can analyze transcript passages, plan up to four relevant research queries, and automatically gather cited source results before document creation (including batch production). Explicit approval is required.
+- Fixed wrapping transcript timestamps at narrow widths.
+
+See [Meeting setup and platform limitations](hex-helper/README.md#meeting-captions).
 
 ## Linux x86_64 · One-line installation
 

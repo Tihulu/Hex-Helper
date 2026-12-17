@@ -1,4 +1,4 @@
-# Hex Helper 0.11.4 · Rust
+# Hex Helper 0.11.5 · Rust
 
 A Rust desktop and command-line companion for [Hex](https://anoma.ly/hex/linux), maintained in the Hex-Helper repository. Use it as an application, a headless transcription engine, or a read-only MCP server. It does not change the Jarvis assistant, Hex settings, your desktop shortcuts, or OpenCode configuration.
 
@@ -15,6 +15,30 @@ Select **AI Market → GPU & runtime → Test EN** or run `~/.local/bin/hex-help
 **0.11.4 desktop captions and AI Market:** The original and translation use separate scrolling tracks. Late translations remain visible; speech language is journaled with each cue. Enable reuses compatible installed Python environments before installing private runtimes. Existing Faster-Whisper Turbo files can be enabled without Media Center source code. Test translation directly in AI Market; GPU inference still requires a successful GPU test.
 
 Version 0.11.3 checks the libraries installed with managed Media Center CUDA runtimes in the decoder process. It retries older command lines when optional caption flags are rejected, and can disable flash attention after a failed GPU computation. The chosen command is reused for the rest of the session. If no backend is verified, Automatic can continue on CPU and reports individual runtime failures. See [GPU setup](INSTALL.md#gpu-setup-on-linux) to repair an existing installation.
+
+## Meeting captions
+
+Open **Meeting** in the sidebar. Choose your microphone, the monitor/loopback of the speaker output, and independent spoken and target languages for both directions. The speaker output captures all applications routed there; use headphones and obtain participants' consent. Meeting mode does not take control of playback and does not create an audio recording or journal entry. Temporary private audio clips may be used for speech inference. Both tracks share one speech decoder; a bounded queue discards stale chunks instead of accumulating playback delay. Sentence mode waits for a pause, up to eight seconds (not a guarantee of syntactic sentence boundaries). Translation uses an installed offline text model or an explicitly approved local chat server.
+
+**Camera:** Enable camera and choose a physical camera. The canvas composites outgoing captions with separately adjustable video/text mirroring, caption styles and Auto, Easy Read or Box. Incoming captions also have these layouts and can pop out into a separate window. Target-only output waits for a completed translation rather than displaying original speech. On Linux use an existing virtual camera output, or use the clean preview as an OBS window/screen-capture source.
+
+### Linux direct virtual camera setup
+
+Install a matching v4l2loopback kernel module and FFmpeg if not already present. On Debian/Ubuntu/Pop!_OS systems, the following is a typical administrator-managed setup (matching kernel headers and any Secure Boot signing may be required):
+
+    sudo apt install v4l2loopback-dkms v4l-utils ffmpeg
+    sudo modprobe v4l2loopback devices=1 card_label="Hex Helper" exclusive_caps=1
+    v4l2-ctl --list-devices
+
+If the module is already loaded, use its existing virtual device or configure it separately; do not unload a camera used by another application. Reopen Meeting, start meeting captions, enable the physical camera and select the Hex Helper virtual output. Start virtual camera and choose it as **Camera** in Zoom, Teams, Meet, or another application. Keep the desktop/preview open while using camera compositing. Hex Helper never installs or loads kernel modules automatically, never writes to a physical camera as an output, and does not send audio through the virtual camera.
+
+### OBS fallback and portable platforms
+
+Open **Clean preview / OBS**, add that window as an OBS capture source (screen capture if window capture is unavailable), fit it to the output canvas, then start **OBS Virtual Camera** and select that camera in the meeting application. This is the Windows/macOS route as well; native virtual-camera drivers are not bundled. On macOS, selecting a system audio monitor depends on the available loopback input and microphone/camera permissions; on Windows, the available system audio capture depends on the configured loopback device. See [Portable setup](PORTABLE.md). Stop captions to release speech/translation workers; stop OBS's virtual camera separately when used. Integrated webcam/meeting services still need real-device validation.
+
+### Transcript-led research
+
+In Creation Studio, select online sources and a connected text model. **Research transcript now** analyzes the input and automatically searches up to four public queries for evidence gaps. **Research transcript before generating** runs the same workflow before producing the document. Long transcripts are sampled across the text. Model suggestions are not evidence: only actual returned results become sources, with links and review controls. Batch Files includes an automatic per-document research workflow. These workflows require explicit consent because model text and generated queries can leave the computer; mask private details before sending and review citations and costs.
 
 ## Install on Pop!_OS
 
@@ -72,7 +96,7 @@ Run `hex-helper browsers` to print the installed paths. On a standard Linux inst
 
 For a profile under `~/.var/app/com.brave.Browser/`, use the Flatpak build. The installer detects that directory and places the add-on in Brave's data folder. It works through a running Hex Helper engine. There is no native messaging host inside the Flatpak and no need to change its sandbox permissions.
 
-1. Save your work and stop any running caption sessions. Install 0.11.4 and open Hex Helper. Alternatively run `~/.local/bin/hex-helper browser-repair` to prepare the files and start the engine without opening the desktop window.
+1. Save your work and stop any running caption sessions. Install 0.11.5 and open Hex Helper. Alternatively run `~/.local/bin/hex-helper browser-repair` to prepare the files and start the engine without opening the desktop window.
 2. Open `brave://extensions`. Reload the existing unpacked extension first if you already have one. It can switch to **Connected · Desktop link** when the native host is missing.
 3. For the dedicated build use **Developer mode → Load unpacked**. In the file chooser press **Ctrl+L** and enter `~/.var/app/com.brave.Browser/data/hex-helper/brave`. The two builds share an extension ID. If Brave reports a duplicate, save any unsaved captions and remove the previous unpacked copy first. Removing it may reset the panel preferences. Allow access to `http://127.0.0.1/*` for the local connection.
 4. Refresh the video tab. The panel should show **Connected · Flatpak** as soon as the engine responds. **OFF** refers to caption playback. Press **Start captions**. If Hex Helper was closed, reopen it and press **Retry connection**.
@@ -115,7 +139,7 @@ Select **Aa Style** in the extension, even while the video is playing. Use **Cin
 **Buffering.** With a 6, 10 or 16 second delay, a short interruption in the source can use the audio and video already buffered. If that reserve runs out, **Refilling buffer** appears while the player builds up about 3.5 seconds of playable material. The last part of the video can play with less. When the source resumes without a playing event, the capture now follows the advancing media clock. Pausing manually still stops both players. After an interruption the actual delay can be shorter than the selected starting delay. For an unstable connection try 10 or 16 seconds. Use **Live** to keep playback in the original player and show captions as they arrive.
 
 1. In Brave open `brave://extensions`, enable Developer mode and choose **Load unpacked**. Select `~/.local/share/jarvis/hex-helper/browser/brave`. In Firefox 142+ open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `~/.local/share/jarvis/hex-helper/browser/firefox/manifest.json`. This [temporary Firefox installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) lasts until a browser restart. These development builds are unsigned. Reload after upgrades. Sandboxed browsers may be unable to reach a native host.
-2. After an upgrade, reload the add-on in the browser's extension manager and refresh the video page. The panel should show **0.11.4**. Start a video in a regular tab. On YouTube wait for the intended video, then open the Hex Helper toolbar icon. The add-on prefers the visible main player. There is no all-sites permission.
+2. After an upgrade, reload the add-on in the browser's extension manager and refresh the video page. The panel should show **0.11.5**. Start a video in a regular tab. On YouTube wait for the intended video, then open the Hex Helper toolbar icon. The add-on prefers the visible main player. There is no all-sites permission.
 3. **EN / TR** switches the panel and player controls. New installations start in English. Each browser remembers its settings separately from the desktop. **Spoken language → Auto-detect** uses the recognizer's language when available, then estimates it from recognized text. Short utterances can be ambiguous. Select the language manually to guide the recognizer and translator. The 100 selectable inputs reflect Whisper language codes. Actual coverage depends on the loaded speech model.
 4. **Speech engine → Automatic** tries a compatible Media Center model with the **Compute** setting from the popup. **Automatic** can fall back to CPU or retry with Hex. **GPU only** prevents CPU and Hex fallback. **Desktop** inherits your desktop device choice. Select **Media Center** or **Hex CLI** to require one backend. The desktop speech settings are unchanged. The panel checks the native connection before you start.
 5. **Original only** leaves translation off. Select **EN** beside **Target languages** for English only. **EN + TR** selects two languages. You can add up to six of the 32 targets. **Also show the original** includes the source alongside translations. With that option off, an unavailable or pending translation leaves a gap. The add-on excludes the source from both display and Save unless it is itself a target. If automatic detection is uncertain, set **Spoken language** manually.

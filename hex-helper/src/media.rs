@@ -841,6 +841,8 @@ impl Decoder {
             name,
         })
     }
+    // A meeting serializes both directions through one speech decoder/model.
+    pub(crate) fn meeting_language(&mut self,language:&str){self.cfg["language"]=json!(if language=="auto"&&matches!(&self.runner,Runner::Hex){""}else{language});self.cfg["directEnglish"]=json!(false);}
     pub fn decode(&mut self, pcm: &[u8]) -> Result<String> {
         self.decode_with_cancel(pcm, None)
     }

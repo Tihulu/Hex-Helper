@@ -344,3 +344,40 @@ kbd{background:#12171c;padding:3px 8px;border:1px solid #344148;border-radius:5p
 .captionPanes[hidden],.captionPane[hidden],.captionHead button[hidden]{display:none!important}
 .aiMarket .marketNotice{position:sticky;top:0;z-index:2}
 .modelRow .modelIssue{display:block;color:#ffbbb4;margin-top:5px;max-width:48ch;overflow-wrap:anywhere}
+
+/* Timestamps are atomic: transcript wrapping must never break the clock. */
+.row time{flex:0 0 8.5ch;min-width:8ch;color:#93a5b8;white-space:nowrap;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums;align-self:baseline}
+.row>span{min-width:0;flex:1;overflow-wrap:anywhere}
+@media(max-width:575px){.row time{margin-bottom:3px}}
+
+#modal:has(.meetingDesk){width:min(1080px,97vw)}
+#modal:has(.meetingDesk) #content{max-height:82vh}
+.meetingDesk{display:grid;gap:12px;min-width:0}
+.meetingTitle{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.meetingTitle h2,.meetingCard h3{margin:0;color:var(--text);font-size:15px}
+.meetingTitle small,.meetingCard small{color:var(--muted);font-size:12px;line-height:1.4}
+.meetingSettings,.meetingStyleGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px;border:0;padding:0;min-width:0;margin:0}
+.meetingSettings select,.meetingStyleGrid select{width:100%;min-width:0}
+.meetingGrid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:12px}
+.meetingCard{min-width:0;display:flex;flex-direction:column;gap:9px;padding:13px;border:1px solid var(--line);border-radius:12px;background:#151d22}
+.meetingCanvas{width:100%;aspect-ratio:16/9;display:block;background:#10171c;border-radius:8px}
+.meetingActions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.meetingActions button{white-space:normal;line-height:1.3}
+.meetingIncoming,.meetingOwn,.meetingReadout{overflow:auto;max-height:290px;min-height:110px;scrollbar-width:thin}
+.meetingOwn{max-height:150px;min-height:70px}
+.meetingCue{padding:9px 10px 10px;border-bottom:1px solid #2c3d42;overflow-wrap:anywhere}
+.meetingCue time{white-space:nowrap;font-variant-numeric:tabular-nums;font:11px/1.5 monospace;color:#93aaa9;display:block;margin-bottom:3px}
+.meetingOriginal{font-size:15px;line-height:1.45;color:#d4dde2}
+.meetingTranslated{font-size:18px;line-height:1.5;font-weight:600;color:#a6f2de;padding-top:4px}
+.meetingCueError{color:#ffb7ab;font-size:12px}
+.meetingStatus{color:#86d3c3;background:#152a2c;border-radius:8px;padding:10px 12px;margin:0;overflow-wrap:anywhere}
+.meetingFooter{position:sticky;bottom:-16px;background:var(--surface);padding:10px 0;justify-content:flex-end}
+.meetingReadoutWindow{display:block;overflow:auto;background:#11171c;padding:0}
+.meetingReadoutWindow .meetingReadout{max-height:none;min-height:100vh}
+.meetingReadoutWindow .meetingOriginal{font-size:clamp(16px,3vw,26px)}
+.meetingReadoutWindow .meetingTranslated{font-size:clamp(19px,4vw,32px)}
+@media(max-width:680px){.meetingGrid{grid-template-columns:minmax(0,1fr)}.meetingSettings{grid-template-columns:minmax(0,1fr)}}
+
+.meetingIncoming[data-layout=easy] .meetingOriginal,.meetingReadout[data-layout=easy] .meetingOriginal{font-size:clamp(18px,2.7vw,27px);line-height:1.55}
+.meetingIncoming[data-layout=easy] .meetingTranslated,.meetingReadout[data-layout=easy] .meetingTranslated{font-size:clamp(22px,3.8vw,36px);line-height:1.45}
+.meetingIncoming[data-layout=box] .meetingCue,.meetingReadout[data-layout=box] .meetingCue{border:1px solid #335753;background:#102822;border-radius:8px;margin-bottom:8px;padding:12px}

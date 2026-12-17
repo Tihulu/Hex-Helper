@@ -867,6 +867,29 @@ impl DesktopCaptions {
     }
 }
 
+// A single persistent text translator serves both meeting directions. Each
+// track has its own language history; neither keeps audio or writes to disk.
+pub(crate) struct MeetingTranslator {
+    worker:Translator,
+    history:[String;2],
+}
+impl MeetingTranslator {
+    pub fn new(a:&V,mut cfg:V,cancel:Arc<AtomicBool>)->Result<Self>{
+        let service=a.req("engine")?;
+        ensure!(matches!(service,"offline"|"argos"|"nllb"|"madlad"|"local"),"Choose a text translation engine");
+        if service=="local"{
+            ensure!(a.yes("allowLocal"),"Approve the local model destination first");
+            port(a)?;
+            ensure!(!a.req("model")?.trim().is_empty()&&a.s("model").len()<=300,"Select a local chat model");
+            if let Ok(key)=a.req("key"){check_key(key)?;}
+            for k in ["port","model","key"]{cfg[k]=a[k].clone();}
+        }
+        Ok(Self{worker:Translator{out:None,cfg,english:None,assets:Assets::scan(Path::new("")),service:service.into(),local_client:None,workers:Default::default(),cancel},history:[String::new(),String::new()]})
+    }
+    pub fn translate(&mut self,side:usize,from:&str,to:&str,seq:i64,text:String,hint:&str)->Result<V>{
+        DesktopCaptions::translate_row(&mut self.worker,&mut self.history[side],from,to,seq,text,hint,"")
+    }
+}
 // The local translator talks only to the loopback address configured on
 // the desktop. No caption text or local model name is put in process arguments.
 pub fn translate_text(h: &crate::providers::Hub, a: &V) -> Result<V> {

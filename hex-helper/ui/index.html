@@ -14,6 +14,7 @@
   <div class="nav">
     <button id="new" class="new"><i data-icon="plus"></i><span data-tr="Yeni oturum">New session</span></button>
     <button id="batch"><i data-icon="stack"></i><span data-tr="Dosya kuyruğu">Batch files</span></button>
+    <button id="meetingDesk"><i data-icon="captions"></i><span data-tr="Toplantı">Meeting</span></button>
     <button id="translationDesk"><i data-icon="globe"></i><span data-tr="Çeviri">Translate</span></button>
     <button id="import"><i data-icon="import"></i><span data-tr="Dosyayı yazıya çevir">Transcribe file</span></button>
   </div>
@@ -316,6 +317,12 @@
               <label class="researchChoice"><input type="checkbox" id="researchCrossref"><span>Crossref<small data-tr="Akademik yayınlar ve DOI">Academic publications and DOI</small></span></label>
               <label class="researchChoice"><input type="checkbox" id="researchOpenAI"><span>OpenAI Web Search<small id="researchOpenAIHint">API key required</small></span></label>
             </fieldset>
+            <div class="researchAuto">
+              <label class="researchChoice"><input type="checkbox" id="researchAuto"><span data-tr="Üretimden önce transkripti araştır">Research transcript before generating</span></label>
+              <button id="researchTranscript" class="outline" data-tr="Transkripti araştır">Research transcript now</button>
+              <small data-tr="Model kanıt gerektiren konuları belirler, en fazla dört sorgu oluşturur ve seçilen kaynaklarda arar.">The model identifies evidence gaps, creates up to four queries and searches selected sources.</small>
+              <div id="researchPlanTopics" hidden></div>
+            </div>
             <div class="researchQueryRow"><input id="researchQuery" maxlength="350" data-ph="Review search terms|Arama metnini kontrol et"><button id="researchSuggest" class="outline" data-tr="AI ile sorgu öner">AI suggest</button><button id="searchWeb" data-tr="Ara">Search</button></div>
             <p data-tr="Yalnız onayladığın sorgu gönderilir. OpenAI API ücretli olabilir. Seçilen sonuçları taslağa ekleyebilirsin.">Only the approved query is sent. OpenAI API may incur charges. Checked results can be added to your draft.</p>
             <div id="researchSelection" class="flexLine" hidden><label class="researchChoice"><input type="checkbox" id="researchSelectAll"><span data-tr="Tüm sonuçları seç">Select all results</span></label><div class="spacer"></div><small id="researchCount"></small></div>

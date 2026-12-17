@@ -288,7 +288,7 @@ function batchResearchPanel(parent,modelGetter,langGetter,initial={},cancel=()=>
  },"primary");
  panel.append(el("p",tr("Search sends only the reviewed query; the transcript is not sent to search engines. Native OpenAI search requires a model that supports it. AI suggestions are not evidence.","Aramada yalnız onaylı sorgu gönderilir; deşifre arama motorlarına gönderilmez. OpenAI araması destekleyen model gerektirir. AI önerileri kanıt değildir.")));
  refresh();paint();
- return {panel,refresh,choices,query,selected,isBusy:()=>busy,snapshot:()=>({engines:choices.values(),query:query.value,items})}
+ return {panel,refresh,choices,query,selected,automatic:on=>{query.parentElement.hidden=actions.hidden=state.hidden=results.hidden=on},isBusy:()=>busy,snapshot:()=>({engines:choices.values(),query:query.value,items})}
 }
 async function makeBatchDocument(text,title,options,model,cancel,notice){
  if(!text.trim())throw Error(tr("No speech detected.","Konuşma algılanmadı."));
@@ -350,7 +350,8 @@ function openBatch(saved={}){
  const researchMode=field(researchBox,tr("Research workflow","Araştırma akışı"),saved.researchMode||"off",[
   ["off",tr("No online research","Çevrimiçi araştırma yok")],
   ["shared",tr("Review shared sources before starting","Başlamadan ortak kaynakları incele")],
-  ["per-file",tr("Review sources for each document during queue","Kuyrukta her belge için kaynakları incele")]]);
+  ["per-file",tr("Review sources for each document during queue","Kuyrukta her belge için kaynakları incele")],
+  ["auto",tr("AI researches each transcript automatically","AI her transkripti otomatik araştırır")]]);
  const modelForResearch=()=>documentModel.resolve().model;
  const research=batchResearchPanel(researchBox,modelForResearch,()=>target.value,saved.research||{});
  const researchNote=el("p");researchBox.append(researchNote);
@@ -361,8 +362,8 @@ function openBatch(saved={}){
   mode.disabled=target.disabled=documentModel.select.disabled=only;
   for(const field of [intent,style,size,theme,guidance])field.disabled=only;
   enhancement.box.disabled=masking.box.disabled=only;researchMode.disabled=!output.values().length;
-  researchBox.hidden=!output.values().length;research.panel.hidden=researchMode.value!=="shared";
-  researchNote.textContent=researchMode.value==="per-file"?tr("The queue pauses after transcription so you can review search terms and choose sources for that document.","Kuyruk deşifreden sonra durur; sorguları ve belgeye eklenecek kaynakları seçebilirsin."):
+  researchBox.hidden=!output.values().length;research.panel.hidden=!["shared","auto"].includes(researchMode.value);research.automatic(researchMode.value==="auto");
+  researchNote.textContent=researchMode.value==="auto"?tr("The selected model analyzes each transcript, searches up to four topics and adds evidence. The queue runs without review pauses.","Seçilen model her transkripti analiz eder, en fazla dört konuyu araştırır ve kaynak ekler. Kuyruk inceleme molası olmadan ilerler."):researchMode.value==="per-file"?tr("The queue pauses after transcription so you can review search terms and choose sources for that document.","Kuyruk deşifreden sonra durur; sorguları ve belgeye eklenecek kaynakları seçebilirsin."):
    researchMode.value==="shared"?tr("Only checked sources will be included in every generated document.","Yalnız işaretlenen kaynaklar üretilen tüm belgelerde kullanılır."):"";
   explanation.textContent=only?tr("Original transcript is always saved; translation is optional.","Asıl deşifre her zaman kaydedilir; çeviri isteğe bağlıdır."):
   documentModel.select.value==="offline"?tr("Offline documents extract existing sentences. Connect a model for AI synthesis, language changes and enhancements.","Çevrimdışı belgeler var olan cümleleri seçer. AI sentezi, dil değişimi ve geliştirmeler için model bağla."):
@@ -414,6 +415,10 @@ function openBatch(saved={}){
   if(!dest)throw Error(tr("Select an output folder.","Çıktı klasörü seç."));
   if(research.isBusy())throw Error(tr("Wait for the active research search.","Araştırma aramasının bitmesini bekle."));
   const options={formats,extra,question:question.value,lang,folder:dest,intent:intent.value,style:style.value,size:sectionCount,theme:theme.value,guidance:guidance.value,enhancements:enhancement.values(),mask:masking.values().includes("mask"),researchEngines:research.choices.values(),web:scope==="shared"?research.selected():[]};
+  if(scope==="auto"){
+   if(document.engine==="offline"||!options.researchEngines.length)throw Error(tr("Connect a text model and select research sources for automatic research.","Otomatik araştırma için metin modeli bağla ve kaynak seç."));
+   if(!confirm(tr("For each document, send reviewed transcript passages to the selected model and up to four generated queries to the chosen search providers? This may incur charges. Mask sensitive content first.","Her belge için transkript bölümleri seçilen modele, en fazla dört sorgu seçili arama sağlayıcılarına gönderilsin mi? Ücret alınabilir. Önce hassas içerikleri maskele.")))return;
+  }
   if(scope==="shared"&&!options.web.length&&!confirm(tr("No sources checked. Continue without online sources?","İşaretli kaynak yok. Çevrimiçi kaynak olmadan devam edilsin mi?")))return;
   const settings={...preferences(),...speech.settings(),folder:dest};
   if(!approveWorkspace([translation,document],tr("the selected files","seçilen dosyalar")))return;
@@ -422,6 +427,14 @@ function openBatch(saved={}){
   const produce=async(text,title)=>{
    let web=options.web;
    if(scope==="per-file"){notice(tr("Waiting for research review · ","Araştırma incelemesi bekleniyor · ")+title);web=await perDocumentReview(title,text,document,options)}
+   if(scope==="auto"&&!cancel){
+    let safe=text;
+    if(options.mask){const prepared=await api("prepare",{title:Array.from(title).slice(0,150).join(""),source:text,mask:true});safe=prepared.source}
+    if(cancel)return;
+    const r=await autoResearchPlan(document.model,safe,title,options.intent,options.researchEngines,options.lang,()=>cancel,q=>notice(tr("Research · ","Araştırma · ")+q));
+    web=r.items;notice(tr("External sources: ","Dış kaynak: ")+web.length);
+    for(const error of r.errors)notice(error)
+   }
    if(!cancel&&options.formats.length)await makeBatchDocument(text,title,{...options,web},document.model,()=>cancel,notice);
    for(const task of options.extra){
     if(cancel)break;

@@ -432,6 +432,7 @@ function bind(){
  action("reveal",()=>api("open",{folder:folderOfSession()}));
  action("refresh",async()=>{audio=await api("devices");Object.assign(setup,await api("media"));updateInputs();paintDevices();render();notify(tr("Inputs refreshed","Girişler yenilendi"))});
  action("integration",connections);action("diagnostics",diagnostics);action("close",closeDialog);
+ if($("meetingDesk"))action("meetingDesk",openMeeting);
  action("lang",async()=>{language=tr("tr","en");translate();await persist()});
  action("railToggle",()=>{document.body.classList.toggle(matchMedia("(max-width:1040px)").matches?"showRail":"hideRail");document.body.classList.remove("showPanel")});
  action("rightToggle",()=>{document.body.classList.toggle("showPanel");document.body.classList.remove("showRail")});

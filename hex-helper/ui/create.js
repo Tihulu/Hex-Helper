@@ -219,7 +219,7 @@ function saveSourceComments(){
 function lockMaker(value){
  maker.busy=value;$("makeFields").disabled=value;
  $("createDoc").hidden=value;$("cancelDoc").hidden=!value;
- for(const id of ["searchWeb","researchQuery","researchSuggest","makeIntent","docSource","docTitle","instructions","useRows","appendNote","useDemo","loadDoc","redact"])$(id).disabled=value;
+ for(const id of ["searchWeb","researchQuery","researchSuggest","researchTranscript","researchAuto","makeIntent","docSource","docTitle","instructions","useRows","appendNote","useDemo","loadDoc","redact"])$(id).disabled=value;
  $("researchChoices").disabled=value;$("enhancementChoices").disabled=value;paintSources();syncResearch();refreshCount()
 }
 async function draftFromProduction(state,src,lang){
@@ -240,12 +240,66 @@ function researchRequest(model,query,engines,lang){
 async function suggestSearch(model,query){
  return api("research-plan",{...model,query:query.trim(),allowCloud:model.provider in remoteHosts})
 }
+// The selected model plans from actual transcript passages, then only its
+// bounded public queries are sent to expressly enabled search sources.
+async function autoResearchPlan(model,source,title,output,engines,lang,cancel=()=>false,progress=()=>{}){
+ if(!model.model||model.provider==="offline")throw Error(tr("Choose a connected model for transcript research.","Transkript araştırması için bağlı model seç."));
+ if(!engines.length)throw Error(tr("Choose at least one research source.","En az bir araştırma kaynağı seç."));
+ const chars=Array.from(source),sampled=chars.length>90000;
+ const reviewed=sampled?[0,1,2,3].map(i=>{const start=Math.floor((chars.length-20000)*i/3);return chars.slice(start,start+20000).join("")}).join("\n\n[... omitted passages ...]\n\n"):source;
+ const plan=await api("research-transcript-plan",{...model,source:reviewed,title,output,allowPlan:true,allowCloud:model.provider in remoteHosts});
+ plan.sampled=plan.sampled||sampled;
+ if(cancel())return {plan,items:[],errors:[]};
+ const items=[],errors=[];
+ for(const topic of plan.queries||[]){
+  if(cancel())break;
+  progress(topic.query);
+  try{
+   const r=await api("research",researchRequest(model,topic.query,engines,lang));
+   if(cancel())break;
+   // Keep the draft bounded while allowing evidence for every topic.
+   for(const item of (r.items||[]).slice(0,4))if(items.length<16&&!items.some(x=>x.url===item.url))items.push(item);
+   errors.push(...(r.errors||[]).map(e=>e.engine+": "+e.message))
+  }catch(e){errors.push(e.message)}
+ }
+ return {plan,items,errors}
+}
+async function researchTranscript(automatic=false){
+ if(maker.busy||maker.researchBusy)return false;
+ const model=providerArgs(),source=val("docSource"),title=val("docTitle");
+ const choices=researchOptions.filter(([id])=>$(id).checked&&!$(id).disabled);
+ const key=JSON.stringify([source,title,model,maker.intent,val("makeLang"),choices.map(x=>x[1])]);
+ if(automatic&&maker.researchKey===key)return true;
+ if(!source.trim()||!model.model||modelKind()==="offline"||!choices.length)throw Error(tr("Add a transcript, select a connected model and choose research sources.","Transkript ekle, bağlı model ve araştırma kaynakları seç."));
+ if(!confirm(tr("Analyze the reviewed transcript with the selected model, then automatically send up to four model-generated search queries to the selected sources? Review results before sharing. Private details may be exposed if present; mask sensitive information first. Provider charges may apply.","İncelenen transkript seçilen modelle analiz edilsin, ardından modelin oluşturduğu en fazla dört sorgu seçili kaynaklara otomatik gönderilsin mi? Paylaşmadan sonuçları denetle. Özel bilgiler açığa çıkabilir; önce hassas bilgileri maskele. Sağlayıcı ücret alabilir.")+"\n"+choices.map(([, ,name])=>name).join(", ")))return false;
+ maker.researchBusy=true;syncResearch();refreshCount();
+ const initial=maker.sources;
+ const changed=()=>!$("creator").open||maker.sources!==initial||val("docSource")!==source||val("docTitle")!==title||JSON.stringify(providerArgs())!==JSON.stringify(model);
+ try{
+  makeStatus(tr("Inspecting transcript for evidence gaps…","Transkriptte araştırma gerektiren konular inceleniyor…"));
+  const r=await autoResearchPlan(model,source,title,maker.intent||"brief",choices.map(([,e])=>e),val("makeLang"),changed,q=>makeStatus(tr("Researching · ","Araştırılıyor · ")+q));
+  if(changed())return false;
+  const panel=$("researchPlanTopics");panel.replaceChildren();panel.hidden=false;
+  if(r.plan.sampled)panel.append(el("small",tr("Long transcript: representative passages were analyzed.","Uzun transkript: temsili bölümler incelendi.")));
+  for(const topic of r.plan.queries||[]){
+   const row=el("div",null,"researchTopic");row.append(el("strong",topic.query),el("small",topic.reason));panel.append(row)
+  }
+  if(!(r.plan.queries||[]).length)panel.append(el("small",tr("The model found no useful external research topics.","Model yararlı bir dış araştırma konusu bulmadı.")));
+  maker.sources=initial.filter(x=>x.on);
+  for(const item of r.items)if(maker.sources.length<16&&!maker.sources.some(x=>x.item.url===item.url))maker.sources.push({item,on:true});
+  maker.researchKey=key;paintSources();makeStatus(tr("Research complete. Found ","Araştırma tamamlandı. Bulunan ")+r.items.length+tr(" sources. Review the selected evidence."," kaynak. Seçili kanıtları denetle.")+(r.errors.length?" · "+r.errors.join(" · "):""),!!r.errors.length);
+  return true
+ }finally{maker.researchBusy=false;syncResearch();refreshCount()}
+}
 async function generate(){
  if(maker.busy||maker.researchBusy)return;
  if(maker.tab!=="source"){showPanel("source");makeStatus(tr("Review the source and generate again.","Kaynağı kontrol et, sonra yeniden oluştur."));return}
  const kind=modelKind(),opts=providerArgs();
  if(kind!=="offline"&&!opts.model)throw Error(tr("Choose a model first.","Önce bir model seç."));
  if(maker.draft&&!confirm(tr("Replace the current draft when ready?","Yeni sonuç hazır olduğunda mevcut taslak değiştirilsin mi?")))return;
+ if($("researchAuto")?.checked&&kind!=="offline"){
+  if(!await researchTranscript(true))return;
+ }
  const input=sourceArgs();
  const src=await api("prepare",input);
  if(kind!==modelKind()||JSON.stringify(input)!==JSON.stringify(sourceArgs())||
@@ -604,7 +658,7 @@ function makeBind(){
  hook("saveWorkspaceModel",saveWorkspaceCloud);
  hook("apiSwitch",async()=>{if(maker.busy)return;$("makeProvider").value=modelKind()==="openai"?"chatgpt":"openai";setProvider();await loadAccess();focusConnector()});
  for(const [id,kind] of [["actionSummary","brief"],["actionSlides","slides"],["actionReport","report"],["actionWeb","web"]])action(id,()=>fromAction(kind));
- hook("searchWeb",researchWeb);hook("researchSuggest",suggestResearch);
+ hook("searchWeb",researchWeb);hook("researchSuggest",suggestResearch);hook("researchTranscript",()=>researchTranscript());
  for(const [id] of researchOptions)$(id).onchange=syncResearch;
  $("researchAll").onchange=()=>{for(const [id] of researchOptions)if(!$(id).disabled)$(id).checked=$("researchAll").checked;syncResearch()};
  for(const [id] of enhancementOptions)$(id).onchange=syncResearch;
@@ -718,7 +772,7 @@ async function saveWorkspaceCloud(){
 }
 function resetResearch(source=[],keepIntent=false){
  maker.sources=source.map(item=>({item,on:true}));if(!keepIntent){maker.intent="";$("makeIntent").value="brief";}
- $("researchQuery").value="";$("researchBox").open=maker.intent==="web";paintSources()
+ $("researchQuery").value="";maker.researchKey="";$("researchPlanTopics").replaceChildren();$("researchPlanTopics").hidden=true;$("researchAuto").checked=false;$("researchBox").open=maker.intent==="web";paintSources()
 }
 function sourceLink(item,i){
  const a=el("a","[W"+i+"]  "+item.title+" ↗","sourceLink");
@@ -735,6 +789,8 @@ function syncResearch(){
  $("researchAll").checked=n===opts.length;$("researchAll").indeterminate=n>0&&n<opts.length;
  $("searchWeb").disabled=maker.busy||maker.researchBusy||!n;
  $("researchSuggest").disabled=maker.busy||maker.researchBusy||modelKind()==="offline";
+ $("researchTranscript").disabled=maker.busy||maker.researchBusy||modelKind()==="offline"||!n;
+ $("researchAuto").disabled=maker.busy||maker.researchBusy||modelKind()==="offline"||!n;
  const e=enhancementOptions.filter(([id])=>$(id).checked).length;
  $("enhanceAll").checked=e===enhancementOptions.length;$("enhanceAll").indeterminate=e>0&&e<enhancementOptions.length;
  set("enhancementHint",modelKind()==="offline"?tr("Offline mode extracts source passages. A connected model is needed for new explanations, speaker notes and quizzes.","Çevrimdışı mod kaynak metni seçer; yeni açıklama, anlatım notu ve quiz için model bağla."):tr("Checked goals guide the model. Review citations before sharing.","İşaretli hedefler modeli yönlendirir. Paylaşmadan önce kaynakları denetle."));

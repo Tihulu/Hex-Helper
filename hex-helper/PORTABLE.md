@@ -1,4 +1,4 @@
-# Hex Helper 0.11.4 · Local speech on Linux, Windows and macOS
+# Hex Helper 0.11.5 · Local speech on Linux, Windows and macOS
 
 Start with **Speech engine → Automatic** and **Compute → Automatic** in the browser. Play a video with speech, select the spoken language or Auto-detect, then press **Start captions**. On the desktop choose **TIHULU Media Center → Auto** for local Whisper. This works independently of a Hex account. Choose **TR** in the extension or the globe in the desktop app for Turkish.
 
@@ -79,3 +79,7 @@ flatpak run io.github.Tihulu.HexHelper
 ```
 
 The application ID, desktop file and icon use the same name. The package is independent from Brave Flatpak and from the native Hex Helper installation. It includes a starter Whisper model; compatible host models in the permitted locations are reused read-only. It can write to Documents, Downloads and ~/Hex-Notlar. The separate configuration and its model downloads live under ~/.var/app/io.github.Tihulu.HexHelper/. Native browser integration, system shortcuts and host-managed model servers are not automatically installed by this package. The network permission is needed for loopback model servers and explicitly requested online research. Check the release workflow before downloading; a failed sandbox smoke check suppresses the Flatpak asset rather than publishing an untested bundle.
+
+## Meeting captions and virtual camera
+
+The Meeting workspace uses independently selected microphone and system audio loopback devices. It does not delay meeting playback. Native direct virtual camera output uses an existing Linux v4l2loopback device. macOS and Windows use the clean preview with OBS Virtual Camera; OS-level permissions, available audio loopback support and camera capture compatibility must be verified on each host. See [Meeting setup](README.md#meeting-captions).

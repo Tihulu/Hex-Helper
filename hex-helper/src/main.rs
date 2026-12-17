@@ -13,6 +13,7 @@ mod layout;
 mod market;
 mod mcp;
 mod media;
+mod meeting;
 mod memory;
 mod monitor;
 mod neural;

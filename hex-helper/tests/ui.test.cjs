@@ -88,7 +88,22 @@ const evaluate=s=>vm.runInContext(s,context);
  evaluate(source("studio.js"));
  evaluate(source("market.js"));
  evaluate(source("workspace.js"));
+ evaluate(source("meeting.js"));
+ const spoken=[{side:0,seq:1,end:1000,text:"old sentence",translated:"eski cümle",target:"tr"},{side:0,seq:2,end:2000,text:"new sentence",target:"tr"},{side:1,seq:3,end:2000,text:"other speaker",target:"none"}];
+ assert.equal(evaluate("meetingCaption("+JSON.stringify(spoken)+",0,'both',2100)"),"old sentence\neski cümle");
+ assert.equal(evaluate("meetingCaption("+JSON.stringify(spoken)+",0,'translated',2100)"),"eski cümle");
+ assert.equal(evaluate("meetingCaption("+JSON.stringify(spoken)+",1,'both',2100)"),"other speaker");
+ assert.equal(evaluate("meetingCaption("+JSON.stringify(spoken)+",0,'translated',25000)"),"");
+
  await evaluate(source("app.js").replace(/init\(\)\.catch.*$/m,"init()"));
+ handlers["research-transcript-plan"]=a=>{assert(a.source.includes("actual lecture"));assert(a.allowPlan);return {queries:[{query:"public term one",reason:"evidence"},{query:"public term two",reason:"context"}]}};
+ handlers["research"]=a=>{assert(!Object.hasOwn(a,"source"));assert(a.allowSearch);return {items:[{url:"https://example.org/shared",title:a.query,text:"evidence"},{url:"https://example.org/"+a.query.replaceAll(" ","-"),title:a.query,text:"evidence"}]}};
+ // The planner uses actual lecture passages; public search only receives queries.
+ const automatic=await evaluate('autoResearchPlan({provider:"local",model:"m",port:1337},"actual lecture","Test","brief",["wiki"],"en")');
+ assert.equal(automatic.items.length,3);
+ assert.deepEqual(sent.filter(([op])=>op==="research").map(([,args])=>args.query),["public term one","public term two"]);
+ requests=requests.filter(op=>!["research","research-transcript-plan"].includes(op));sent=sent.filter(([op])=>!["research","research-transcript-plan"].includes(op));
+
  assert.equal(fields.stage.textContent,"New session");
  const argosPrompt=evaluate('marketInstallPrompt("translation-runtime",{items:[],localTranslation:false,neural:[]})');
  assert(argosPrompt.includes("CTranslate2")&&!argosPrompt.includes("PyTorch"));

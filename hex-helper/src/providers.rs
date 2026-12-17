@@ -379,6 +379,34 @@ fn citation(title: &str, url: &str, extract: &str) -> V {
     let body = plain(extract, 1300);
     json!({"title":t,"url":url,"text":body})
 }
+// Keep planning bounded even for long lecture transcripts. Sample several
+// evenly spaced passages, not just the introduction.
+pub(crate) fn research_sample(text:&str)->(String,bool){
+    let chars:Vec<_>=text.chars().collect();
+    if chars.len()<=20000{return (text.to_owned(),false)}
+    let mut passages=vec![];
+    for i in 0..4{
+        let at=(chars.len()-5000)*i/3;
+        passages.push(chars[at..at+5000].iter().collect::<String>());
+    }
+    (passages.join("\n\n[... omitted passages ...]\n\n"),true)
+}
+pub(crate) fn parse_research_plan(text:&str)->Result<Vec<V>>{
+    let start=text.find('{').context("Model did not return a research plan JSON object")?;
+    let end=text.rfind('}').context("Model did not return a complete research plan")?;
+    ensure!(end>=start,"Invalid research plan JSON");
+    let v:V=serde_json::from_str(&text[start..=end]).context("Model returned invalid research plan JSON")?;
+    ensure!(v["queries"].is_array(),"Model did not return queries");
+    let mut queries=vec![];
+    let mut seen=std::collections::HashSet::new();
+    for q in v["queries"].rows().iter().take(12){
+        let query=plain(q.s("query"),350);
+        if query.chars().count()<3||query.contains('@')||query.contains("http://")||query.contains("https://")||!seen.insert(fold(&query)){continue}
+        queries.push(json!({"query":query,"reason":plain(q.s("reason"),240)}));
+        if queries.len()==4{break}
+    }
+    Ok(queries)
+}
 pub fn research(a: &V) -> Result<V> { research_with_hub(a, None) }
 pub fn research_with_hub(a: &V, hub: Option<&Hub>) -> Result<V> {
     ensure!(a.yes("allowSearch"), "Confirm the search query first");

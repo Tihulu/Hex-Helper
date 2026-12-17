@@ -168,3 +168,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .registeredModel span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}
 #connectorStatus{padding:10px;color:var(--teal);white-space:pre-wrap;overflow-wrap:anywhere}
 #connectorStatus.bad{color:#ffb4a2}
+
+.researchAuto{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px;margin:12px 0;padding:10px;border:1px solid #37544f;border-radius:9px;background:#1a2930}
+.researchAuto>small,.researchAuto>#researchPlanTopics{grid-column:1/-1;color:var(--muted);font-size:12px}
+.researchTopic{padding:7px 0;border-top:1px solid #35504d;display:grid;gap:3px;overflow-wrap:anywhere}
+.researchTopic strong{color:var(--text);font-size:13px;font-weight:600}
+@media(max-width:650px){.researchAuto{grid-template-columns:1fr}.researchAuto>button{width:100%}}

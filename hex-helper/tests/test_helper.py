@@ -458,7 +458,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.4")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.5")
         desktop=self.root/"data/applications/io.github.Tihulu.HexHelper.desktop"
         self.assertIn(str(app),desktop.read_text())
         desktop_text=desktop.read_text()
@@ -872,6 +872,66 @@ for line in sys.stdin:
 
 
 
+    def test_meeting_separate_tracks_translation_no_journal_and_stop(self):
+        # Distinguish the two PCM sources by amplitude. No real device/model.
+        (self.root/"parec").write_text("#!/usr/bin/env python3\n"+"""import pathlib,sys,time,os
+mic='--device=alsa_input.usb' in sys.argv
+assert mic or '--device=speaker.monitor' in sys.argv
+with (pathlib.Path.home()/'meeting-pids').open('a') as f: print(os.getpid(),file=f)
+sample=b'\\x20\\x10' if mic else b'\\x30\\x20'
+for i in range(5000):
+    sys.stdout.buffer.write(sample*3200);sys.stdout.buffer.flush();time.sleep(.035)
+""")
+        (self.root/"hex").write_text("#!/usr/bin/env python3\n"+"""import sys,wave
+with wave.open(sys.argv[2]) as w:
+    print('My microphone' if w.readframes(1)==b'\\x20\\x10' else 'Their system audio')
+""")
+        class MeetingModel(Mock):
+            def do_POST(self):
+                b=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                text=b["messages"][-1]["content"]
+                self.send(dict(choices=[dict(message=dict(content="Translated "+text))]))
+        with mock_server(MeetingModel) as port:
+            a=dict(mic="alsa_input.usb",monitor="speaker.monitor",outSource="en",inSource="en",outTarget="de",inTarget="tr",timing="fast",engine="local",allowLocal=True,port=port,model="meeting-test",settings={"speech":"hex"})
+            self.api("meeting-start",400,**a)
+            m=self.api("meeting-start",allowCapture=True,**a);mid=m["id"]
+            self.api("start",400)
+            self.api("meeting-start",400,allowCapture=True,**a)
+            self.api("meeting-camera-start",400,id=mid,device="/dev/video0-not-virtual")
+            for _ in range(180):
+                m=self.api("meeting-status",id=mid)
+                if {c["side"] for c in m["cues"] if c.get("translated")}=={0,1}:break
+                time.sleep(.025)
+            self.assertEqual({c["side"] for c in m["cues"] if c.get("translated")},{0,1},m)
+            for c in m["cues"]:
+                self.assertEqual(c["text"],"My microphone" if c["side"]==0 else "Their system audio")
+                self.assertGreater(c["end"],c["start"])
+            self.assertEqual(self.api("status")["state"],"idle")
+            self.assertEqual(self.api("list"),[])
+            self.api("shutdown",400,ifIdle=True)
+            self.api("meeting-stop",id=mid)
+            for _ in range(140):
+                if not self.api("status")["meetingActive"]:break
+                time.sleep(.025)
+            self.assertFalse(self.api("status")["meetingActive"])
+            if sys.platform.startswith("linux"):self.assertTrue(all(not Path("/proc/"+pid).exists() for pid in (self.root/"meeting-pids").read_text().splitlines()))
+
+    def test_research_transcript_plan_consent_and_cap(self):
+        class ResearchPlanner(Mock):
+            def do_POST(self):
+                b=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                assert "Schwarzschild" in b["messages"][-1]["content"]
+                q=[{"query":"black hole research "+str(i),"reason":"evidence"} for i in range(6)]
+                q.insert(0,{"query":"person@example.com","reason":"private"})
+                self.send(dict(choices=[dict(message=dict(content=json.dumps({"queries":q})))]))
+        with mock_server(ResearchPlanner) as port:
+            a=dict(provider="local",port=port,model="planner",source="Schwarzschild geometry and Hawking radiation.",title="Lecture")
+            self.api("research-transcript-plan",400,**a)
+            r=self.api("research-transcript-plan",allowPlan=True,**a)
+            self.assertEqual(len(r["queries"]),4)
+            self.assertTrue(all("black hole" in q["query"] for q in r["queries"]))
+            self.assertFalse(r["sampled"])
+
     def test_mix_and_output(self):
         src=MOCK_AUDIO.replace("assert '--device=alsa_input.usb' in sys.argv",
             "import pathlib\nwith (pathlib.Path.home()/'used').open('a') as f: print(' '.join(sys.argv),file=f)")
@@ -922,7 +982,7 @@ for line in sys.stdin:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.11.4")
+        self.assertEqual(hello["version"],"0.11.5")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)

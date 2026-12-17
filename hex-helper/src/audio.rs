@@ -135,7 +135,7 @@ pub fn devices() -> V {
     };
     json!({"devices":items,"default":default,"monitors":monitors,"monitor":monitor,"error":err,"cli":media::hex().is_some(),"api":media::api().exists()})
 }
-fn capture_command(name: &str, monitor: bool) -> Result<Command> {
+pub(crate) fn capture_command(name: &str, monitor: bool) -> Result<Command> {
     #[cfg(not(target_os = "linux"))]
     let c = crate::portable_audio::input(name)?;
     #[cfg(not(target_os = "linux"))]
