@@ -34,7 +34,7 @@ function hardwareAdvice(gpu,media,direction,results){
  const speech=constrained?small:(free>=6144&&turbo)||models.find(m=>m.gpu&&/small|base/i.test(m.name))||small;
  const usable=(id)=>{
   if(startupFailures.has(id))return false;
-  if(["nllb","madlad"].includes(id)&&["nllb","madlad"].some(other=>results.get(other)?.repair==="repair-neural"))return false;
+
   const result=results.get(id);
   return !result||result.direction!==direction||result.ok||result.partial||
    (result.mode==="gpu"&&!result.repair)
@@ -42,7 +42,13 @@ function hardwareAdvice(gpu,media,direction,results){
  const argos=a.pairs?.includes(direction)&&usable(direction);
  const neural=a.nllb&&usable("nllb")&&(ram==null||ram>=5120||free>=6144);
  const large=a.madlad&&usable("madlad")&&free>=12288&&(ram==null||ram>=12288);
- const provider=argos?"argos":neural?"nllb":large?"madlad":"offline";
+ // One broken tokenizer must not disqualify another model sharing its runtime.
+ const candidates=[["argos",argos],["nllb",neural],["madlad",large]].filter(([,ok])=>ok);
+ const proven=candidates.find(([id])=>{
+  const r=results.get(id==="argos"?direction:id);
+  return r?.direction===direction&&(r.ok||r.partial)
+ });
+ const provider=proven?.[0]||candidates[0]?.[0]||"offline";
  const profile=constrained?"light":speech===turbo&&turbo?"performance":"auto";
  const compute=constrained&&speech?.cpu?"cpu":"auto";
  const chat=free>=12288?"7–8B Q4":free>=6144?"3–4B Q4":ram>=8192?"1–3B Q4 · CPU":null;
@@ -89,7 +95,7 @@ async function openMarket(){
   try{
    const r=await api("market-install",{id});
    message(r.repaired?tr("Private runtime verified. Test the translation again.","Özel motor doğrulandı. Çeviriyi tekrar dene."):r.reused?tr("Existing model reused.","Mevcut model kullanıldı."):gpu?tr("Build complete. Run the GPU test now.","Derleme tamamlandı. Şimdi GPU testini çalıştır."):tr("Ready. Choose your model in Local models.","Hazır. Yerel modellerden seçebilirsin."));
-   if(r.repaired||["translation-runtime","neural-runtime","madlad","nllb"].includes(id))marketResults.clear();
+   if(r.repaired||["translation-runtime","neural-runtime","madlad","nllb"].includes(id)){marketResults.clear();liveEngine=liveDevice="";liveResult=null;}
    if(r.repaired||["neural-runtime","madlad","nllb"].includes(id))startupFailures.clear();
    issue=null;await refresh();
    if(r.repaired&&retest&&wrap.isConnected){inProgress=false;await testTranslation(...retest)}
@@ -126,7 +132,7 @@ async function openMarket(){
      if(Number.isFinite(r.inferenceMs))parts.push(tr("Translate ","Çeviri ")+r.inferenceMs+" ms");
      if(Number.isFinite(r.totalMs))parts.push(tr("Total ","Toplam ")+r.totalMs+" ms");
      startupFailures.delete(id);translation=r.text;passed++;
-     lines.push({text:parts.join(" · "),ok:true})
+     lines.push({text:parts.join(" · "),ok:true,device:gpu?"gpu":"cpu"})
     }catch(e){
      const files=engine==="argos"?setup.media.market.files?.[id]:setup.media.market.neural?.find(m=>m.id===engine)?.path;
      const fileError=/cannot open|tokenizer|weight|model files missing/i.test(e.message);
@@ -138,6 +144,7 @@ async function openMarket(){
    const ok=passed===modes.length;
    issue={id,lines,ok,retest:[id,source,target,engine],failed:!ok,partial:!ok&&passed>0,repair,text:translation,mode:testMode,direction:source+"-"+target,time:new Date().toLocaleTimeString()};
    marketResults.set(id,issue);
+   if(!testing&&!liveResult&&source+"-"+target===direction&&passed){liveEngine=engine;liveDevice=""}
    message(engine+" · "+(ok?translation:lines.find(x=>!x.ok).text),!ok)
   }finally{inProgress=false;renderMarket()}
  }
@@ -174,6 +181,94 @@ async function openMarket(){
    message(e.message,true)
   }finally{inProgress=false;renderMarket()}
  }
+ // A live check is deliberately separate from a one-off throughput test.
+ // Three short cues share one process. No audio or user transcript is sent.
+ const samples={
+  en:["Good morning, everyone.","Let's open the first slide.","We will start in a minute."],
+  tr:["Herkese günaydın.","İlk slaytı açalım.","Bir dakika içinde başlayacağız."],
+  de:["Guten Morgen zusammen.","Öffnen wir die erste Folie.","Wir beginnen in einer Minute."],
+  fr:["Bonjour à tous.","Ouvrons la première diapositive.","Nous commençons dans une minute."]
+ };
+ let liveEngine="",liveDevice="",liveResult=null;
+ function livePanel(a,plan,lock){
+  const area=el("div",null,"captionCheck");
+  const [source,target]=direction.split("-");
+  const engines=[["argos","Argos"],["nllb","NLLB 600M"],["madlad","MADLAD 400"]]
+    .filter(([id])=>id==="argos"?a.pairs?.includes(direction):a[id]);
+  const heading=el("div",null,"checkHeading");
+  heading.append(el("strong",tr("Live caption check","Canlı altyazı testi")));
+  if(cfg.captionPreset){
+   const [src,to,id,device]=cfg.captionPreset.split("/");
+   const reset=button(heading,tr("Clear preset","Ön ayarı sil")+" · "+(src+" → "+to+" · "+id+" · "+device).toUpperCase(),()=>savePreset(""));
+   reset.disabled=lock
+  }
+  area.append(heading);
+  const controls=el("div",null,"checkControls");
+  const lang=field(controls,tr("Direction","Dil çifti"),direction,directions.map(v=>[v,v.toUpperCase().replace("-"," → ")]));
+  lang.disabled=lock;
+  lang.onchange=()=>{direction=lang.value;filter="all";liveEngine=liveDevice="";liveResult=null;renderMarket()};
+  area.append(controls);pane.append(area);
+  if(!engines.length){
+   area.append(el("small",tr("Add a model for this pair in Get models.","Bu dil çifti için Model ekle bölümünden bir model kur.")));
+   return
+  }
+  if(!engines.some(([id])=>id===liveEngine)){
+   liveEngine=engines.find(([id])=>id===plan.provider)?.[0]||engines[0][0];
+   liveDevice="";liveResult=null
+  }
+  const model=field(controls,tr("Text model","Metin modeli"),liveEngine,engines);
+  const record=marketResults.get(liveEngine==="argos"?direction:liveEngine);
+  const best=record?.direction===direction&&record.lines?.find(x=>x.ok&&x.device);
+  if(!liveDevice)liveDevice=best?.device||(liveEngine!=="argos"&&plan.card?.free>=(liveEngine==="madlad"?10000:4096)?"gpu":"cpu");
+  const device=field(controls,tr("Text device","Metin cihazı"),liveDevice,[["cpu","CPU"],["gpu","GPU"]]);
+  model.disabled=device.disabled=lock;
+  model.onchange=()=>{liveEngine=model.value;liveDevice="";liveResult=null;renderMarket()};
+  device.onchange=()=>{liveDevice=device.value;liveResult=null;renderMarket()};
+  const key=[source,target,liveEngine,liveDevice].join("/");
+  const run=button(controls,tr("Check 3 lines","3 satırı dene"),async()=>{
+   if(inProgress||testing||active())return;
+   const liveSamples=samples[source],performance=currentFields[4]?.value||"auto";
+   inProgress=true;liveResult={key,busy:true};renderMarket();
+   try{
+    const result=await api("translate-text",{engine:liveEngine,testDevice:liveDevice,source,target,performance,text:liveSamples[0],liveSamples});
+    if(result.engine!==liveEngine||!(liveDevice==="cpu"?result.device==="cpu":["cuda","mps"].includes(result.device))||
+       result.sampleMs?.length!==3||!result.sampleMs.every(Number.isFinite)||result.translations?.length!==3||!result.translations.every(v=>v?.trim()))
+      throw Error(tr("The engine did not verify all three lines.","Motor üç satırın tamamını doğrulayamadı."));
+    liveResult={key,result}
+   }catch(e){liveResult={key,error:e.message}}
+   finally{inProgress=false;renderMarket()}
+  });
+  run.disabled=lock||active();
+  const report=el("div",null,"checkReport");
+  report.setAttribute("role","status");area.append(report);
+  if(liveResult?.key!==key){
+   report.append(el("small",tr("Three sample captions on one worker. No microphone or speech model.","Tek motorda üç örnek altyazı. Mikrofon ve ses modeli kullanılmaz.")));return
+  }
+  if(liveResult.busy){report.append(el("small",tr("Loading model and translating…","Model yükleniyor ve çeviri yapılıyor…")));return}
+  if(liveResult.error){
+   report.append(el("small",liveResult.error,"checkError"));return
+  }
+  const r=liveResult.result,[first,b,c]=r.sampleMs;
+  const line=el("div",null,"checkHeading");
+  line.append(el("strong","3/3 · "+r.device.toUpperCase()+" · "+tr("First ","İlk ")+first+" ms · "+tr("Next two avg. ","Son iki ort. ")+Math.round((b+c)/2)+" ms"));
+  const save=button(line,cfg.captionPreset===key?tr("Preset saved","Ön ayar kaydedildi"):tr("Save for browser","Tarayıcı için kaydet"),()=>savePreset(key));
+  save.disabled=lock||cfg.captionPreset===key;
+  report.append(line);
+  const list=el("details");list.append(el("summary",r.translations[0]));
+  r.translations.forEach((v,i)=>list.append(el("small",r.sampleMs[i]+" ms · "+samples[source][i]+" → "+v)));
+  report.append(list,el("small",cfg.captionPreset===key?
+    tr("Stop captions, reconnect the extension and choose AI Market to apply.","Altyazıyı durdur, eklentiyi yeniden bağla ve AI Market ön ayarını seç."):
+    tr("First line includes startup. Check the translations before saving.","İlk süre açılışı içerir. Kaydetmeden önce çevirileri kontrol et.")))
+ }
+ async function savePreset(captionPreset){
+  if(inProgress||testing)return;
+  inProgress=true;renderMarket();
+  try{
+   await saveQueue.catch(()=>{});
+   cfg=await api("preferences",{settings:{captionPreset}});
+   message(captionPreset?tr("Preset saved. Reconnect in the browser to use it.","Ön ayar kaydedildi. Tarayıcıda tekrar bağlan."):tr("Preset cleared.","Ön ayar silindi."))
+  }finally{inProgress=false;renderMarket()}
+ }
  function renderMarket(){
   const m=setup.media||{},list=m.models||[],a=m.translation||{},summary=m.market||{items:[]};
   const known=Object.keys(summary.files||{}),pairs=[...new Set([...(a.pairs||[]),...known])];
@@ -187,16 +282,18 @@ async function openMarket(){
   intro.append(el("b",page==="discover"?tr("Local text models","Yerel metin modelleri"):tr("Speech & translation","Konuşma ve çeviri")),
    el("small",page==="discover"?tr("GGUF files and running servers","GGUF dosyaları ve çalışan sunucular"):ready.length+tr(" speech models"," konuşma modeli")+"  ·  "+pairs.length+tr(" language pairs"," dil çifti")));
   banner.append(intro);
-  const scan=button(banner,tr("Rescan","Tekrar tara"),async()=>{message("");await refresh()});
+  const scan=button(banner,tr("Rescan","Tekrar tara"),async()=>{message("");liveResult=null;liveEngine=liveDevice="";marketResults.clear();startupFailures.clear();issue=null;await refresh()});
   scan.disabled=lock;scan.hidden=page==="discover";
   tabs.replaceChildren();
   for(const [key,title] of choices){
-   const b=button(tabs,title,()=>{page=key;if(!inProgress)message("");renderMarket()},"");
+   const b=button(tabs,title,()=>{page=key;body.scrollTop=0;if(!inProgress)message("");renderMarket()},"");
    b.setAttribute("aria-pressed",String(page===key))
   }
   pane.replaceChildren();
   if(page==="installed"){
    const plan=hardwareAdvice(setup.gpu,m,direction,marketResults);
+   const checked=liveResult?.result;
+   if(checked&&a[checked.engine])plan.provider=checked.engine;
    const card=el("div",null,"deviceAdvice");
    const mib=x=>(x/1024).toFixed(1)+" GiB";
    const specs=[];
@@ -210,12 +307,14 @@ async function openMarket(){
    const speechName=plan.speech?.name||tr("Auto","Otomatik");
    const transName=({argos:"Argos",nllb:"NLLB 600M",madlad:"MADLAD 400"})[plan.provider];
    card.append(el("div",tr("Speech · ","Konuşma · ")+speechName+"  /  "+pairName+" · "+(transName||tr("Test an offline model","Çevrimdışı bir modeli dene"))));
-   const why=plan.constrained?tr("Choose a small CPU model to free GPU memory.","GPU belleğini boşaltmak için küçük bir CPU modeli seç."):
+   const why=checked?tr("Three lines completed on ","Üç satır çevrildi · ")+checked.device.toUpperCase()+".":
+    plan.constrained?tr("Choose a small CPU model to free GPU memory.","GPU belleğini boşaltmak için küçük bir CPU modeli seç."):
     plan.provider==="argos"?tr("Use Argos on CPU for this pair to leave room for speech.","Konuşmaya yer bırakmak için bu dil çiftinde Argos’u CPU’da kullan."):
     transName?tr("Verify the suggested model with Test before a live session.","Canlı oturumdan önce önerilen modeli Dene ile doğrula."):
     tr("Check failed tests or add a language pair in Get models.","Hatalı testleri kontrol et veya Model ekle’den bir dil çifti indir.");
    card.append(el("small",why+(plan.chat?tr(" · Chat estimate when idle · "," · Boştayken tahmini sohbet modeli · ")+plan.chat:"")));
    pane.append(card);
+   livePanel(a,plan,lock);
    const grid=el("div",null,"marketGrid");pane.append(grid);
    const models=(english,preferred)=>{
     const entries=[["",auto]];
@@ -227,7 +326,7 @@ async function openMarket(){
     return entries
    };
    const engine=field(grid,tr("Speech model","Konuşma modeli"),val("mediaModel"),models(false,val("mediaModel")));
-   const compute=field(grid,tr("Compute","İşlemci"),val("compute"),[["auto",auto],["gpu",tr("GPU only","Sadece GPU")],["cpu",tr("CPU only","Sadece CPU")]]);
+   const compute=field(grid,tr("Speech device","Konuşma cihazı"),val("compute"),[["auto",auto],["gpu",tr("GPU only","Sadece GPU")],["cpu",tr("CPU only","Sadece CPU")]]);
    const provider=field(grid,tr("Subtitle translation","Altyazı çevirisi"),cfg.captionTranslator||"offline",
      [["offline",auto+" · "+tr("Offline","Çevrimdışı")],["whisper","Whisper → EN"],["argos","Argos"],["nllb","NLLB 600M"],["madlad","MADLAD 400"],["local",tr("Desktop API · local server","Masaüstü API · yerel sunucu")]]);
    const english=field(grid,tr("Whisper → English","Whisper → İngilizce"),cfg.englishModel||"",models(true,cfg.englishModel));
@@ -300,7 +399,7 @@ async function openMarket(){
    const mode=field(tools,tr("Test mode","Deneme modu"),testMode,[["auto",tr("Auto","Otomatik")],["cpu",tr("CPU only","Sadece CPU")],["gpu",tr("GPU only","Sadece GPU")],["compare",tr("Compare CPU vs GPU","CPU ve GPU karşılaştır")]]);
    mode.onchange=()=>{testMode=mode.value;filter="all";renderMarket()};mode.disabled=lock;
    const pair=field(tools,"NLLB · MADLAD",direction,directions.map(v=>[v,v.toUpperCase().replace("-"," → ")]));
-   pair.disabled=lock;pair.onchange=()=>{direction=pair.value;filter="all";renderMarket()};
+   pair.disabled=lock;pair.onchange=()=>{direction=pair.value;filter="all";liveEngine=liveDevice="";liveResult=null;renderMarket()};
    button(tools,testing?tr("Stop after this test","Bu testten sonra dur"):(filter==="failed"?tr("Retry failed","Hatalıları dene")+" · "+failed.length:tr("Test all","Tümünü dene")+" · "+tests.length),async()=>{
     if(testing){stopTests=true;return}
     const batch=filter==="failed"?failed:tests;
@@ -337,14 +436,6 @@ async function openMarket(){
     if(a[name]){chip(r,tr("Detected","Bulundu"));button(r,tr("Test","Dene"),()=>testTranslation(name,...direction.split("-"),name)).disabled=lock||active()}else button(r,model?.path?tr("Enable","Etkinleştir"):tr("Download","İndir"),()=>install(name)).disabled=lock;
     if(model?.path)button(r,tr("Diagnose","Tanıla"),()=>diagnose(name)).disabled=lock||active();
     modelIssue(r,name)
-   }
-   if(filter==="all"&&a.pairs?.includes("en-tr")){
-    const recommended=outcome("en-tr")?.ok;
-    const tip=el("div",null,"marketTip");
-    tip.append(el("strong",tr("English video → Turkish captions","İngilizce video → Türkçe altyazı")),
-      el("small",recommended?tr("Argos passed this test. Use offline automatic translation for live captions.","Argos bu testi geçti. Canlı altyazı için çevrimdışı otomatik çeviriyi dene."):
-       tr("Test EN → TR on CPU first. In Brave, Low VRAM keeps GPU memory available for speech.","Önce EN → TR çiftini CPU’da dene. Brave’de Düşük VRAM ile GPU belleğini konuşmaya ayır.")));
-    pane.append(tip)
    }
    if(!pairs.length&&!a.whisperEnglish&&!a.nllb&&!a.madlad)pane.append(el("p",tr("Choose a language pair in Get models.","Model ekle bölümünden dil çifti seç.")))
   }else if(page==="download"){

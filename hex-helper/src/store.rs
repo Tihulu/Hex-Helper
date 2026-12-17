@@ -57,7 +57,7 @@ pub fn rows(c: &Connection, sql: &str, p: impl rusqlite::Params) -> Result<Vec<V
 }
 pub fn prefs(changes: &V, save: bool) -> Result<V> {
     let mut cfg = json!({"folder":home().join("Hex-Notlar"),"title":"","fmt":"txt","timestamps":true,"device":"","mode":"auto","language":"","stt":"","port":1337,"model":"","ui":"en","documentLanguage":"en","liveLanguage":"en",
- "input":"mic","monitor":"","speech":"hex","chunk":4,"delay":0,"mediaModel":"","englishModel":"","captionTranslator":"offline","performance":"auto","compute":"auto","captionStyle":{},"desktopCaptionMode":"original","desktopCaptionTarget":"en","desktopCaptionSource":"auto","desktopCaptionEngine":"offline"});
+ "input":"mic","monitor":"","speech":"hex","chunk":4,"delay":0,"mediaModel":"","englishModel":"","captionTranslator":"offline","captionPreset":"","performance":"auto","compute":"auto","captionStyle":{},"desktopCaptionMode":"original","desktopCaptionTarget":"en","desktopCaptionSource":"auto","desktopCaptionEngine":"offline"});
     if crate::media::hex().is_none() && !crate::media::api().is_file() {
         cfg["speech"] = json!("media");
     }
@@ -99,6 +99,7 @@ pub fn prefs(changes: &V, save: bool) -> Result<V> {
                 cfg.s("captionTranslator"),
                 "offline" | "whisper" | "argos" | "nllb" | "madlad" | "local"
             )
+            && crate::subtitles::valid_caption_preset(cfg.s("captionPreset"))
             && matches!(cfg.s("compute"), "auto" | "cpu" | "gpu")
             && matches!(cfg.s("desktopCaptionMode"),"original"|"translated"|"both")
             && (cfg.s("desktopCaptionSource")=="auto" || crate::subtitles::SOURCES.split_whitespace().any(|v|v==cfg.s("desktopCaptionSource")))

@@ -228,6 +228,37 @@ exec(code)
         self.assertEqual(self.api("neural-check",kind="nllb"),dict(ready=True,cuda=False,private=True))
         self.api("neural-check",400,kind="../arbitrary")
 
+    def test_live_check_uses_one_worker_and_rejects_mismatches(self):
+        self.pair(self.app / "translation-pairs", "en-tr")
+        rt = self.app / "translation-runtime-v1"
+        self.exe(rt / "bin/python3", """import json,sys
+for i,line in enumerate(sys.stdin):
+    j=json.loads(line)
+    assert j["live"] and j["testDevice"]=="gpu"
+    assert j["source"]=="en" and j["target"]=="tr"
+    device="cpu" if j["text"]=="mismatch" else "cuda"
+    print(json.dumps(dict(translated=str(i)+j["text"],device=device)),flush=True)
+""")
+        (rt / ".hex-ready").touch()
+        job=dict(engine="argos",source="en",target="tr",testDevice="gpu",text="one")
+        samples=["one","two","three"]
+        result=self.api("translate-text",liveSamples=samples,**job)
+        self.assertEqual(result["device"],"cuda")
+        self.assertEqual(result["translations"],["0one","1two","2three"])
+        self.assertEqual(len(result["sampleMs"]),3)
+        bad=self.api("translate-text",400,liveSamples=["one","mismatch","three"],**job)
+        self.assertIn("2 / 3",bad["error"])
+        for invalid in [None,"abc",[],["a","b"],["a","b"," "],["a","b","x"*161]]:
+            self.api("translate-text",400,liveSamples=invalid,**job)
+        for engine in ("local","cloud","offline"):
+            self.api("translate-text",400,liveSamples=samples,**{**job,"engine":engine})
+        preset="en/tr/argos/gpu"
+        self.api("preferences",settings={"captionPreset":preset})
+        for invalid in ("en/tr/local/cpu","en/tr/argos/unknown","en/en/nllb/gpu","bad/tr/nllb/cpu"):
+            self.api("preferences",400,settings={"captionPreset":invalid})
+        self.assertEqual(self.api("setup")["settings"]["captionPreset"],preset)
+        self.api("preferences",settings={"captionPreset":""})
+
     def test_gpu_contract(self):
         self.pair(self.app / "translation-pairs", "de-en")
         rt = self.app / "translation-runtime-v1"

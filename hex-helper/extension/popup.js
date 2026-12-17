@@ -109,7 +109,7 @@ function models(){
  const hardware=opt.compute==="cpu"?"CPU":kinds.length?kinds.map(k=>k==="Auto"?"Whisper CLI":k).join(" / "):info.cpu?t("CPU only","Yalnız CPU"):t("No runtime","Motor eksik");
  $("hardware").textContent=hardware;
  $("hardware").title=t("Installed programs. Active GPU is checked on the first caption.","Kurulu motorlar. Etkin GPU ilk altyazıda kontrol edilir.");
- if(info.version&&info.version!=="0.12.4")$("route").textContent=t("Restart engine · ","Motoru yeniden başlat · ")+info.version+" → 0.12.4";
+ if(info.version&&info.version!=="0.12.5")$("route").textContent=t("Restart engine · ","Motoru yeniden başlat · ")+info.version+" → 0.12.5";
  const installed=["argos","nllb","madlad"].filter(k=>found[k]);
  const service=opt.translator==="desktop"?info.captionTranslator||"offline":opt.translator;
  const auto=service==="offline", direct=service==="whisper";
@@ -168,7 +168,7 @@ function draw(){
  inputTitle:t("Caption source","Altyazı kaynağı"),
  grantNote:t("Other apps and notifications on this output can also be transcribed. No microphone. Switching tabs stops access.","Bu çıkıştaki diğer uygulamalar ve bildirimler de yazıya dökülebilir. Mikrofon açılmaz. Sekme değiştirince erişim biter."),
  allow:t("Allow computer audio once","Bilgisayar sesine bir kez izin ver"),
- computeTitle:t("Speech device","Ses cihazı"),sub:t("Video captions","Video altyazıları")+" · 0.12.4",speechTitle:t("Speech engine","Ses motoru"),sourceTitle:t("Spoken language","Konuşma dili"),
+ computeTitle:t("Speech device","Ses cihazı"),sub:t("Video captions","Video altyazıları")+" · 0.12.5",speechTitle:t("Speech engine","Ses motoru"),sourceTitle:t("Spoken language","Konuşma dili"),
  delayTitle:t("Playback delay","Oynatma gecikmesi"),targetTitle:t("Target languages","Hedef diller")+" · "+opt.targets.length+"/6",
  original:t("Original only","Sadece özgün"),keepText:t("Also show the original","Özgün metni de göster"),
  translatorTitle:t("Translation engine","Çeviri motoru"),save:t("Save","Kaydet")
@@ -200,12 +200,39 @@ function draw(){
  options("translator",[["desktop",t("AI Market · Desktop","AI Market · Masaüstü")],["offline",t("Automatic · Offline","Otomatik · Çevrimdışı")],["whisper",t("Whisper → English","Whisper → İngilizce")],["argos","Argos Translate"],["nllb","NLLB 600M"],["madlad","MADLAD 400"],["local",t("Desktop model · Jan / local API","Masaüstü modeli · Jan / yerel API")]],opt.translator);
  models();paint(state)
 }
+function marketPreset(){
+ const parts=info?.captionPreset?.split("/")||[];
+ const [from,to,engine,device]=parts;
+ if(parts.length!==4||!sources().includes(from)||!targets().includes(to)||from===to||
+    !["argos","nllb","madlad"].includes(engine)||!["gpu","cpu"].includes(device))return null;
+ return {sourceLanguage:from,targets:[to],keep:false,translator:engine,translationCompute:device}
+}
+function selected(preset){
+ return preset&&opt.sourceLanguage===preset.sourceLanguage&&opt.targets.length===1&&
+  opt.targets[0]===preset.targets[0]&&!opt.keep&&opt.translator===preset.translator&&opt.translationCompute===preset.translationCompute
+}
+const madladPreset={speech:"smart",compute:"auto",sourceLanguage:"en",targets:["tr"],keep:false,translator:"madlad",translationCompute:"gpu",lead:10,performance:"performance",modelKey:"auto",englishKey:"auto"};
 function paint(s){
  state=s||{};const on=!!state.active;
+ const preset=marketPreset(),market=$("marketPreset");
+ market.hidden=on||!preset;
+ if(preset){
+  const from=preset.sourceLanguage,to=preset.targets[0],engine=preset.translator;
+  const found=info.translation;
+  const available=engine==="argos"?found?.pairs?.includes(from+"-"+to):found?.[engine];
+  market.disabled=busy||!available;
+  market.textContent=(selected(preset)?"✓ ":"")+"AI Market · "+(from+" → "+to+" · "+engine+" · "+preset.translationCompute).toUpperCase()+(available?"":t(" · Missing"," · Eksik"));
+  market.setAttribute("aria-pressed",String(selected(preset)))
+ }
  $("madladGpu").hidden=on||!info?.translation?.madlad;
  $("madladGpu").disabled=busy;
- $("progressLine").hidden=!on||!opt.targets.length;
- $("progressLine").textContent=t("Pending ","Bekleyen ")+(state.waiting||0)+t(" · Incomplete "," · Eksik ")+(state.skipped||0);
+ $("madladGpu").setAttribute("aria-pressed",String(selected(madladPreset)&&opt.lead===10&&opt.performance==="performance"));
+ const service=opt.translator==="desktop"?info?.captionTranslator||"offline":opt.translator;
+ const names={argos:"Argos",nllb:"NLLB",madlad:"MADLAD",whisper:"Whisper → EN",offline:t("Auto","Otomatik"),local:t("Local API","Yerel API")};
+ $("captionInfo").hidden=!on||!opt.targets.length;
+ $("textRoute").textContent=t("Translation · ","Çeviri · ")+(names[service]||service)+(["whisper","local"].includes(service)?"":" · "+(opt.translationCompute==="auto"?t("Auto","Otomatik"):opt.translationCompute.toUpperCase()));
+ $("progressLine").textContent=t("Translated ","Çevrilen ")+(state.translated||0)+t(" · Pending "," · Bekleyen ")+(state.waiting||0)+t(" · Incomplete "," · Eksik ")+(state.skipped||0);
+ $("lastTranslation").textContent=state.lastTranslation?t("Last · ","Son · ")+state.lastTranslation:"";
  $("presetHelp").textContent=on?t("Stop to change settings","Ayarlar için durdur"):t("CPU translation · 10 s","CPU çevirisi · 10 sn");
  if(on&&state.backend?.includes(" · GPU · "))$("hardware").textContent="GPU · "+state.backend.split(" · GPU · ").pop();
  else if(on&&state.backend?.includes(" · CPU"))$("hardware").textContent="CPU";
@@ -232,7 +259,7 @@ function paint(s){
  $("toggle").textContent=on?t("Stop captions","Altyazıyı durdur"):t("Start captions","Altyazıyı başlat");$("toggle").className=on?"off":"";
  for(const e of document.querySelectorAll("#main section button,#main section select,#main section input"))e.disabled=on||busy;
  $("add").disabled=on||busy||opt.targets.length>=6;
- const stale=info?.version&&info.version!=="0.12.4";
+ const stale=info?.version&&info.version!=="0.12.5";
  const standalone=opt.route==="tracks";
  $("toggle").disabled=busy||!tab||(!on&&!standalone&&(!info||stale));
  $("save").disabled=busy||on||!state.count||!info;
@@ -243,7 +270,7 @@ function paint(s){
  const issue=linkError?(linkError==="DESKTOP_OFF"?
   t("Open Hex Helper and retry. If it stays offline, run the command below.","Hex Helper’ı açıp yeniden bağlan. Bağlantı kurulamazsa aşağıdaki komutu çalıştır."):
   linkError==="DESKTOP_PAIR"?t("Reload this extension and retry.","Eklentiyi yenileyip tekrar bağlan."):
-  linkError==="UPDATE"?t("Update Hex Helper to 0.12.4.","Hex Helper’ı 0.12.4 sürümüne güncelle."):linkError):"";
+  linkError==="UPDATE"?t("Update Hex Helper to 0.12.5.","Hex Helper’ı 0.12.5 sürümüne güncelle."):linkError):"";
  if(on&&state.kind==="tracks"&&opt.targets.length&&opt.translator!=="local"){
   $("hint").textContent=t("Player tracks first. Missing languages need a text translator.","Önce oynatıcı altyazıları kullanılır. Eksik diller için metin çevirisi gerekir.")
  }
@@ -257,7 +284,7 @@ async function allowOnce(event){
  busy=true;problem="";paint(state);
  try{
   const link=await globalThis.HexTransport.desktop();
-  if(link.info.version!=="0.12.4")throw Error("UPDATE");
+  if(link.info.version!=="0.12.5")throw Error("UPDATE");
   const {permit}=await link.send({op:"permit"});
   if(!permit)throw Error("DESKTOP_OFF");
   paint(await message("allowSystem",{permit,sessionKey}))
@@ -303,7 +330,8 @@ async function init(){
  $("speech").onchange=e=>change({speech:e.target.value});
  $("source").onchange=e=>change({sourceLanguage:e.target.value});
  $("transDevice").onchange=e=>change({translationCompute:e.target.value});
- $("madladGpu").onclick=()=>change({speech:"smart",compute:"auto",sourceLanguage:"en",targets:["tr"],keep:false,translator:"madlad",translationCompute:"gpu",lead:10,performance:"performance",modelKey:"auto",englishKey:"auto"});
+ $("marketPreset").onclick=()=>{const preset=marketPreset();if(preset&&!state.active&&!busy)change(preset)};
+ $("madladGpu").onclick=()=>change(madladPreset);
  $("balanced").onclick=()=>change({speech:"smart",compute:"auto",performance:"light",modelKey:"auto",englishKey:"auto",translator:"offline",translationCompute:"cpu",lead:10});
  $("translator").onchange=e=>change({translator:e.target.value});
  $("keep").onchange=e=>change({keep:e.target.checked});

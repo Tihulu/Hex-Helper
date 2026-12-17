@@ -71,11 +71,17 @@
         <div class="paperHead">
           <h1 data-tr="Transkript">Transcript</h1><span id="count"></span><div class="spacer"></div>
           <button id="filter" data-tip="Bookmarks only|Sadece işaretler"><i data-icon="flag"></i></button>
-          <button id="find" data-tip="Find text|Metinde ara"><i data-icon="search"></i></button>
+          <button id="find" aria-controls="findBar" aria-expanded="false" aria-keyshortcuts="Control+f Meta+f" data-tip="Find text (Ctrl/⌘ F)|Metinde ara (Ctrl/⌘ F)"><i data-icon="search"></i></button>
           <button id="copy" data-tip="Copy transcript|Metni kopyala"><i data-icon="copy"></i></button>
           <button id="follow" class="on" data-tip="Auto-scroll|Otomatik kaydır"><i data-icon="down"></i></button>
         </div>
-        <input id="search" type="search" hidden data-ph="Filter transcript…|Metinde ara…">
+        <div id="findBar" hidden>
+          <input id="search" type="search" data-tip="Filter transcript|Metinde ara" data-ph="Filter transcript…|Metinde ara…">
+          <span id="matchPosition" role="status"></span>
+          <button id="prevMatch" data-tip="Previous line (Shift+Enter)|Önceki satır (Shift+Enter)">↑</button>
+          <button id="nextMatch" data-tip="Next line (Enter)|Sonraki satır (Enter)">↓</button>
+          <button id="closeFind" data-tip="Close search (Esc)|Aramayı kapat (Esc)">×</button>
+        </div>
         <div id="sheet" tabindex="0">
           <div id="empty">
             <div class="emptyIcon"><i data-icon="lines"></i></div>

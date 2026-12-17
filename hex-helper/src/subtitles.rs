@@ -161,6 +161,14 @@ pub fn installed(dir: &Path) -> V {
         "argos":!pairs.is_empty(),"pairs":pairs,"nllb":package&&nllb||crate::neural::python().is_some()&&crate::neural::model("nllb").is_some(),"madlad":package&&madlad||crate::neural::python().is_some()&&crate::neural::model("madlad").is_some()})
 }
 
+// Only local, explicitly tested routes may be shared with a browser.
+pub fn valid_caption_preset(value: &str) -> bool {
+    if value.is_empty() { return true; }
+    let parts: Vec<_> = value.split('/').collect();
+    matches!(parts.as_slice(), [from, to, "argos" | "madlad" | "nllb", "cpu" | "gpu"]
+        if from != to && has(SOURCES, from) && has(TARGETS, to))
+}
+
 pub fn capabilities(cfg: &V) -> V {
     let mut inv = media::inventory();
     // Only advertise direct translation for the model the decoder would select.
@@ -176,7 +184,7 @@ pub fn capabilities(cfg: &V) -> V {
         "name":plain(m.s("name"),120),"key":m["key"],"cpu":m["cpu"],"gpu":m["gpu"],"english":m["english"]
     })).collect();
     json!({"models":models,"modelKey":media::model_key(cfg.s("mediaModel")),
-      "englishKey":media::model_key(cfg.s("englishModel")),"captionTranslator":cfg.s("captionTranslator"),
+      "englishKey":media::model_key(cfg.s("englishModel")),"captionTranslator":cfg.s("captionTranslator"),"captionPreset":cfg.s("captionPreset"),
       "version":VERSION,"speech":cfg["speech"],"language":cfg["language"],"compute":cfg["compute"],"performance":cfg["performance"],"hex":media::hex().is_some(),
       "media":inv["models"].rows().iter().any(|m|m.yes("cpu")||m.yes("gpu")),
       "translation":inv["translation"],"accelerators":inv["accelerators"],"cpu":inv["whisperCPU"],"cudaWorker":inv["cudaWorker"],"localModel":cfg.req("model").is_ok(),"sources":SOURCES,"targets":TARGETS})
@@ -629,11 +637,13 @@ impl Translator {
             }
             self.live.device.clear();
             self.live.issue=None;
+            let started = Instant::now();
             match self.translate(&job,to,&mut english) {
                 Ok((text,engine)) => {
                     let mut event=json!({"event":"translation","id":job.id,"target":to,"text":text,"engine":engine});
                     if !self.live.device.is_empty() && matches!(engine,"argos"|"nllb"|"madlad"|"whisper_argos"){
                         event["device"]=json!(self.live.device);
+                        event["translationMs"]=json!(started.elapsed().as_millis());
                     }
                     if out.send(&event).is_err(){
                         return;
@@ -976,6 +986,16 @@ pub fn translate_text(h: &crate::providers::Hub, a: &V) -> Result<V> {
     } else { a.req("source")? };
     let to = a.req("target")?;
     ensure!((from == "auto" && chat || has(SOURCES,from)) && has(TARGETS,to), "Unsupported language");
+    let samples = a.get("liveSamples").map(|v|
+        v.as_array().context("Expected an array of live caption samples")
+    ).transpose()?;
+    if let Some(lines) = samples {
+        ensure!(matches!(service,"argos"|"nllb"|"madlad") && from != to
+            && matches!(a.s("testDevice"),"cpu"|"gpu")
+            && lines.len()==3 && lines.iter().all(|v|v.as_str().is_some_and(|s|
+                !s.trim().is_empty() && s.chars().count()<=160)),
+            "Live checks require three short samples and a specific local model and device");
+    }
     if service == "cloud" {
         ensure!(crate::providers::cloud(a.s("provider")) && a.yes("allowCloud"),
             "Approve the cloud translation destination first");
@@ -1011,6 +1031,21 @@ pub fn translate_text(h: &crate::providers::Hub, a: &V) -> Result<V> {
                 ensure!(idx >= assets.profiles.len() || worker.legacy.is_some(),
                     "Device test requires a compatible direct runtime");
                 worker.legacy = None;
+            }
+            if let Some(lines) = samples {
+                // Use the caption protocol and one resident model, including its cold start.
+                worker.live = true;
+                let mut times = Vec::new();
+                let mut results = Vec::new();
+                for (i, line) in lines.iter().enumerate() {
+                    let begin = if i==0 { started } else { Instant::now() };
+                    let answer = worker.request(from,to,line.as_str().unwrap(),&cancel)
+                        .map_err(|e|failure(anyhow!("{} / 3 · {e}",i+1)))?;
+                    times.push(begin.elapsed().as_millis());
+                    results.push(answer);
+                }
+                return Ok(json!({"text":results[0],"translations":results,"sampleMs":times,
+                    "engine":kind,"device":worker.device,"totalMs":started.elapsed().as_millis()}));
             }
             let mut remaining=text;
             let mut output=Vec::new();

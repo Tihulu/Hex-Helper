@@ -71,7 +71,13 @@ body{width:384px}header{gap:6px}header img{width:26px;height:26px}
 #offsetRead{font-size:13px;font-weight:650;color:#9cefd6;font-variant-numeric:tabular-nums}
 #timingReset{padding:3px 8px;font-size:12px}#modelPanel .bar{justify-content:space-between}
 #englishOnly{color:#8fe5c8}footer{position:sticky;bottom:0;background:#10141c;border-top:1px solid #2b3646}
-#progressLine{padding:5px 0;color:#83ead1;font-variant-numeric:tabular-nums}
+#progressLine{padding:5px 0;color:#83ead1;font-size:12px;font-variant-numeric:tabular-nums}
+#captionInfo{margin:6px 0;padding:7px 10px;background:#141e29;border:1px solid #293849;border-radius:9px;font-size:12px;line-height:1.55}
+#lastTranslation{color:#bacbdd;overflow-wrap:anywhere}
+#marketPreset,#madladGpu{width:100%;margin-top:5px;font-size:12px;padding:7px}
+#marketPreset{background:#1c3536;border-color:#345956;color:#91ecd4}
+#marketPreset[aria-pressed=true],#madladGpu[aria-pressed=true]{border-color:#76dfc2;color:#91ecd4}
+#captionInfo[hidden],#marketPreset[hidden],#madladGpu[hidden]{display:none}
 #translation .bar{margin:6px 0 0;flex-wrap:wrap}#presetHelp{color:#aab8ca;font-size:11px}
 #translation [hidden]{display:none}#main{padding-bottom:6px}footer{z-index:5}
 </style><link rel="stylesheet" href="appearance.css"></head>
@@ -100,8 +106,9 @@ body{width:384px}header{gap:6px}header img{width:26px;height:26px}
 <code id="repair" hidden>~/.local/bin/hex-helper browser-repair</code>
 <button id="otherSource" aria-controls="grant" hidden></button>
 <aside id="grant" hidden><p id="grantNote"></p><button id="allow" disabled></button></aside>
-<div id="progressLine" hidden></div>
-<button id="madladGpu" hidden style="width:100%">EN → TR · MADLAD 400 · GPU · 10 s</button>
+<div id="captionInfo" hidden><div id="textRoute"></div><div id="progressLine"></div><div id="lastTranslation"></div></div>
+<button id="marketPreset" hidden></button>
+<button id="madladGpu" hidden>EN → TR · MADLAD 400 · GPU · 10 s</button>
 <section id="inputRow"><label id="inputTitle" class="label" for="input"></label><select id="input"></select></section>
 <section class="row" id="speechRow"><label><span id="speechTitle"></span><select id="speech"></select></label>
 <label><span id="sourceTitle"></span><select id="source"></select></label></section>

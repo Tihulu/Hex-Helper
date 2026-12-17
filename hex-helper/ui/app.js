@@ -166,7 +166,7 @@ function resetSession(){
  studioReset();
  rows=[];seq=0;session=null;marking=false;following=true;edit++;
  $("response").hidden=true;report="";set("result","");$("question").value="";
- $("search").value="";$("search").hidden=true;
+ $("search").value="";$("findBar").hidden=true;$("find").setAttribute("aria-expanded","false");
  $("filter").classList.remove("on");$("follow").classList.add("on");
  $("rail").scrollTop=0;document.body.classList.remove("showRail","showPanel");
  $("sheet").scrollTop=0;tab(false);renderRows()
@@ -199,19 +199,40 @@ async function readPage(){
 }
 const fold=text=>text.toLowerCase().replaceAll("i\u0307","i");
 const visibleRows=()=>rows.filter(r=>(!marking||r.kind==="mark")&&fold(r.text).includes(fold(val("search"))));
-function scrollDown(){if(following)$("sheet").scrollTop=$("sheet").scrollHeight}
+let matchIndex=0,displayWords=0;
+function moveMatch(step=0,scroll=true){
+ const body=$("rows"),total=val("search")?body.childElementCount:0;
+ body.children[matchIndex]?.classList.remove("currentMatch");
+ matchIndex=total?(matchIndex+step+total)%total:0;
+ set("matchPosition",val("search")?(total?matchIndex+1:0)+" / "+total:"");
+ $("prevMatch").disabled=$("nextMatch").disabled=total<2;
+ if(total){
+  const node=body.children[matchIndex];
+  node.classList.add("currentMatch");
+  if(scroll)node.scrollIntoView({block:"center"})
+ }
+}
+function findTranscript(open){
+ $("findBar").hidden=!open;$("find").setAttribute("aria-expanded",String(open));
+ if(open){$("search").focus();$("search").select?.();return}
+ $("search").value="";renderRows();render();$("find").focus()
+}
+function scrollDown(){if(following&&!val("search"))$("sheet").scrollTop=$("sheet").scrollHeight}
 function renderRows(fresh){
  const body=$("rows"),q=fold(val("search"));
- if(!fresh)body.replaceChildren();
+ if(!fresh){body.replaceChildren();matchIndex=0;displayWords=0}
  for(const r of fresh||rows){
   if(marking&&r.kind!=="mark"||!fold(r.text).includes(q))continue;
+  if(r.kind==="speech")displayWords+=r.text.match(/\S+/g)?.length||0;
   const node=el("div",null,"row "+r.kind);node.dataset.seq=r.seq;
   if(session?.source!=="file")node.append(el("time",clock(r.start)));
   node.append(el("span",(r.kind==="mark"?"★  ":"")+r.text));
   body.append(node)
  }
- const words=rows.reduce((n,r)=>n+(r.kind==="speech"?r.text.split(/\s+/).length:0),0);
- set("count",words.toLocaleString()+" "+tr(words===1?"word":"words","kelime"));
+ set("count",displayWords.toLocaleString()+" "+tr(displayWords===1?"word":"words","kelime"));
+ moveMatch(0,!fresh);
+ $("filter").setAttribute("aria-pressed",String(marking));
+ $("copy").setAttribute("aria-label",q||marking?tr("Copy matching lines","Eşleşen satırları kopyala"):tr("Copy transcript","Metni kopyala"));
  $("copy").disabled=!body.childElementCount;
  scrollDown()
 }
@@ -624,12 +645,24 @@ function bind(){
  action("rightToggle",()=>{document.body.classList.toggle("showPanel");document.body.classList.remove("showRail")});
  action("compact",()=>{document.body.classList.remove("showPanel","showRail");document.body.classList.toggle("focus");$("compact").classList.toggle("on");scrollDown()});
  document.addEventListener("keydown",ev=>{
-  if(ev.key==="Escape"&&!$("modal").open&&!$("creator").open){
+  if($("modal").open||$("creator").open||ev.defaultPrevented||ev.isComposing)return;
+  if((ev.ctrlKey||ev.metaKey)&&!ev.altKey&&!ev.shiftKey&&ev.key.toLowerCase()==="f"&&view&&
+     (ev.target===$("search")||!ev.target.closest?.("input,textarea,select,[contenteditable=true]"))){
+   ev.preventDefault();findTranscript(true);return
+  }
+  if(ev.key==="Escape"){
+   if(!$("findBar").hidden){ev.preventDefault();findTranscript(false);return}
    document.body.classList.remove("showPanel","showRail","focus");$("compact").classList.remove("on")
   }
  });
  action("filter",()=>{marking=!marking;$("filter").classList.toggle("on",marking);renderRows();render()});
- action("find",()=>{$("search").hidden=!$("search").hidden;$("search").value="";if(!$("search").hidden)$("search").focus();renderRows();render()});
+ action("find",()=>findTranscript($("findBar").hidden));
+ action("closeFind",()=>findTranscript(false));
+ action("nextMatch",()=>moveMatch(1));
+ action("prevMatch",()=>moveMatch(-1));
+ $("search").onkeydown=e=>{
+  if(e.key==="Enter"&&!e.isComposing){e.preventDefault();moveMatch(e.shiftKey?-1:1)}
+ };
  $("search").oninput=()=>{renderRows();render()};
  action("follow",()=>{following=!following;$("follow").classList.toggle("on",following);scrollDown()});
  action("copy",()=>clipboard(visibleRows().map(r=>r.text).join("\n")));

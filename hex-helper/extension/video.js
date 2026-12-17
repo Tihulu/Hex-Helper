@@ -11,7 +11,8 @@
  const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  const tell=(text,bad=false)=>{message=text;error=bad};
  const status=()=>({active:!!session,count:cues.length,message,error,language:lastLanguage,
-    options:session?.opt,backend:session?.backend,phase:session?.phase||"off",
+    options:session?.opt,backend:session?.backend,
+    translated:session?.translated||0,lastTranslation:session?.lastTranslation,phase:session?.phase||"off",
     drm:!!session?.drm,kind:session?.kind,sessionKey:session?.sessionKey,
     canSystem:!!(session?.alt||session?.noSignal)&&session.kind!=="monitor",waiting:session?.waiting?.size||0,skipped:session?.skipped||0,warning:session?.warning});
  const pageKey=()=>location.origin+location.pathname+"?"+(new URL(location.href).searchParams.get("v")||"");
@@ -268,11 +269,16 @@
    s.warning=translationWarning(r);
    c.partial=!!s.warning;
    s.translator=[...c.engines].join(" · ");
+   if(c.values.size){
+    s.translated=(s.translated||0)+1;
+    s.lastTranslation=[s.translator,Number.isFinite(c.translationMs)?c.translationMs+" ms":""].filter(Boolean).join(" · ")
+   }
    if(s.warning)s.skipped=(s.skipped||0)+1;
    format(s,c)
   }else if(r.text&&s.opt.targets.includes(r.target)){
    const names={whisper:"Whisper",whisper_argos:"Whisper + Argos",argos:"Argos",nllb:"NLLB",madlad:"MADLAD",local:t("Desktop","Masaüstü")};
    c.engines.add((names[r.engine]||t("Translated","Çevrildi"))+" → "+r.target.toUpperCase()+(r.device?" · "+r.device.toUpperCase():""));
+   if(Number.isFinite(r.translationMs))c.translationMs=(c.translationMs||0)+r.translationMs;
    c.values.set(r.target,r.text);format(s,c)
   }
  }

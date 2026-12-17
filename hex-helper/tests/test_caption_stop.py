@@ -110,6 +110,55 @@ class CaptionStop(unittest.TestCase):
         finally:
             conn.close()
 
+    def test_caption_preset_flatpak(self):
+        # Exercise the desktop preference and the restricted browser connection.
+        conn = json.loads((self.home/"run/hex-helper-run/engine.json").read_text())
+        http_conn = http.client.HTTPConnection("127.0.0.1",conn["port"],timeout=6)
+        preset = "en/tr/madlad/gpu"
+        try:
+            http_conn.request("POST","/api/preferences",
+                json.dumps({"settings":{"captionPreset":preset}}),
+                {"Authorization":"Bearer "+conn["token"],"Content-Type":"application/json"})
+            response = http_conn.getresponse()
+            self.assertEqual(response.status,200)
+            self.assertEqual(json.loads(response.read())["captionPreset"],preset)
+        finally:
+            http_conn.close()
+        root=self.home/".local/share/jarvis/hex-helper"
+        model=root/"translator-models/madlad400-3b-mt"
+        model.mkdir(parents=True)
+        for name in ("config.json","model.safetensors","tokenizer.json"):
+            (model/name).touch()
+        runtime=root/"neural-runtime-v1"
+        py=runtime/"bin/python3"
+        py.parent.mkdir(parents=True)
+        (runtime/".hex-ready").touch()
+        py.write_text("#!"+sys.executable+"\n"+"""import json,sys
+for line in sys.stdin:
+    job=json.loads(line)
+    assert job['live'] and job['testDevice']=='gpu' and job['target']=='tr'
+    print(json.dumps({'translated':'Merhaba','device':'cuda'}),flush=True)
+""")
+        py.chmod(0o700)
+        info=self.request("hello")["info"]
+        self.assertEqual(info["captionPreset"],preset)
+        self.assertTrue(info["translation"]["madlad"])
+        src,to,model,device=info["captionPreset"].split("/")
+        sid=self.request("start",input="tracks",sourceLanguage=src,
+                         targets=[to],translator=model,translationCompute=device)["session"]
+        for n in range(1,20):
+            self.request("cue",session=sid,id=n,text="Hello",language="en")
+            frames=[]
+            for _ in range(5):
+                frames.extend(self.request("poll",session=sid)["frames"])
+                if any(f.get("done") for f in frames):break
+            self.assertEqual(frames[1]["engine"],"madlad")
+            self.assertEqual(frames[1]["device"],"cuda")
+            self.assertGreaterEqual(frames[1]["translationMs"],0)
+            self.assertEqual(frames[1]["text"],"Merhaba")
+            self.assertEqual(frames[-1]["missing"],[])
+        self.assertTrue(self.request("close",session=sid)["closed"])
+
     def pid(self):
         def new_worker():
             pids = {int(f.name.split("-")[-1]) for f in self.home.glob("worker-*")}
