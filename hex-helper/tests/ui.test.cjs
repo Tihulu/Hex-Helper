@@ -21,6 +21,7 @@ class View {
   setAttribute(key,value){this[key]=value}
   showModal(){this.open=true}
   close(){this.open=false}
+  dispatchEvent(e){this["on"+e.type]?.(e)}
   focus(){}
   scrollIntoView(){}
 }
@@ -35,6 +36,8 @@ const session={id:"aa",title:"Laboratuvar",path:"/test/Lab.txt",created:900,sour
 const settings={folder:"/test",title:"",mode:"auto",device:"",ui:"en",model:"m",
                 language:"",port:1337,stt:"",fmt:"txt",timestamps:true};
 const handlers={
+ catalog:()=>Array.from({length:11},(_,i)=>({id:"model-"+i,label:"Model "+i,embedding:i===10})),
+ "translate-text":a=>({text:"Translated "+a.text,engine:a.engine,source:a.source}),
  connections:()=>({accounts:{profiles:[],pending:[],cli:[],tools:{},errors:{}},runtime:{running:false,installed:{}}}),
  prepare:args=>({...args,count:1,calls:1}),
  compose:()=>({ticket:"temp"}),
@@ -57,7 +60,7 @@ const handlers={
 const pip={closed:false,document:{documentElement:{},head:new View(),body:new View(),createElement:t=>new View(t)},
            close(){this.closed=true},addEventListener(){}};
 const context=vm.createContext({
- AbortController,location:{hash:"#fake",origin:"http://127.0.0.1:1234"},
+ Event,AbortController,location:{hash:"#fake",origin:"http://127.0.0.1:1234"},
  navigator:{clipboard:{writeText:async text=>writes.push(text)}},
  document:{getElementById:key=>fields[key],body:new View(),documentElement:{},createElement:t=>new View(t),
            querySelectorAll:()=>[],addEventListener(){}},
@@ -78,9 +81,15 @@ const evaluate=s=>vm.runInContext(s,context);
  evaluate(source("../extension/appearance.js"));
  evaluate(source("studio.js"));
  evaluate(source("market.js"));
+ evaluate(source("workspace.js"));
  await evaluate(source("app.js").replace(/init\(\)\.catch.*$/m,"init()"));
  assert.equal(fields.stage.textContent,"New session");
  assert(!requests.includes("start"));
+ await fields.discover.onclick();
+ assert.equal(fields.modelChoices.options.length,12);
+ fields.modelChoices.value="model-8";fields.modelChoices.onchange();
+ assert.equal(fields.model.value,"model-8");
+ fields.model.value="m";await evaluate("saveQueue");requests.splice(requests.indexOf("catalog"),1);
  await fields.lang.onclick();
  assert.equal(fields.stage.textContent,"Yeni oturum");
  fields.title.value="Laboratuvar";
@@ -230,5 +239,25 @@ const evaluate=s=>vm.runInContext(s,context);
  assert.equal(evaluate("maker.intent"),"web");
  assert(fields.researchBox.open);
  assert(!requests.includes("research"));
+ // The desktop queue runs two selected media paths serially and exports each.
+ handlers.start=a=>current={id:"aa",state:"done",path:a.file};
+ entries=[{seq:1,start:0,kind:"speech",text:"A transcribed sentence"}];
+ await evaluate("openBatch()");
+ const batch=fields.content.children;
+ const paths=batch.find(n=>n.children.some(c=>c.nodeName==="textarea")).children[0];
+ paths.value="/test/first.mp4\n/test/second.wav";
+ const start=batch.find(n=>n.nodeName==="button"&&["Start queue","Kuyruğu başlat"].includes(n.textContent));
+ const startCount=sent.filter(([op])=>op==="start").length;
+ const exportCount=sent.filter(([op])=>op==="publish-file").length;
+ await start.click();
+ assert.equal(sent.filter(([op])=>op==="start").length-startCount,2);
+ assert.equal(sent.filter(([op])=>op==="publish-file").length-exportCount,6);
+ assert.deepEqual(sent.filter(([op])=>op==="start").slice(-2).map(([,a])=>a.file),["/test/first.mp4","/test/second.wav"]);
+ await evaluate("openTranslation()");
+ const trans=fields.content.children;
+ const areas=trans.filter(n=>n.children.some(c=>c.nodeName==="textarea")).map(n=>n.children[0]);
+ areas[0].value="Günaydın";
+ await trans.find(n=>n.nodeName==="button"&&["Translate text","Metni çevir"].includes(n.textContent)).click();
+ assert.equal(areas[1].value,"Translated Günaydın");
  console.log("UI logic OK");
 })().catch(err=>{console.error(err);process.exitCode=1});
