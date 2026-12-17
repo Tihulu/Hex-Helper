@@ -104,7 +104,7 @@ To check lifecycle behavior on Linux after a debug build, run `python3 tests/tes
 
 ## Caption appearance
 
-Select **Aa Style** (Turkish **Aa Görünüm**) in the extension, even while the video is playing. Use **Cinema**, **High contrast** or **Reset**. Adjust font, bold weight, outline or shadow, size (10–44 pt), text and box colors, their independent opacity and the bottom offset. At zero background opacity the video shows through. Automatic sizing follows the video width. Very long cues may shrink to fit the visible player. Desktop captions have the same appearance options via **Session → Aa · Caption style** or the floating **Aa** button. Move the floating window directly to reposition it. The desktop and each browser profile save styles separately. Style changes keep the current session running and leave plain text and SRT exports unchanged.
+Select **Aa Style** in the extension, even while the video is playing. Use **Cinema**, **High contrast** or **Reset**. Adjust font, bold weight, outline or shadow, size (10–44 pt), text and box colors, their independent opacity and the bottom offset. At zero background opacity the video shows through. Automatic sizing follows the video width. Very long cues may shrink to fit the visible player. Desktop captions have the same appearance options via **Session → Aa · Caption style** or the floating **Aa** button. Move the floating window directly to reposition it. The desktop and each browser profile save styles separately. Style changes keep the current session running and leave plain text and SRT exports unchanged.
 
 ### Video and language settings
 

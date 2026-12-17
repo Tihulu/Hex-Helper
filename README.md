@@ -2,49 +2,49 @@
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
 
-## Linux x86_64 · Tek komutla kurulum
+## Linux x86_64 · One-line installation
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install.sh | bash
 ```
 
-Önce açık kaydı bitir, altyazıları kaydet ve durdur. Betik kodu doğrular ve kullanıcı hesabında derler. Sistem paketlerini değiştirmez. Bash, curl, tar, xz, sha256sum ve C derleyicisi gerekir. Mevcut ses modeli korunur. CMake ve C++ varsa ilk kurulumda Whisper ve küçük bir model de hazırlanır. Kurulumdan sonra `brave://extensions` üzerinden Hex Helper’ı yeniden yükle ve video sekmesini yenile. İlk kurulumda geliştirici modunu açıp paketlenmemiş eklenti klasörünü seç.
+Finish any recording, save your captions and stop caption sessions before upgrading. The script verifies the source code and builds the application in your user account without changing system packages. Bash, curl, tar, xz, sha256sum and a C compiler are required. Existing speech models are preserved. If CMake and a C++ compiler are available, the first installation also prepares Whisper and a small starter model. After installation, reload Hex Helper at `brave://extensions` and refresh the video tab. For the first installation, enable Developer mode and load the unpacked extension directory.
 
-**Aa Görünüm** ile yazı tipini, puntoyu, kalınlığı, gölgeyi veya konturu, renkleri, yazı ve arka plan opaklığını ve videodaki konumu ayarla. Masaüstünde **Aa · Altyazı görünümü** veya yüzen pencerede **Aa** düğmesini kullan. Kısa ağ kesintilerinde daha fazla tampon için **10 sn** seçeneğini dene.
+Use **Aa Style** to adjust the typeface, font size, weight, text shadow or outline, colors, separate text and background opacity, and position on the video. On the desktop, choose **Session → Aa · Caption style** or use **Aa** in the floating caption window. Try **10 sec** for additional buffering during short network interruptions.
 
-## İngilizce altyazıda GPU kurulumu
+## GPU setup for English captions
 
-Eski sürümde **CPU · GPU unavailable · Auto · runtime failed** gördüysen önce altyazıları durdur, kayıtlarını kaydet ve şu komutu çalıştır.
+If an older version reports **CPU · GPU unavailable · Auto · runtime failed**, stop captions, save your recordings and run:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install.sh | HEX_HELPER_BUILD_GPU=1 bash
 ```
 
-Betik kurulu modelleri korur ve yerel motoru Türkçe → İngilizce ayarlarıyla dener. Çalışan GPU motoru varsa derlemeyi atlar. Gerekirse uyumlu CUDA araçlarını, ardından Vulkan'ı dener. Derleme için Make ve C++ gerekir. CMake yoksa doğrulanmış geçici bir kopyasını kullanır. Ekran kartı sürücüsünü değiştirmez. Bu işlem birkaç dakika sürebilir.
+The installer preserves existing models and tests the local engine with Turkish-to-English settings. It skips compilation when a working GPU backend is available. If necessary, it tries compatible CUDA tools followed by Vulkan. Building requires Make and a C++ compiler. If CMake is missing, the script can use a verified temporary copy. It does not change the graphics driver. This may take several minutes.
 
-Son kontrolde **PASS** ile birlikte **GPU · CUDA** veya **GPU · Vulkan** görmen gerekir. Brave'de eklentiyi yeniden yükle, video sayfasını yenile ve sürümün **0.10.2** olduğunu kontrol et. Sonra **AI Market → GPU ve motor → EN dene** ile aynı testi tekrarlayabilirsin. Terminalden `~/.local/bin/hex-helper gpu-check --english` komutu da çalışır. Test üç saniyelik yapay bir sinyal kullanır. Mikrofonu açmaz ve çeviri doğruluğunu ölçmez.
+The final check should report **PASS** with **GPU · CUDA** or **GPU · Vulkan**. Reload the Brave extension, refresh the video page and check that the extension reports **0.10.2**. Repeat the test under **AI Market → GPU & runtime → Test EN**, or run `~/.local/bin/hex-helper gpu-check --english` in a terminal. The test uses a three-second synthetic signal. It does not activate the microphone or measure translation accuracy.
 
-## Gecikmeli oynatmada ses
+## Audio during delayed playback
 
-The earlier 0.9.x playback fix, retained in 0.10.2, tabanlı tarayıcılarda 6, 10 ve 16 saniyelik oynatma sırasında duyulabilen düzenli tıklamaları giderir. Oynatıcı, kendi kaydettiği Opus paketlerini ses örneği sayısına göre art arda yerleştirir ve görüntü karelerini aynı zaman çizelgesine uyarlar. Güncellemeden sonra eklentide **0.10.2** yazdığını kontrol et. Gecikme ayarını değiştirmen gerekmez.
+The earlier 0.9.x playback fix, retained in 0.10.2, addresses periodic clicks during 6, 10 and 16 second delayed playback in Chromium-based browsers. For compatible recordings, the player places its own recorded Opus packets consecutively according to their audio sample counts and aligns video frames with the same timeline. Check that the upgraded extension reports **0.10.2**. There is no need to change your delay setting.
 
-## Türkçe videoda yalnız İngilizce altyazı
+## English-only captions for Turkish videos
 
-Hedef dillerin yanındaki **EN** düğmesini seç. Üstteki EN / TR düğmeleri panel dilini değiştirir. Konuşma dili için **Türkçe**, çeviri için **Whisper → İngilizce** ve oynatma için **10 sn** ile başla. Çok dilli Whisper doğrudan İngilizce üretir. İki dili birlikte görmek istediğinde **Özgün metni de göster** seçeneğini aç. Önceki sürümden geçişte bu seçenek bir kez kapatılır.
+Choose **EN** next to **Target languages**. The EN / TR buttons at the top change the interface language instead. Start with **Spoken language → Turkish**, **Translation engine → Whisper → English** and a **10 sec** playback delay. A compatible multilingual Whisper model produces English directly. Enable **Also show the original** to see both languages. When migrating from the older default, this setting is turned off once.
 
-**AI · Senk.** panelindeki **Rahat** seçeneği uzun cümlelere daha fazla okuma süresi tanır. Ses önce geliyorsa kaydırıcıyı **Daha erken** yönüne al. Gecikmeli oynatmada ±3 saniye ayar yapılabilir. Canlı tanımada sonuç gelmeden altyazı gösterilemez. Oynatıcının hazır altyazıları kendi zamanlarını izler.
+The **Relaxed** reading pace in **AI · Sync** gives you more time to read long sentences. If the audio arrives before the captions, move the subtitle offset toward **Earlier**. Delayed playback supports adjustments of up to three seconds in either direction. Live recognition cannot display a caption before the result is available. Existing player subtitles follow their own timestamps.
 
-## AI Market ve GPU
+## AI Market and GPU
 
-Masaüstü Hex Helper içinde **AI Market** ekranından kurulu konuşma ve çeviri modellerini kontrol et. Media Center isteğe bağlıdır. Hex Helper, uyumlu modelleri mevcut yerinden kullanır. Farklı bir klasör için motoru başlatırken `HEX_HELPER_MODELS` değişkenine mutlak yolu ver. **Model ekle** ile Whisper veya Argos dil çiftlerini seçebilirsin. Bağımsız Argos, Python ortamını ilk etkinleştirmede hazırlar ve CPU’da çalışır.
+Open **AI Market** in the desktop app to inspect installed speech and translation models. Media Center is optional. Hex Helper reuses compatible models in their existing locations. To use a custom model directory, set `HEX_HELPER_MODELS` to an absolute path when starting the engine. Use **Get models** to choose Whisper models or Argos language pairs. Standalone Argos prepares its private Python environment when first enabled and runs on the CPU.
 
-**GPU ve motor** ekranında önce donanımı ve motorları kontrol et, ardından **GPU’yu dene** ile seçili konuşma modelini test et. Linux x86_64 üzerinde **Derle** seçeneği kurulu CUDA araçlarını ve ardından Vulkan’ı dener. Sürücü kurulumu yapmaz. **Sadece GPU** modunda doğrulanamayan hızlandırma hata olarak görünür. **Otomatik** modda işlemciye geçilebilir.
+Under **GPU & runtime**, inspect the hardware and available backends, then use **Test GPU** to test the selected speech model. On Linux x86_64, the build option tries installed CUDA tools followed by Vulkan and does not install system drivers. **GPU only** reports an error if acceleration cannot be verified. **Automatic** can fall back to the CPU.
 
-## Altyazıyı durdurma
+## Stopping captions
 
-**Altyazıyı durdur** seçili sekmenin ses yakalamasını, bekleyen ses parçalarını ve Hex Helper’ın o sekme için başlattığı konuşma ve çeviri işlemlerini sonlandırır. Yazılar **Kaydet** düğmesi için sekmede kalır. Diğer sekmeler ve masaüstü motoru çalışabilir.
+**Stop captions** ends audio capture for the selected tab, discards pending audio and stops the speech and translation processes that Hex Helper started for that tab. Caption text remains in the tab so that you can use **Save**. Other browser tabs and the desktop engine may continue running.
 
-Brave Flatpak bağlantısında `~/.local/bin/hex-helper status` çıktısındaki `captionSessions` açık oturum sayısıdır. Son sekmeyi durdurduğunda bu sayı sıfıra iner. Bağımsız bir model sunucusu kendi belleğini yönetir. Durum sayacı ekran kartı belleğini ölçmez.
+With the Brave Flatpak connection, `~/.local/bin/hex-helper status` reports the number of open caption sessions in `captionSessions`. This reaches zero when the last tab stops. Independently managed model servers control their own memory. The session count does not measure GPU memory usage.
 
 ## Installation and testing
 

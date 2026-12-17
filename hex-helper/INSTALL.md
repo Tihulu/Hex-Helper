@@ -59,7 +59,6 @@ This checks the supplied sources against the SHA-256 manifest and builds with Ca
 
 For background operation, run `~/.local/bin/hex-helper start`, then `~/.local/bin/hex-helper stop` when done. Run `~/.local/bin/hex-helper doctor` to check your setup. See the [user guide](README.md) for GPU discovery paths, browser limits, privacy and MCP configuration.
 
-
 ## Brave Flatpak
 
 When `brave://version` shows `/app/brave/brave`, use the [Flatpak instructions](README.md#brave-installed-with-flatpak). The recommended add-on directory is `~/.var/app/com.brave.Browser/data/hex-helper/brave`. After upgrading run `~/.local/bin/hex-helper browser-repair` and check for **Connected · Flatpak**. The engine must be running. No Flatpak overrides are needed.
@@ -70,22 +69,18 @@ When `brave://version` shows `/app/brave/brave`, use the [Flatpak instructions](
 2. Play the intended video, open the toolbar panel and choose **Spoken language → Auto-detect** or the known spoken language.
 3. For Turkish speech with `ggml-small.bin`, select **Spoken language → Turkish**, choose **Compute → Automatic**, set **English** as the target and choose **Whisper → English**. For English only, press **EN** beside the target list and leave **Also show the original** off. Try **10 sec → Start captions**. Use **Live** for immediate playback. If the browser requests a gesture, click **Start playback** on the video.
 4. For German as a second target choose **Automatic · Offline** with a compatible text model such as an Argos EN → DE package. See [translation setup](README.md#turkish-speech-with-english-captions).
-5. Türkçe arayüz için **TR** düğmesini kullan. Türkçe konuşmayı İngilizceye çevirmek için **Ses motoru → Media Center**, **Konuşma dili → Türkçe**, **Hedef diller → İngilizce** ve **Çeviri motoru → Whisper → İngilizce** seç. **Özgün metni de göster** ile Türkçeyi koru. **10 sn** seçip **Altyazıyı başlat** düğmesine bas. Almanca için **Media Center · Otomatik** ve uygun bir çeviri modeli gerekir.
+5. Use **TR** to switch the interface to Turkish. The language switch does not change the spoken language or translation targets. Select **Speech engine → Media Center** if you want to require that backend, and enable **Also show the original** to retain Turkish alongside English.
 
 ## Caption style
 
 Use **Aa Style** at the top of the add-on, **Session → Aa · Caption style** on the desktop, or **Aa** in the floating window. The preview updates as you edit. The browser and desktop each remember their own style. In the browser, **Distance from bottom** moves the overlay. In a floating window, move the window itself. Background opacity applies only to the box behind the letters.
 
-**Türkçe** arayüzde eklentide **Aa Görünüm**, masaüstünde **Aa · Altyazı görünümü**, yüzen pencerede **Aa** düğmesini kullan. Puntoyu elle ayarladığında otomatik boyut kapanır. Arka planı tamamen saydam yapmak için **Arka plan → Opaklık** değerini **%0** yap. Ayarlar anında uygulanır. **Sıfırla** varsayılanları geri getirir.
+Changing the point size manually disables automatic sizing. For a fully transparent background, set **Background → Opacity** to **0%**. Changes apply immediately. **Reset** restores the defaults.
 
 ## Sound during delayed playback
 
 Save and stop your current captions before the update. Reload the add-on and refresh the video page. Choose **6 sec** for the usual delay or **10 sec** to tolerate more frequent interruptions. During a long outage, **Refilling buffer** clears automatically once enough data is available. **Live** uses the original player audio.
 
-**Türkçe** arayüzde kısa bağlantı kesintileri için **Oynatma gecikmesi → 10 sn** seçebilirsin. Tampon biterse **Tampon yeniden doluyor** yazısı çıkar. Veri gelince oynatma kendiliğinden devam eder. **Canlı** seçeneğinde sesi sayfanın kendi oynatıcısından duyarsın.
-
 ## Automatic input selection
 
 Use **Caption source → Automatic · DRM fallback → Start captions**. For a protected player, enable CC if available. If readable captions are missing, click **Allow computer audio once** to transcribe the output you are listening to. Other apps on the output may be included. Switching tabs ends access. See the [caption guide](README.md#captions-on-protected-players).
-
-**Türkçe** arayüzde **Altyazı kaynağı → Otomatik · DRM desteği → Altyazıyı başlat** seç. Oynatıcıda altyazıyı aç. Okunabilir altyazı yoksa **Bilgisayar sesine bir kez izin ver** düğmesini kullan. Aynı ses çıkışındaki diğer uygulamalar da duyulabilir. Sekme değişince izin sona erer. Korumalı videoda zaman kodlu metin kullanılabilir. Bilgisayar sesi canlı işlenir ve birkaç saniye gecikebilir.
