@@ -293,8 +293,8 @@ async function poll(){
    level=job.level||0;peaks.push(level);
    if(peaks.length>250)peaks.shift()
   }else level=0;
-  liveTick();render()
- }catch(e){connected=false;stopLive();render()}
+  liveTick();captionTick();render()
+ }catch(e){connected=false;stopLive();if(floating)stopCaptionWork(floating);render()}
  setTimeout(poll,active()&&(!document.hidden||hasCaptions())?280:1300)
 }
 async function start(file=""){
@@ -312,6 +312,7 @@ async function start(file=""){
  }finally{busy=false;render()}
 }
 async function control(op,args={}){
+ if(op==="stop"&&floating)stopCaptionWork(floating);
  job=await api(op,args);if(view===job.id)await readPage();render();if(!active())await loadHistory()
 }
 async function choose(kind,initial,done){
@@ -449,7 +450,7 @@ function bind(){
    if(["captureSource","speechEngine","compute","mediaModel","performance"].includes(id))paintDevices();
    if(id==="mode"&&val("mode")==="stream"){$("language").value="";$("stt").value=""}
    if((id==="stt"||id==="language")&&(val("stt")||val("language")))$("mode").value="clips";
-   if(["port","model"].includes(id))stopLive();
+   if(["port","model"].includes(id)){stopLive();if(floating&&floatingSettings().engine==="local")stopCaptionWork(floating,true);captionLocalApproval=""}
    if(id==="port"){$("key").value="";$("models").replaceChildren();$("modelChoices").hidden=true;modelTarget()}
    persist().catch(failure);render()
   }
@@ -473,7 +474,7 @@ function bind(){
  });
  action("aiTab",()=>tab(true));action("settingsTab",()=>tab(false));
  $("provider").onchange=()=>{
-  stopLive();
+  stopLive();if(floating&&floatingSettings().engine==="local")stopCaptionWork(floating,true);captionLocalApproval="";
   if(val("provider")!=="0")$("port").value=val("provider");else $("port").focus();
   $("key").value="";$("model").value="";$("models").replaceChildren();$("modelChoices").hidden=true;modelTarget();persist().catch(failure)
  };

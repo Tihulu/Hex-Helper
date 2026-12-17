@@ -45,12 +45,16 @@ const handlers={
     sections:[{title:"Başlık",body:"İçerik",points:["Fikir"],notes:"Not",refs:[1]}]}}),
  "publish-file":()=>({path:"/test/report.docx"}),
  setup:()=>({settings,audio:{cli:true,api:true,devices:[{id:"d",name:"Mic"}]}}),
- status:()=>current,preferences:a=>a.settings, list:()=>current.id?[session]:[],
+ status:()=>current,preferences:a=>Object.assign(settings,a.settings), list:()=>current.id?[session]:[],
  start:()=>current={...current,id:"aa",state:"recording",elapsed:1000,partial:true,draft:"Draft"},
  read:args=>({session:{...session,shared:share},rows:entries.filter(e=>e.seq>args.after)}),
  mark:a=>{entries.push({seq:2,kind:"mark",text:a.label,start:1200});return current},
  stop:()=>current={...current,state:"done",draft:""},
  pause:()=>current={...current,state:"paused"}, resume:()=>current={...current,state:"recording"},
+ "desktop-caption-start":a=>({token:"caption-token"}),
+ "desktop-caption-translate":a=>({text:"Deutsche Übersetzung",engine:"Argos",source:"tr"}),
+ "desktop-caption-heartbeat":()=>({}),
+ "desktop-caption-stop":()=>({}),
  live:a=>({text:"Live output",after:a.after+1,start:1000}),
  excerpt:a=>({text:"A recent line",path:a.save?"/test/Last.txt":undefined}),
  search:a=>({items:[{...session,seq:1,start:1000,offset:0,text:"İstanbul denemesi"}]}),
@@ -109,12 +113,38 @@ const evaluate=s=>vm.runInContext(s,context);
  fields.liveLang.value="tr";
  await fields.liveToggle.onclick();
  assert(evaluate("assistantJob.active"));
- entries.push({seq:1,start:1000,kind:"speech",text:"İstanbul denemesi"});
+ entries.push({seq:1,start:1000,end:1600,kind:"speech",text:"İstanbul denemesi"});
  await evaluate("poll()");
  assert.equal(fields.rows.childElementCount,1);
  await new Promise(resolve=>setImmediate(resolve));
  assert.equal(evaluate("assistantJob.latest"),"Live output");
- assert.equal(evaluate("floating.translated.textContent"),"Live output");
+ assert.equal(evaluate("floating.translated.textContent"),"");
+ await evaluate("floating.langButton.click()");
+ const captionOptions=evaluate("floating.panel.children[0]");
+ const selects=captionOptions.children.slice(0,4).map(n=>n.children[0]);
+ [selects[0].value,selects[1].value,selects[2].value,selects[3].value]=["translated","tr","de","argos"];
+ selects[0].onchange();
+ await captionOptions.children.at(-1).children.at(-1).click();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(evaluate("floating.translated.textContent"),"Deutsche Übersetzung");
+ assert.equal(evaluate("floating.box.hidden"),true);
+ assert.equal(evaluate("floating.translationLine.hidden"),false);
+ assert.equal(sent.find(([op])=>op==="desktop-caption-start")[1].target,"de");
+ assert.equal(sent.find(([op])=>op==="desktop-caption-translate")[1].seq,1);
+ evaluate("job.delay=3;job.elapsed=2500;captionDraw()");
+ assert(!evaluate("floating.translated.textContent").includes("Deutsche"));
+ evaluate("job.elapsed=4600;captionDraw()");
+ assert.equal(evaluate("floating.translated.textContent"),"Deutsche Übersetzung");
+ evaluate('cfg.desktopCaptionMode="both";captionDraw()');
+ assert.equal(evaluate("floating.box.hidden"),false);
+ assert.equal(evaluate("floating.source.textContent"),"İstanbul denemesi");
+ await evaluate("floating.langButton.click()");
+ const originalOptions=evaluate("floating.panel.children[0]");
+ originalOptions.children[0].children[0].value="original";
+ await originalOptions.children.at(-1).children.at(-1).click();
+ assert.equal(evaluate("floating.translated.textContent"),"");
+ assert.equal(sent.filter(([op])=>op==="desktop-caption-stop").at(-1)[1].token,"caption-token");
+ evaluate("job.delay=0;captionDraw()");
  assert.equal(requests.filter(op=>op==="live").length,1);
  assert.deepEqual(writes,[]);
  evaluate('studioKeys({altKey:true,code:"KeyS",target:{tagName:"INPUT"}})');

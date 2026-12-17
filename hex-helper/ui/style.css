@@ -236,6 +236,16 @@ kbd{background:#12171c;padding:3px 8px;border:1px solid #344148;border-radius:5p
 .captionSheet .draftText{color:inherit;opacity:.82}
 .captionSheet .subtitle{margin-top:7px;white-space:pre-wrap}
 .captionHead [aria-expanded=true]{background:#29524c}
+.captionTranslationNotice{padding:4px 14px;background:#182228;color:#98cbbd;font:500 11px/1.35 system-ui;flex-shrink:0;overflow-wrap:anywhere}
+.captionTranslationNotice.error{color:#ffb7ab}
+.captionTranslateOptions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.captionTranslateOptions label{display:flex;flex-direction:column;gap:4px;color:#c5d5d8;font-size:12px}
+.captionTranslateOptions select{width:100%;min-width:0}
+.captionOptionStatus,.captionOptionActions{grid-column:1/-1}
+.captionOptionStatus{color:#98b3b0;font-size:12px}
+.captionOptionActions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.captionWindow .captionSheet>span[hidden],.captionWindow .subtitle[hidden],.captionTranslationNotice[hidden]{display:none!important}
+@media(max-width:350px){.captionTranslateOptions{grid-template-columns:1fr}}
 @media(max-width:940px){#compact span,#captions span{display:none}header{gap:5px}}
 @media(max-width:555px){
  .recorder .controls .primary.stop span,.crumb,#liveLink span{display:none}

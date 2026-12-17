@@ -16,6 +16,7 @@ struct Service {
     link: crate::browser_link::Link,
     desktop: bool,
     engine: audio::Engine,
+    desktop_captions: crate::subtitles::DesktopCaptions,
     hub: Arc<Hub>,
     queue: Arc<studio::Queue>,
     closing: Arc<AtomicBool>,
@@ -177,12 +178,18 @@ impl Service {
             }
             "toggle" => {
                 if e.active() {
+                    self.desktop_captions.close();
                     e.control("stop", &a)
                 } else {
                     e.start(&json!({"settings":{"input":"mic"}}))
                 }
             }
-            "clip" | "pause" | "resume" | "mark" | "stop" => e.control(op, &a),
+            "clip" | "pause" | "resume" | "mark" => e.control(op, &a),
+            "stop" => { self.desktop_captions.close(); e.control(op, &a) },
+            "desktop-caption-start" => self.desktop_captions.start(&a,&e.status()),
+            "desktop-caption-translate" => self.desktop_captions.translate(&a),
+            "desktop-caption-heartbeat" => self.desktop_captions.heartbeat(&a),
+            "desktop-caption-stop" => {self.desktop_captions.stop(&a);Ok(json!({}))},
             "excerpt" => store::excerpt(&a, &e.status()),
             "list" => store::list(&a),
             "read" => store::get(a.req("id")?, a.n("after").max(0), 500),
@@ -429,6 +436,7 @@ pub fn serve(desktop: bool) -> Result<()> {
         auth: format!("Bearer {token}"),
         link: crate::browser_link::Link::new(port),
         engine: audio::Engine::default(),
+        desktop_captions: crate::subtitles::DesktopCaptions::default(),
         hub: Arc::new(Hub::new(origin.clone())?),
         queue: Arc::new(studio::Queue::default()),
         closing: closing.clone(),
@@ -450,6 +458,7 @@ pub fn serve(desktop: bool) -> Result<()> {
         if last.elapsed().as_millis() > 500 {
             last = Instant::now();
             let captions_active = server.link.active();
+            server.desktop_captions.reap(&server.engine.status());
             let (clients, since) = *server.windows.lock().unwrap();
             if clients == 0 && since.elapsed().as_secs() >= 12 {
                 let state = server.engine.status();
@@ -476,6 +485,7 @@ pub fn serve(desktop: bool) -> Result<()> {
             }
         }
     }
+    server.desktop_captions.close();
     server.link.close();
     let _ = fs::remove_file(discovery());
     let _ = fs::remove_file(run().join("open.html"));

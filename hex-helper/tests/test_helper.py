@@ -417,7 +417,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.10.0")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.10.1")
         desktop=self.root/"data/applications/io.github.Tihulu.HexHelper.desktop"
         self.assertIn(str(app),desktop.read_text())
         self.assertTrue((self.root/"data/jarvis/hex-helper/current/hex-helper").is_file())
@@ -565,6 +565,112 @@ class Suite(unittest.TestCase):
             self.api("stop")
             self.await_state("done")
 
+    def caption_recording(self,input="mic"):
+        if input=="system":
+            (self.root/"parec").write_text("#!/usr/bin/env python3\n"+MOCK_AUDIO.replace("assert '--device=alsa_input.usb' in sys.argv","assert '--device=speaker.monitor' in sys.argv"))
+        sid=self.api("start",settings={"input":input,"chunk":1})["id"]
+        self.await_state("recording")
+        for _ in range(150):
+            rows=[r for r in self.api("read",id=sid)["rows"] if r["kind"]=="speech"]
+            if len(rows)>=2:break
+            time.sleep(.04)
+        else:self.fail("No finalized speech")
+        self.api("mark",label="Do not translate")
+        self.api("pause")
+        self.await_state("paused")
+        return sid,self.api("read",id=sid)["rows"]
+
+    def test_floating_captions_system_and_local_translation(self):
+        class CaptionModel(Mock):
+            requests=[]
+            def do_POST(self):
+                assert self.headers["Authorization"]=="Bearer caption-key"
+                body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                self.requests.append(body)
+                if len(body["messages"])==2:
+                    return self.send({"error":{"message":"system role not supported"}},400)
+                assert "Mikrofon denemesi" in body["messages"][0]["content"]
+                self.send(dict(choices=[dict(message=dict(content="German target only"))]))
+        with mock_server(CaptionModel) as port:
+            sid,rows=self.caption_recording("system")
+            speech=next(r for r in rows if r["kind"]=="speech")
+            mark=next(r for r in rows if r["kind"]=="mark")
+            args=dict(id=sid,source="tr",target="de",engine="local",port=port,model="caption-q",key="caption-key")
+            self.api("desktop-caption-start",400,**{**args,"id":"other"})
+            self.api("desktop-caption-start",400,**{**args,"target":"bad"})
+            token=self.api("desktop-caption-start",**args)["token"]
+            self.api("desktop-caption-translate",400,token="invalid",seq=speech["seq"])
+            self.api("desktop-caption-translate",400,token=token,seq=mark["seq"])
+            r=self.api("desktop-caption-translate",token=token,seq=speech["seq"])
+            self.assertEqual((r["text"],r["target"],r["source"],r["engine"]),("German target only","de","tr","local"))
+            self.assertEqual(len(CaptionModel.requests),2)
+            self.assertNotIn("caption-key",str(self.api("setup")))
+            self.api("desktop-caption-heartbeat",token=token)
+            self.api("desktop-caption-stop",token=token)
+            self.api("desktop-caption-translate",400,token=token,seq=speech["seq"])
+            token=self.api("desktop-caption-start",id=sid,source="tr",target="tr",engine="offline")["token"]
+            r=self.api("desktop-caption-translate",token=token,seq=speech["seq"])
+            self.assertEqual((r["text"],r["engine"]),(speech["text"],"original"))
+            self.api("stop");self.await_state("done")
+            self.api("desktop-caption-heartbeat",400,token=token)
+            self.api("preferences",settings={"desktopCaptionMode":"both","desktopCaptionTarget":"de","desktopCaptionSource":"tr","desktopCaptionEngine":"argos"})
+            self.assertEqual(self.api("setup")["settings"]["desktopCaptionTarget"],"de")
+            self.api("preferences",400,settings={"desktopCaptionTarget":"invalid"})
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "uses Linux process state")
+    def test_floating_captions_reuse_and_stop_worker(self):
+        base=self.root/"data/jarvis/hex-helper"
+        rt=base/"translation-runtime-v1"
+        (rt/"bin").mkdir(parents=True)
+        (rt/".hex-ready").touch()
+        pair=base/"translation-pairs/tr-en"
+        (pair/"model").mkdir(parents=True)
+        (pair/"metadata.json").write_text('{"from_code":"tr","to_code":"en"}')
+        (pair/"model/model.bin").touch()
+        (pair/"sentencepiece.model").touch()
+        exe=rt/"bin/python3"
+        exe.write_text("""#!/usr/bin/env python3
+import os,json,sys,time,pathlib
+home=pathlib.Path.home()
+with (home/'caption-workers').open('a') as f:print(os.getpid(),file=f)
+for line in sys.stdin:
+    job=json.loads(line)
+    assert job['source']=='tr' and job['target']=='en'
+    if (home/'caption-block').exists():
+        (home/'caption-waiting').touch()
+        time.sleep(30)
+    print(json.dumps({'translated':'English caption'}),flush=True)
+""")
+        exe.chmod(0o700)
+        sid,rows=self.caption_recording()
+        speech=[r for r in rows if r["kind"]=="speech"]
+        token=self.api("desktop-caption-start",id=sid,source="tr",target="en",engine="argos")["token"]
+        for row in speech[:2]:
+            result=self.api("desktop-caption-translate",token=token,seq=row["seq"])
+            self.assertEqual((result["text"],result["engine"]),("English caption","argos"))
+        pids=(self.root/"caption-workers").read_text().splitlines()
+        self.assertEqual(len(pids),1)
+        pid=int(pids[0])
+        (self.root/"caption-block").touch()
+        errors=[]
+        def slow():
+            try:self.api("desktop-caption-translate",400,token=token,seq=speech[0]["seq"])
+            except Exception as exc:errors.append(str(exc))
+        t=threading.Thread(target=slow);t.start()
+        for _ in range(200):
+            if (self.root/"caption-waiting").exists():break
+            time.sleep(.015)
+        self.assertTrue((self.root/"caption-waiting").exists())
+        self.api("desktop-caption-stop",token=token)
+        t.join(3)
+        self.assertFalse(t.is_alive())
+        self.assertFalse(errors,errors)
+        for _ in range(150):
+            if not Path(f"/proc/{pid}").exists():break
+            time.sleep(.015)
+        self.assertFalse(Path(f"/proc/{pid}").exists(),"translation worker was not released")
+        self.api("stop");self.await_state("done")
+
     def test_semantic_index_and_ask(self):
         with mock_server(StudioModel) as port:
             StudioModel.requests.clear()
@@ -701,7 +807,7 @@ class Suite(unittest.TestCase):
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.10.0")
+        self.assertEqual(hello["version"],"0.10.1")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)

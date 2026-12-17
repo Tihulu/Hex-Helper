@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Window-scoped controllers. Credentials and live output never enter preferences.
 let floating=null, assistantJob=null, indexing=false, captionStyle=HexAppearance.normalize(), faded=false;
+let captionLocalApproval="";
 const memorySettings={embedding:""};
 
 function hasCaptions(){return !!floating&&!floating.win.closed}
 function closeCaptions(){
- if(hasCaptions())floating.win.close();
+ if(floating){stopCaptionWork(floating);if(hasCaptions())floating.win.close()}
  floating=null;
 }
 function studioReset(){
  stopLive(true);
- if(hasCaptions())floating.last="";
+ if(hasCaptions()){stopCaptionWork(floating,true);floating.last=""}
 }
 function buttonState(node,txt){
  if(node.textContent!==txt)node.textContent=txt;
@@ -48,27 +49,135 @@ function resizeCaptions(step){
   Math.round(parseFloat(floating.win.getComputedStyle(floating.sheet).fontSize)*.75):captionStyle.size;
  changeCaptionStyle({...captionStyle,auto:false,size:measured+step},true)
 }
+function floatingSettings(){
+ return {mode:cfg.desktopCaptionMode||"original",source:cfg.desktopCaptionSource||"auto",
+         target:cfg.desktopCaptionTarget||"en",engine:cfg.desktopCaptionEngine||"offline"}
+}
+function localCaptionFingerprint(){return val("port")+"|"+val("model").trim()}
+function stopCaptionWork(f,clear=false){
+ const task=f.task;f.task=null;
+ if(task){task.abort?.abort();if(task.token)api("desktop-caption-stop",{token:task.token}).catch(()=>{})}
+ if(clear){f.cache.clear();f.error="";f.last=""}
+}
+function visibleCaptionRows(){
+ const delay=ongoing()?(job.delay||0)*1000:0,until=delay?job.elapsed-delay:Infinity;
+ const result=[];
+ for(let i=rows.length-1;i>=0&&result.length<3;i--){
+  if(rows[i].kind==="speech"&&(!delay||rows[i].end<=until))result.unshift(rows[i]);
+ }
+ return result
+}
+function captionTranslationOptions(root,done){
+ const cur=floatingSettings();
+ const wrap=el("div",null,"captionTranslateOptions");root.append(wrap);
+ const languages=[...langs,["sk","Slovenčina"],["bg","Български"],["hr","Hrvatski"],["sr","Српски"],["ca","Català"],["he","עברית"]];
+ const mode=field(wrap,tr("Display","Görüntüleme"),cur.mode,[["original",tr("Original only","Yalnız orijinal")],["translated",tr("Translation only","Yalnız çeviri")],["both",tr("Original + translation","Orijinal + çeviri")]]);
+ const source=field(wrap,tr("Spoken language","Konuşma dili"),cur.source,[["auto",tr("Auto-detect","Otomatik algıla")],...languages]);
+ const target=field(wrap,tr("Target language","Hedef dil"),cur.target,languages);
+ const engine=field(wrap,tr("Translation engine","Çeviri motoru"),cur.engine,engines);
+ const status=el("small",null,"captionOptionStatus");wrap.append(status);
+ const explain=()=>{
+   const selected=engine.value,ready=setup.media?.translation||{};
+   source.disabled=target.disabled=engine.disabled=mode.value==="original";
+   const pair=source.value+"-"+target.value;
+   if(mode.value==="original")status.textContent=tr("No translation model is used.","Çeviri modeli kullanılmaz.");
+   else if(source.value===target.value)status.textContent=tr("Speech is already in the target language.","Konuşma zaten hedef dilde.");
+   else if(selected==="local")status.textContent=val("model")?tr("Local server: ","Yerel sunucu: ")+val("model"):tr("Select a chat model in Assistant first.","Önce Asistan bölümünde sohbet modeli seç.");
+   else if(selected==="argos"&&ready.pairs&&!ready.pairs.includes(pair)&&source.value!=="auto")status.textContent=tr("A direct or English-pivot pair must be installed in AI Market.","AI Market'te doğrudan veya İngilizce üzerinden dil çifti kurulu olmalı.");
+   else if(["nllb","madlad"].includes(selected)&&!ready[selected])status.textContent=tr("Enable this model in AI Market first.","Önce AI Market'te bu modeli etkinleştir.");
+   else status.textContent=tr("Uses installed models only. Finalized speech is translated as it arrives.","Yalnızca kurulu modeller kullanılır. Kesinleşen konuşma geldikçe çevrilir.");
+ };
+ for(const x of [mode,source,target,engine])x.onchange=explain;
+ explain();
+ const actions=el("div",null,"captionOptionActions");wrap.append(actions);
+ button(actions,tr("AI Market","AI Market"),()=>{if(hasCaptions())closeCaptions();$("marketPanel").click()});
+ button(actions,tr("Apply","Uygula"),async()=>{
+  if(mode.value!=="original"&&engine.value==="local"&&source.value!==target.value){
+   if(!val("model").trim())throw Error(tr("Select a local chat model in Assistant.","Asistan'da yerel sohbet modeli seç."));
+   if(!confirm(tr("Send finalized speech to the selected local model server? It may relay data.","Kesinleşen konuşma seçilen yerel model sunucusuna gönderilsin mi? Sunucu veriyi aktarabilir.")))return;
+   captionLocalApproval=localCaptionFingerprint()
+  }
+  const settings={desktopCaptionMode:mode.value,desktopCaptionSource:source.value,desktopCaptionTarget:target.value,desktopCaptionEngine:engine.value};
+  if(floating)stopCaptionWork(floating,true);
+  cfg={...cfg,...settings};
+  saveQueue=saveQueue.catch(()=>{}).then(async()=>{cfg=await api("preferences",{settings})});
+  await saveQueue;
+  done();captionDraw();captionTick()
+ },"primary");
+}
+function captionTranslationDialog(){
+ captionTranslationOptions(dialog(tr("Caption translation","Altyazı çevirisi")),closeDialog)
+}
+async function captionTick(){
+ if(!hasCaptions())return;
+ const f=floating,opt=floatingSettings();
+ if(!connected||!ongoing()||job.state==="finishing"||job.state==="importing"||opt.mode==="original"){
+  if(f.task)stopCaptionWork(f);
+  return
+ }
+ if(f.error)return;
+ if(opt.engine==="local"&&opt.source!==opt.target&&captionLocalApproval!==localCaptionFingerprint()){
+  stopCaptionWork(f);f.error=tr("Confirm the local model in caption translation settings.","Altyazı çevirisi ayarlarında yerel modeli onayla.");captionDraw();return
+ }
+ let task=f.task;
+ if(!task){
+  task={id:view,token:"",busy:true,heart:Date.now()};f.task=task;
+  try{
+   const lease=await api("desktop-caption-start",{id:view,source:opt.source,target:opt.target,engine:opt.engine,
+        performance:val("performance"),...(opt.engine==="local"?localArgs():{})});
+   if(!hasCaptions()||floating!==f||f.task!==task){api("desktop-caption-stop",{token:lease.token}).catch(()=>{});return}
+   task.token=lease.token;
+  }catch(e){if(f.task===task){f.error=e.message;stopCaptionWork(f)}return}
+  finally{task.busy=false;captionDraw()}
+ }
+ if(!task.token||f.task!==task)return;
+ if(Date.now()-task.heart>4000){
+  task.heart=Date.now();
+  api("desktop-caption-heartbeat",{token:task.token}).catch(e=>{
+   if(f.task===task){f.error=e.message;stopCaptionWork(f);captionDraw()}
+  })
+ }
+ if(task.busy)return;
+ const recent=[];for(let i=rows.length-1;i>=0&&recent.length<8;i--)if(rows[i].kind==="speech")recent.unshift(rows[i]);
+ // Translate the newest displayed lines first and prefetch upcoming delayed lines.
+ const priorities=[...visibleCaptionRows().reverse(),...recent];
+ const row=priorities.find(r=>!f.cache.has(r.seq));
+ if(!row)return;
+ task.busy=true;task.abort=new AbortController();
+ try{
+  const result=await api("desktop-caption-translate",{token:task.token,seq:row.seq},task.abort.signal);
+  if(f.task!==task||floating!==f)return;
+  f.cache.set(row.seq,result);
+  while(f.cache.size>128)f.cache.delete(f.cache.keys().next().value);
+ }catch(e){
+  if(f.task===task){
+   // Very short auto-detection failures should not wedge the live session.
+   if(e.message.includes("Source language uncertain"))f.cache.set(row.seq,{text:"",error:e.message});
+   else{f.error=e.message;stopCaptionWork(f)}
+  }
+ }finally{task.busy=false;if(floating===f)captionDraw()}
+}
 function captionDraw(){
  if(!hasCaptions())return;
- const f=floating,live=ongoing();
+ const f=floating,live=ongoing(),opt=floatingSettings();
  f.win.document.documentElement.lang=language;
  f.win.document.body.className="captionWindow"+(faded?" faded":"");
- const lines=[];
+ const lines=visibleCaptionRows();
  const delay=live?(job.delay||0)*1000:0;
- const until=delay?job.elapsed-delay:Infinity;
- for(let i=rows.length-1;i>=0&&lines.length<3;i--){
-  if(rows[i].kind==="speech"&&(!delay||rows[i].end<=until))lines.unshift(rows[i]);
- }
  const original=lines.map(r=>r.text).join(" ").slice(-520);
  const pending=live&&!delay?job.draft||"":"";
- const output=assistantJob?.task==="translate"&&(!delay||assistantJob.end<=until)?assistantJob.latest:"";
- const latest=[language,original,pending,output].join("|");
+ const translations=lines.map(r=>f.cache.get(r.seq)).filter(Boolean);
+ const output=translations.map(r=>r.text).filter(Boolean).join(" ").slice(-750);
+ const waiting=tr("Waiting for translated speech…","Çevrilmiş konuşma bekleniyor…");
+ const latest=[language,opt.mode,opt.target,original,pending,output].join("|");
  if(f.last!==latest){
   f.last=latest;
-  f.source.textContent=original||pending||output?original:tr("Waiting for speech…","Konuşma bekleniyor…");
+  f.source.textContent=original||pending?original:tr("Waiting for speech…","Konuşma bekleniyor…");
   f.draft.textContent=pending?" "+pending:"";
-  f.translated.textContent=output;
-  f.translated.hidden=f.translationLine.hidden=!output;
+  f.box.hidden=opt.mode==="translated";
+  f.translationLine.hidden=opt.mode==="original";
+  f.translated.hidden=opt.mode==="original";
+  f.translated.textContent=opt.mode==="original"?"":output||waiting;
   f.sheet.scrollTop=f.sheet.scrollHeight;
  }
  const status=live?job.state:session?.state||"idle";
@@ -79,7 +188,12 @@ function captionDraw(){
  f.pause.textContent=status==="paused"?"▶":"Ⅱ";
  f.pause.title=status==="paused"?tr("Resume","Sürdür"):tr("Pause","Duraklat");
  f.pause.setAttribute("aria-label",f.pause.title);
-
+ f.langButton.textContent=opt.mode==="original"?"⇄":opt.target.toUpperCase()+" ⇄";
+ f.langButton.classList.toggle("on",opt.mode!=="original");
+ f.notice.hidden=opt.mode==="original";
+ const lastTranslation=translations.at(-1), missing=translations.find(x=>x.error);
+ f.notice.textContent=f.error||missing?.error||opt.target.toUpperCase()+" · "+(f.task?.busy?tr("Translating…","Çevriliyor…"):lastTranslation?.engine||tr("Waiting for speech","Konuşma bekleniyor"));
+ f.notice.classList.toggle("error",!!(f.error||missing?.error));
  $("captions").classList.add("on")
 }
 async function toggleCaptions(){
@@ -107,15 +221,21 @@ async function toggleCaptions(){
  const smaller=add("A−",tr("Smaller text","Yazıyı küçült"),()=>resizeCaptions(-2));
  const larger=add("A+",tr("Larger text","Yazıyı büyüt"),()=>resizeCaptions(2));
  const panel=el("div",null,"captionPanel");panel.hidden=true;
- const look=add("Aa",tr("Caption style","Altyazı görünümü"),()=>{
-  panel.hidden=!panel.hidden;sheet.hidden=!panel.hidden;
-  look.setAttribute("aria-expanded",String(!panel.hidden));
-  look.textContent=panel.hidden?"Aa":"‹ Aa";
-  if(!panel.hidden)floating.editor=styleEditor(panel);
-  else{floating.editor=null;panel.replaceChildren();sheet.scrollTop=sheet.scrollHeight}
- });
- look.setAttribute("aria-expanded","false");
- win.addEventListener("keydown",ev=>{if(ev.key==="Escape"&&!panel.hidden){ev.preventDefault();look.click()}});
+ const look=add("Aa",tr("Caption style","Altyazı görünümü"),()=>showPanel("style"));
+ const langButton=add("⇄",tr("Caption translation","Altyazı çevirisi"),()=>showPanel("translation"));
+ let panelKind="";
+ function showPanel(kind){
+  const next=panelKind===kind?"":kind;
+  panelKind=next;panel.hidden=!next;sheet.hidden=!!next;
+  floating.editor=null;panel.replaceChildren();
+  look.setAttribute("aria-expanded",String(next==="style"));look.textContent=next==="style"?"‹ Aa":"Aa";
+  langButton.setAttribute("aria-expanded",String(next==="translation"));
+  if(next==="style")floating.editor=styleEditor(panel);
+  if(next==="translation")captionTranslationOptions(panel,()=>showPanel("translation"));
+  if(!next)sheet.scrollTop=sheet.scrollHeight
+ }
+ look.setAttribute("aria-expanded","false");langButton.setAttribute("aria-expanded","false");
+ win.addEventListener("keydown",ev=>{if(ev.key==="Escape"&&panelKind){ev.preventDefault();showPanel(panelKind)}});
  add("◐",tr("Dim controls","Kontrolleri soluklaştır"),()=>{faded=!faded;captionDraw()});
  const mark=add("⚑",tr("Bookmark","İşaretle"),()=>$("bookmark").click());
  const pause=add("Ⅱ",tr("Pause / resume","Duraklat / sürdür"),()=>$("pause").click());
@@ -123,15 +243,16 @@ async function toggleCaptions(){
  const source=el("span"),draft=el("span",null,"draftText"),translated=el("span");
  const box=el("span"),ink=el("span"),translation=el("span"),translationLine=el("div",null,"subtitle");
  ink.append(source,draft);box.append(ink);translation.append(translated);translationLine.append(translation);
- sheet.append(box,translationLine);doc.body.replaceChildren(head,sheet,panel);
- floating={win,state,sheet,source,draft,translated,pause,stop,mark,smaller,larger,box,ink,translation,translationLine,panel};
+ const notice=el("div",null,"captionTranslationNotice");notice.hidden=true;notice.setAttribute("role","status");
+ sheet.append(box,translationLine);doc.body.replaceChildren(head,notice,sheet,panel);
+ floating={win,state,sheet,source,draft,translated,pause,stop,mark,smaller,larger,box,ink,translation,translationLine,panel,langButton,notice,cache:new Map(),task:null,error:""};
  applyFloatingStyle();
  win.addEventListener("pagehide",()=>{
-  if(floating?.win===win){floating=null;$("captions").classList.remove("on")}
+  if(floating?.win===win){stopCaptionWork(floating);floating=null;$("captions").classList.remove("on")}
  },{once:true});
  win.addEventListener("keydown",studioKeys);
  link.onload=()=>{sheet.scrollTop=sheet.scrollHeight};
- captionDraw()
+ captionDraw();captionTick()
 }
 
 function momentDialog(){
@@ -375,7 +496,7 @@ function studioKeys(ev){
  ev.preventDefault();$(id).click()
 }
 function studioBind(){
- action("captionStyle",captionStyleDialog);
+ action("captionStyle",captionStyleDialog);action("captionTranslation",captionTranslationDialog);
  action("captions",toggleCaptions);action("shortcuts",shortcutList);
  action("backward",momentDialog);action("tail",momentDialog);
  action("memory",memoryDialog);action("liveToggle",startLive);
