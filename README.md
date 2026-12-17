@@ -112,3 +112,7 @@ The Linux launcher and icon theme use the same stable desktop ID, `io.github.Tih
 ## 0.10.1 · Floating caption translation
 
 Open **Captions → ⇄** or **Session → Caption translation**. Choose the spoken language (or auto-detect), target language, engine, and display mode: original only, translation only, or both. Start recording with the microphone or computer-audio monitor. Translation uses finalized segments and the selected caption delay, never substitutes untranslated speech in translation-only mode, and never modifies the saved transcript. Argos/NLLB/MADLAD reuse compatible installed weights; the optional local chat server requires explicit permission. Install missing translation models in AI Market. Closing the caption window, stopping recording, changing sessions, or losing the connection cancels its private worker. A separately managed Jan/Ollama/LM Studio server manages its own GPU resources. Whisper speech-to-English audio is still available in browser captions; desktop floating captions use text translation engines.
+
+### Maintaining the one-line installer
+
+After committing application sources, run **python3 scripts/pin-installers.py --revision FULL_SOURCE_COMMIT_SHA** and commit both generated installer scripts. **python3 scripts/pin-installers.py --check** verifies the exact tracked source list, file hashes, manifest hash and version. The native Linux release workflow runs this check.

@@ -5,6 +5,7 @@
  set -euo pipefail
  umask 077
  revision=0a1b885044cfde20f056d10ab411bf8edf64fe89
+ manifest_sha=14633de4aef001db59a8ea4d7839e8a585516f3e1c910834fa83ef6a75d01457
  repo=Tihulu/Hex-Helper
  # A source archive carries the exact manifest. Prefer that local copy.
  local_root=
@@ -109,7 +110,9 @@ SUMS
    [[ $hash =~ ^[0-9a-f]{64}$ && $file =~ ^(LICENSE|hex-helper/[A-Za-z0-9./_-]+)$ && $file != *..* ]] || { echo "Invalid file manifest." >&2; exit 1; }
    paths+=("$file")
  done < checksums
- [[ ${#paths[@]} -eq 84 ]] || { echo 'Incomplete file manifest.' >&2; exit 1; }
+ # Verify the exact manifest, not an outdated fixed file count.
+ printf '%s  checksums\n' "$manifest_sha" | sha256sum --check --strict --quiet - || { echo 'Incomplete or invalid file manifest.' >&2; exit 1; }
+ [[ ${#paths[@]} -gt 0 ]] || { echo 'Empty file manifest.' >&2; exit 1; }
  fetch=(curl --proto '=https' --proto-redir '=https' -fsSL --retry 2)
  if [[ -n "$local_root" ]]; then
    for path in "${paths[@]}"; do
@@ -146,6 +149,6 @@ SUMS
      fi
    fi
  fi
- echo "Installing Hex Helper 0.10.2 in the current user account."
+ echo "Installing Hex Helper 0.11.5 in the current user account."
  bash hex-helper/install.sh
 )
