@@ -13,6 +13,27 @@ pub fn encode(v: &V) -> String {
     }
     form.finish()
 }
+// Never echo an API error message. It can contain a key, query or account ID.
+// The same allow-listed diagnostics apply to HTTP and streaming failures.
+pub(crate) fn web_search_error(status: Option<u16>, err: &V) -> anyhow::Error {
+    let reason = match (status, err.s("code"), err.s("param")) {
+        (Some(401), _, _) => "Sign in again or verify the selected API key.",
+        (Some(403), _, _) => "Check account and workspace permissions for web search.",
+        (_, "subscription_sharing_usage_unavailable", _) => "ChatGPT plan usage is unavailable. Check your account and consent.",
+        (Some(429), _, _) | (_, "subscription_sharing_usage_limit_exceeded" | "rate_limit_exceeded" | "insufficient_quota", _) =>
+            "Check your plan or API quota and retry later.",
+        (Some(500..=599), _, _) => "The service is temporarily unavailable. Try again later.",
+        (Some(404), _, _) | (_, "model_not_found", _) | (_, _, "model") =>
+            "The selected model is unavailable for this request. Choose a search-capable model.",
+        (_, _, "tools" | "tools[0].type" | "tools.0.type" | "tool_choice" | "web_search_options" | "max_tool_calls") =>
+            "The selected model or workspace rejected the search tool. Choose a compatible model or another source.",
+        (_, _, "input" | "stream" | "store") =>
+            "The provider rejected the request format. Check account compatibility or choose another source.",
+        _ => "Check web search access for the selected model and account, or choose another source.",
+    };
+    let kind = status.map(|n|format!("HTTP {n}")).unwrap_or_else(||"failed".into());
+    anyhow!("OpenAI Web Search {kind}. {reason}")
+}
 pub fn https(
     url: &str,
     headers: &[(&str, &str)],
@@ -65,6 +86,11 @@ pub fn https(
     };
     match result {
         Ok(r) if (200..300).contains(&r.status()) => body(r, 8 << 20),
+        Err(ureq::Error::Status(n,r)) if host=="api.openai.com" && payload.is_some_and(|p|
+                p["tools"][0]["type"]=="web_search" || p["web_search_options"].is_object()) => {
+            let reply=body(r, 64 << 10).ok().and_then(|b|serde_json::from_slice::<V>(&b).ok()).unwrap_or(V::Null);
+            Err(web_search_error(Some(n), &reply["error"]))
+        }
         Err(ureq::Error::Status(n, _)) => bail!(
             "{host} HTTP {n}. {}",
             match n {

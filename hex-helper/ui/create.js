@@ -218,6 +218,7 @@ function saveSourceComments(){
 }
 function lockMaker(value){
  maker.busy=value;$("makeFields").disabled=value;
+ $("reviewDock").disabled=value;$("makeTabs").inert=value;$("draftView").inert=value;$("visualExample").disabled=value;
  $("createDoc").hidden=value;$("cancelDoc").hidden=!value;
  for(const id of ["searchWeb","researchQuery","researchSuggest","researchTranscript","researchAuto","researchDuring","makeIntent","docSource","docTitle","instructions","useRows","appendNote","useDemo","loadDoc","redact"])$(id).disabled=value;
  $("researchChoices").disabled=value;$("enhancementChoices").disabled=value;paintSources();syncResearch();refreshCount()
@@ -242,42 +243,64 @@ async function suggestSearch(model,query){
 }
 // The selected model plans from actual transcript passages, then only its
 // bounded public queries are sent to expressly enabled search sources.
-async function autoResearchPlan(model,source,title,output,engines,lang,cancel=()=>false,progress=()=>{}){
+async function autoResearchPlan(model,source,title,output,engines,lang,cancel=()=>false,progress=()=>{},follow=false,request=""){
  if(!model.model||model.provider==="offline")throw Error(tr("Choose a connected model for transcript research.","Transkript araştırması için bağlı model seç."));
  if(!engines.length)throw Error(tr("Choose at least one research source.","En az bir araştırma kaynağı seç."));
  const chars=Array.from(source),sampled=chars.length>90000;
  const reviewed=sampled?[0,1,2,3].map(i=>{const start=Math.floor((chars.length-20000)*i/3);return chars.slice(start,start+20000).join("")}).join("\n\n[... omitted passages ...]\n\n"):source;
- const plan=await api("research-transcript-plan",{...model,source:reviewed,title,output,allowPlan:true,allowCloud:model.provider in remoteHosts});
+ const args={...model,source:reviewed,title,output,request,allowPlan:true,allowCloud:model.provider in remoteHosts};
+ const plan=await api("research-transcript-plan",args);
  plan.sampled=plan.sampled||sampled;
- if(cancel())return {plan,items:[],errors:[]};
- const items=[],errors=[];
- for(const topic of plan.queries||[]){
-  if(cancel())break;
-  progress(topic.query);
+ const items=[],problems=new Map(),paused=new Set(),seen=new Set(),searched=[];
+ const search=async topic=>{
+  const active=engines.filter(x=>!paused.has(x));
+  if(cancel()||!active.length||searched.length>=4||!topic.query||searched.some(x=>x.query.toLowerCase()===topic.query.toLowerCase()))return;
+  searched.push(topic);progress(topic.query);
   try{
-   const r=await api("research",researchRequest(model,topic.query,engines,lang));
-   if(cancel())break;
-   // Keep the draft bounded while allowing evidence for every topic.
-   for(const item of (r.items||[]).slice(0,4))if(items.length<16&&!items.some(x=>x.url===item.url))items.push(item);
-   errors.push(...(r.errors||[]).map(e=>e.engine+": "+e.message))
-  }catch(e){errors.push(e.message)}
+   const r=await api("research",researchRequest(model,topic.query,active,lang));
+   if(cancel())return;
+   let added=0;
+   for(const item of r.items||[]){
+    const key=item.url.replace(/\/+$/,"");if(seen.has(key))continue;
+    seen.add(key);items.push(item);if(++added===4||items.length===16)break
+   }
+   for(const err of r.errors||[]){
+    const name=researchOptions.find(([,e])=>e===err.engine)?.[2]||err.engine;
+    problems.set(err.engine,err.message.startsWith(name)?err.message:name+" · "+err.message);
+    // One rejected/billable request is enough for this research run.
+    if(err.engine==="openai"||/HTTP (401|403|429)/.test(err.message))paused.add(err.engine)
+   }
+  }catch(e){problems.set("network",e.message)}
+ };
+ const topics=plan.queries||[];
+ for(const topic of topics.slice(0,follow?3:4))await search(topic);
+ if(follow&&!cancel()&&searched.length&&engines.some(e=>!paused.has(e))){
+  try{
+   progress(tr("Reviewing evidence","Kanıtlar inceleniyor"));
+   const next=await api("research-transcript-plan",{...args,followUp:true,searched:searched.map(t=>t.query),evidence:items});
+   if(next.queries?.length)await search(next.queries[0]);
+   else if(!items.length&&topics.length>3)await search(topics[3])
+  }catch(e){problems.set("follow",e.message)}
  }
- return {plan,items,errors}
+ plan.queries=searched;
+ return {plan,items,errors:[...new Set(problems.values())]}
+
 }
 async function researchTranscript(automatic=false){
  if(maker.busy||maker.researchBusy)return false;
  const model=providerArgs(),source=val("docSource"),title=val("docTitle");
  const choices=researchOptions.filter(([id])=>$(id).checked&&!$(id).disabled);
- const key=JSON.stringify([source,title,model,maker.intent,val("makeLang"),choices.map(x=>x[1])]);
+ const follow=$("researchFollow").checked;
+ const key=JSON.stringify([source,title,{...model,key:undefined},maker.intent,val("makeLang"),follow,choices.map(x=>x[1])]);
  if(automatic&&maker.researchKey===key)return true;
  if(!source.trim()||!model.model||modelKind()==="offline"||!choices.length)throw Error(tr("Add a transcript, select a connected model and choose research sources.","Transkript ekle, bağlı model ve araştırma kaynakları seç."));
- if(!confirm(tr("Analyze the reviewed transcript with the selected model, then automatically send up to four model-generated search queries to the selected sources? Review results before sharing. Private details may be exposed if present; mask sensitive information first. Provider charges may apply.","İncelenen transkript seçilen modelle analiz edilsin, ardından modelin oluşturduğu en fazla dört sorgu seçili kaynaklara otomatik gönderilsin mi? Paylaşmadan sonuçları denetle. Özel bilgiler açığa çıkabilir; önce hassas bilgileri maskele. Sağlayıcı ücret alabilir.")+"\n"+choices.map(([, ,name])=>name).join(", ")))return false;
+ if(!confirm(tr("Analyze the reviewed transcript with the selected model, then automatically send up to four model-generated search queries to the selected sources? Review results before sharing. Private details may be exposed if present; mask sensitive information first. Provider charges may apply.","İncelenen transkript seçilen modelle analiz edilsin, ardından modelin oluşturduğu en fazla dört sorgu seçili kaynaklara otomatik gönderilsin mi? Paylaşmadan sonuçları denetle. Özel bilgiler açığa çıkabilir; önce hassas bilgileri maskele. Sağlayıcı ücret alabilir.")+"\n"+choices.map(([, ,name])=>name).join(", ")+(follow?tr("\nThe model may review these results in a second request.","\nModel sonuçları ikinci bir istekte inceleyebilir."):"")))return false;
  maker.researchBusy=true;syncResearch();refreshCount();
  const initial=maker.sources;
  const changed=()=>!$("creator").open||maker.sources!==initial||val("docSource")!==source||val("docTitle")!==title||JSON.stringify(providerArgs())!==JSON.stringify(model);
  try{
   makeStatus(tr("Inspecting transcript for evidence gaps…","Transkriptte araştırma gerektiren konular inceleniyor…"));
-  const r=await autoResearchPlan(model,source,title,maker.intent||"brief",choices.map(([,e])=>e),val("makeLang"),changed,q=>makeStatus(tr("Researching · ","Araştırılıyor · ")+q));
+  const r=await autoResearchPlan(model,source,title,maker.intent||"brief",choices.map(([,e])=>e),val("makeLang"),changed,q=>makeStatus(tr("Researching · ","Araştırılıyor · ")+q),follow);
   if(changed())return false;
   const panel=$("researchPlanTopics");panel.replaceChildren();panel.hidden=false;
   if(r.plan.sampled)panel.append(el("small",tr("Long transcript: representative passages were analyzed.","Uzun transkript: temsili bölümler incelendi.")));
@@ -287,11 +310,14 @@ async function researchTranscript(automatic=false){
   if(!(r.plan.queries||[]).length)panel.append(el("small",tr("The model found no useful external research topics.","Model yararlı bir dış araştırma konusu bulmadı.")));
   maker.sources=initial.filter(x=>x.on);
   for(const item of r.items)if(maker.sources.length<($("researchDuring").checked?12:16)&&!maker.sources.some(x=>x.item.url===item.url))maker.sources.push({item,on:true});
-  maker.researchKey=key;paintSources();makeStatus(tr("Research complete. Found ","Araştırma tamamlandı. Bulunan ")+r.items.length+tr(" sources. Review the selected evidence."," kaynak. Seçili kanıtları denetle.")+(r.errors.length?" · "+r.errors.join(" · "):""),!!r.errors.length);
+  maker.researchKey=r.items.length?key:"";paintSources();
+  const selected=maker.sources.filter(x=>x.on).length;
+  makeStatus(tr("Sources found ","Bulunan kaynak ")+r.items.length+tr(" · selected "," · seçilen ")+selected+
+   (r.errors.length?" · "+r.errors.join(" · "):""),!selected&&!!r.errors.length);
   return true
  }finally{maker.researchBusy=false;syncResearch();refreshCount()}
 }
-async function generate(refine=false,forceResearch=false){
+async function generate(refine=false,forceResearch=false,request=""){
  if(maker.busy||maker.researchBusy)return;
  if(!refine&&maker.tab!=="source"){showPanel("source");makeStatus(tr("Review the source and generate again.","Kaynağı kontrol et, sonra yeniden oluştur."));return}
  const kind=modelKind(),opts=providerArgs();
@@ -311,9 +337,10 @@ async function generate(refine=false,forceResearch=false){
  const engines=researchOptions.filter(([id])=>$(id).checked&&!$(id).disabled).map(([,value])=>value);
  if(during&&!engines.length)throw Error(tr("Select a research source first.","Önce araştırma kaynağı seç."));
  if(during&&(!confirm(tr("Allow the model to research gaps during creation? Up to four automatic public search queries will be sent to selected providers; review sensitive details first. An extra model request may verify citations. Charges may apply.","Model üretim sırasında eksikleri araştırsın mı? Seçili sağlayıcılara en fazla dört otomatik arama sorgusu gönderilir; önce hassas bilgileri denetle. Atıflar için bir ek model isteği yapılabilir. Ücret oluşabilir.")+"\n"+engines.join(", "))))return;
- const input=sourceArgs();
+ const input=sourceArgs(),original=JSON.stringify(input);
+ if(request)input.guidance=[input.guidance,request].filter(Boolean).join("\n");
  const src=refine?{...input,source:previous.sources.join("\n"),web:[...(previous.web||[]),...input.web.filter(x=>!(previous.web||[]).some(w=>w.url===x.url))].slice(0,16),calls:1}:await api("prepare",input);
- if(kind!==modelKind()||JSON.stringify(input)!==JSON.stringify(sourceArgs())||
+ if(kind!==modelKind()||original!==JSON.stringify(sourceArgs())||
     JSON.stringify(opts)!==JSON.stringify(providerArgs())||maker.busy||!$("creator").open)return;
  const remote=kind in remoteHosts;
  const total=src.source.length+(src.web||[]).reduce((n,x)=>n+x.title.length+x.text.length,0);
@@ -323,21 +350,9 @@ async function generate(refine=false,forceResearch=false){
    (src.calls+(during?(refine?2:3):0)+(illustrate?1:0)+(visualDesign?Math.ceil((previous?.sections.length||Number(val("makeSize"))||5)/4)+(refine?0:1):0))+tr(" model requests (estimate)\n"," model isteği (tahmini)\n")+saveSourceComments()))return;
  lockMaker(true);makeStatus(tr("Preparing…","Hazırlanıyor…"));
  try{
-  const result=await api("compose",{...opts,...src,size:Number(val("makeSize")),lang:val("makeLang"),
-     mode:val("makeMode"),allowCloud:remote,refine:previous,illustrate,...images,visualDesign,designSlides,designWeb,researchDuring:during,allowResearchDuring:during,researchEngines:engines});
-  maker.ticket=result.ticket;
-  while(maker.ticket===result.ticket){
-   await new Promise(resolve=>setTimeout(resolve,kind==="offline"?75:650));
-   if(maker.ticket!==result.ticket)return;
-   const state=await api("production",result);
-   if(maker.ticket!==result.ticket)return;
-   if(state.state==="running"){
-    const phases={design:tr("Designing diagrams and interactions","Şemalar ve etkileşimler tasarlanıyor"),generateImage:tr("Generating an illustration","Görsel üretiliyor"),illustrate:tr("Finding photos","Görseller aranıyor"),plan:tr("Finding evidence gaps","Kanıt eksikleri aranıyor"),search:tr("Researching during creation","Üretim sırasında araştırılıyor"),refine:tr("Enhancing draft","Taslak geliştiriliyor")};
-    makeStatus((phases[state.phase]||tr("Preparing draft","Taslak hazırlanıyor"))+" · "+Math.max(1,state.step)+" / "+state.total);
-    continue
-   }
-   if(state.state==="error")throw Error(state.message);
-   if(state.state==="ready"){
+  const state=await studioJob({...opts,...src,size:Number(val("makeSize")),lang:val("makeLang"),
+     mode:val("makeMode"),allowCloud:remote,refine:previous,illustrate,...images,visualDesign,designSlides,designWeb,researchDuring:during,allowResearchDuring:during,researchEngines:engines},kind);
+  if(state){
     maker.previous=maker.draft;
     maker.researchReceipt=[...(state.researchQueries||[]).map(x=>x.query),...(state.photoQueries||[])];
     maker.designReceipt=updateDesignReceipt(state);maker.reviewIds=state.researchReview||[];
@@ -352,16 +367,40 @@ async function generate(refine=false,forceResearch=false){
      makeStatus(kind==="offline"?tr("Sentence selection ready. Edit before sharing.","Cümle seçkisi hazır. Paylaşmadan önce düzenleyebilirsin."):
         tr("Draft ready. Verify the claims against source excerpts.","Taslak hazır. İddiaları kaynak satırlarıyla karşılaştır."))
     }
+    if(!refine)resetReview();maker.theme=maker.draft.theme||"ink";
     maker.page=0;maker.files=[];showPanel(maker.intent||"brief");
     if(state.warnings?.length)makeStatus(state.warnings.join(" · "),true);
-   }
-   break
   }
  }finally{maker.ticket=null;lockMaker(false)}
 }
+async function studioJob(args,kind){
+  maker.cancelReview=false;
+  const result=await api("compose",args);
+  if(maker.cancelReview){await api("production",{...result,cancel:true});return}
+  maker.ticket=result.ticket;
+  while(maker.ticket===result.ticket){
+   await new Promise(resolve=>setTimeout(resolve,kind==="offline"?75:650));
+   if(maker.ticket!==result.ticket)return;
+   const state=await api("production",result);
+   if(maker.ticket!==result.ticket)return;
+   if(state.state==="running"){
+    const phases={finishDeck:tr("Reviewing the full project","Tüm çalışma inceleniyor"),review:tr("Checking changes","Değişiklikler denetleniyor"),design:tr("Designing diagrams and interactions","Şemalar ve etkileşimler tasarlanıyor"),generateImage:tr("Generating an illustration","Görsel üretiliyor"),illustrate:tr("Finding photos","Görseller aranıyor"),plan:tr("Finding evidence gaps","Kanıt eksikleri aranıyor"),search:tr("Researching during creation","Üretim sırasında araştırılıyor"),refine:tr("Enhancing draft","Taslak geliştiriliyor")};
+    makeStatus((phases[state.phase]||tr("Preparing draft","Taslak hazırlanıyor"))+" · "+Math.max(1,state.step)+" / "+state.total);
+    continue
+   }
+   if(state.state==="error")throw Error(state.message);
+   if(state.state==="ready")return state;
+   return null
+  }
+  return null
+}
 async function stopGeneration(){
  const ticket=maker.ticket;
- if(!ticket)return;
+ if(!ticket){
+  maker.cancelReview=true;
+  makeStatus(tr("Stopping after the current request…","Güncel istekten sonra durduruluyor…"));
+  return
+ }
  maker.ticket=null;
  await api("production",{ticket,cancel:true});
  makeStatus(tr("No further requests will be made. A running request may still complete.",
@@ -371,7 +410,7 @@ async function stopGeneration(){
 function showPanel(name){
  const d=maker.draft;
  if(!d)name="source";
- maker.tab=name;
+ maker.tab=name;refreshReview();
  for(const n of ["source","brief","report","slides","web","edit","save"]){
   const btn=$(n+"Tab");btn.disabled=n!=="source"&&!d;
   btn.classList.toggle("on",n===name);
@@ -384,9 +423,8 @@ function showPanel(name){
  if(name==="edit"){editDraft(body,d);return}
  if(["brief","report","slides","web"].includes(name)){
   const bar=el("div",null,"enhanceToolbar");
-  controlButton(bar,tr("Enhance with AI","AI ile geliştir"),async()=>{maker.intent=maker.output=name; $("makeIntent").value=name;if(name==="slides"||name==="web")$("enhanceVisuals").checked=true;showPanel("source");syncResearch();await generate(true)},"primary");
+  controlButton(bar,tr("Refine with cited excerpts","Atıflarla düzenle"),async()=>{maker.intent=maker.output=name; $("makeIntent").value=name;if(name==="slides"||name==="web")$("enhanceVisuals").checked=true;showPanel("source");syncResearch();await generate(true)},"outline");
   controlButton(bar,tr("Research & enhance","Araştır ve zenginleştir"),async()=>{maker.intent=maker.output=name;$("makeIntent").value=name;if(name==="slides"||name==="web")$("enhanceVisuals").checked=true;showPanel("source");$("researchBox").open=true;syncResearch();await generate(true,true)},"outline");
-  if(maker.previous){controlButton(bar,tr("Restore previous draft","Önceki taslağı geri al"),()=>{const old=maker.draft;maker.draft=maker.previous;maker.previous=old;maker.researchReceipt=[];maker.reviewIds=[];maker.designReceipt="";maker.files=[];maker.page=0;resetResearch(maker.draft.web||[],true);$("docTitle").value=maker.draft.title;$("docSource").value=maker.draft.sources.join("\n");refreshCount();showPanel(name)})}
   body.append(bar);
   if(maker.designReceipt)body.append(el("small",maker.designReceipt,"designReceipt"));
   if(maker.reviewIds?.length){
@@ -469,7 +507,9 @@ function deckPreview(body,d){
  const prev=controlButton(toolbar,"←",()=>go(-1));toolbar.append(label);
  const next=controlButton(toolbar,"→",()=>go(1));
  toolbar.append(el("div",null,"spacer"));
- controlButton(toolbar,tr("Theme","Tema"),()=>{maker.theme=maker.theme==="ink"?"paper":"ink";drawSlide()});
+ const theme=el("select");theme.setAttribute("aria-label",tr("Theme","Tema"));
+ for(const [id,name] of studioThemes())theme.add(new Option(name,id));
+ theme.value=maker.theme;theme.onchange=()=>{d.theme=maker.theme=theme.value;drawSlide()};toolbar.append(theme);
  controlButton(toolbar,tr("Full screen","Tam ekran"),async()=>{
   if(document.fullscreenElement)await document.exitFullscreen();
   else if(viewer.requestFullscreen)await viewer.requestFullscreen();
@@ -500,6 +540,7 @@ function deckPreview(body,d){
  }
  viewer.tabIndex=0;
  viewer.onkeydown=ev=>{
+  if(ev.target===theme)return;
   if(["ArrowLeft","ArrowRight"].includes(ev.key)){ev.preventDefault();go(ev.key==="ArrowLeft"?-1:1)}
  };
  viewer.append(frame,toolbar);body.append(viewer,notes,
@@ -567,7 +608,7 @@ function savePanel(body,d){
   ["brief",tr("Brief · TXT","Özet · TXT")],["markdown","Markdown · MD"],["handoff","OpenCode · MD"],
   ["draft",tr("Editable draft · JSON","Düzenlenebilir taslak · JSON")]];
  const kind=field(box,tr("File type","Dosya türü"),maker.output||"slides",list);
- const theme=field(box,tr("Slide theme","Sunum teması"),maker.theme,[["ink",tr("Night · mint","Gece · nane")],["paper",tr("Paper · blue","Kâğıt · mavi")]]);
+ const theme=field(box,tr("Slide theme","Sunum teması"),maker.theme,studioThemes());
  const append=el("label",null,"flexLine");const cb=el("input");cb.type="checkbox";
  append.append(cb,el("span",tr("Append cited source excerpts","Atıf yapılan kaynak satırlarını sona ekle")));box.append(append);
  const name=field(box,tr("File name","Dosya adı"),d.title);
@@ -576,7 +617,7 @@ function savePanel(body,d){
  const hint=el("p",null,"fineprint");box.append(hint);
  const update=()=>{
   maker.output=kind.value;
-  theme.parentElement.hidden=kind.value!=="slides";
+  theme.parentElement.hidden=!["slides","web"].includes(kind.value);
   append.hidden=!["report","markdown","web"].includes(kind.value);
   hint.textContent=kind.value==="draft"?tr("Includes all source text. Reopen this JSON via Open.",
     "Tüm kaynak metni içerir. JSON dosyasını Aç düğmesiyle tekrar yükleyebilirsin."):
@@ -587,7 +628,7 @@ function savePanel(body,d){
     "Düzenlenebilir metinler ve konuşmacı notları içerir. Asıl transkript değişmez."):
    tr("Creates a new file without overwriting existing copies.","Var olan dosyaları koruyarak yeni kopya oluşturur.")
  };
- update();kind.onchange=update;theme.onchange=()=>maker.theme=theme.value;
+ update();kind.onchange=update;theme.onchange=()=>d.theme=maker.theme=theme.value;
  const save=controlButton(box,tr("Save file","Dosyayı kaydet"),async()=>{
   save.disabled=true;
   try{
@@ -646,16 +687,27 @@ async function loadSourceFile(){
  const file=$("sourceFile").files[0];$("sourceFile").value="";
  if(!file)return;
  if(file.size>2500000)throw Error(tr("File too large","Dosya çok büyük"));
- const data=await file.text();
- if(/\.json$/i.test(file.name)){
-  const obj=JSON.parse(data);
-  if(obj.version!==1)throw Error(tr("Unknown draft version","Bilinmeyen taslak sürümü"));
+ const ppt=/\.pptx$/i.test(file.name),html=/\.html?$/i.test(file.name);
+ if(ppt||html||/\.json$/i.test(file.name)){
   if(maker.draft&&!confirm(tr("Replace the open draft?","Açık taslak değiştirilsin mi?")))return;
-  maker.draft=await api("draft",{draft:obj.draft});maker.previous=null;maker.researchReceipt=[];maker.reviewIds=[];maker.designReceipt="";
-  maker.page=0;maker.files=[];maker.raw="";
-  resetResearch(maker.draft.web||[]);replaceSource(maker.draft.sources.join("\n"),maker.draft.title);showPanel("report")
+  const raw=ppt?await importPowerPoint(file,val("makeLang")):parseSavedProject(await file.text(),tr);
+  const draft=await api("draft",{draft:raw});
+  if(maker.busy||!$("creator").open)return;
+  resetReview();maker.draft=draft;maker.previous=null;maker.researchReceipt=[];maker.reviewIds=[];maker.designReceipt="";
+  maker.page=0;maker.files=[];maker.raw="";maker.theme=draft.theme||"ink";
+  resetResearch(draft.web||[]);$("instructions").value="";$("makeLang").value=draft.lang;
+  maker.intent=maker.output=html?"web":ppt?"slides":"report";$("makeIntent").value=maker.intent;
+  replaceSource(draft.sources.join("\n"),draft.title);showPanel(maker.intent);
+  const dropped=raw.sections.filter((s,i)=>s.visual&&!draft.sections[i].visual).length;
+  makeStatus((ppt?tr("Imported slide text and notes. Diagrams are flattened. Attach the full script below.","Slayt metinleri ve notlar alındı. Şemalar metin olarak aktarıldı. Aşağıdan tam metni ekle."):
+    html?tr("HTML may contain only excerpts. Attach the full script below.","HTML yalnız alıntı içerebilir. Aşağıdan tam metni ekle."):
+    tr("Project loaded.","Proje açıldı."))+(dropped?tr(" Unsupported figures omitted: "," Atlanan doğrulanamayan grafikler: ")+dropped:""),!!dropped);
+  if(ppt||html){$("reviewScript").value="";$("reviewOptions").open=true;refreshReview()}
  }else{
-  resetResearch([],true);replaceSource(data,file.name.replace(/\.(txt|md)$/i,""))
+  const data=await file.text();
+  if(maker.busy)return;
+  resetResearch([],true);replaceSource(data,file.name.replace(/\.(txt|md)$/i,""));
+  if(maker.draft){$("reviewScript").value=data;refreshReview()}
  }
 }
 async function openMaker(){
@@ -670,7 +722,7 @@ async function openMaker(){
  if(!maker.busy&&maker.bound!==view){
   if(first||!val("docSource").trim()&&!maker.draft||confirm(tr("Use the selected session instead of the current studio content?",
       "Stüdyodaki mevcut içeriğin yerine seçili oturumu yüklemek ister misin?"))){
-    maker.draft=null;maker.previous=null;maker.researchReceipt=[];maker.reviewIds=[];maker.designReceipt="";maker.files=[];maker.raw="";maker.folder=folderOfSession();maker.bound=view;
+    resetReview();maker.theme="ink";maker.draft=null;maker.previous=null;maker.researchReceipt=[];maker.reviewIds=[];maker.designReceipt="";maker.files=[];maker.raw="";maker.folder=folderOfSession();maker.bound=view;
     resetResearch();$("instructions").value="";replaceSource(snapshotText(),session?.title||"");makeStatus()
   }
  }
@@ -690,6 +742,7 @@ async function openMakerFromAssistant(){
  await loadAccess();syncResearch()
 }
 function makeBind(){
+ bindReview();
  for(const id of ["openAI","actionOpenAI"])action(id,()=>openCloudConnector(id=>{if(id)refreshAssistantModels("cloud:"+id)}));
  hook("saveWorkspaceModel",saveWorkspaceCloud);
  hook("apiSwitch",async()=>{if(maker.busy)return;$("makeProvider").value=modelKind()==="openai"?"chatgpt":"openai";setProvider();await loadAccess();focusConnector()});
@@ -717,12 +770,13 @@ function makeBind(){
  $("makePort").oninput=()=>{$("makeKey").value="";resetModel()};
  $("profile").onchange=protect(async()=>{resetModel();showAccess();await discoverConnectedModel()});
  $("runner").onchange=showAccess;
- $("docSource").oninput=refreshCount;
+ $("docSource").oninput=()=>{refreshCount();if(maker.draft)$("reviewScript").value=val("docSource")};
  hook("modelScan",scanCatalog);hook("connectAccount",connectAccount);hook("disconnectAccount",endAccount);
  hook("findModelFile",()=>choose("gguf",setup.home,p=>$("modelFile").value=p));hook("runModel",runModel);
  hook("redact",async()=>{
   const data=await api("prepare",{...sourceArgs(),guidance:val("instructions"),mask:true});
   $("docTitle").value=data.title;$("docSource").value=data.source;$("instructions").value=data.guidance;
+  if(maker.draft)$("reviewScript").value=data.source;
   refreshCount();makeStatus(tr("Check the masked text. Names, unusual numbers and other identifiers may remain.",
    "Maskelenen metni kontrol et. Adlar, alışılmadık numaralar ve başka tanımlayıcılar kalabilir."))
  });
@@ -814,14 +868,14 @@ async function saveWorkspaceCloud(){
 }
 function resetResearch(source=[],keepIntent=false){
  maker.sources=source.map(item=>({item,on:true}));if(!keepIntent){maker.intent="";$("makeIntent").value="brief";}
- $("researchQuery").value="";maker.researchKey="";$("researchPlanTopics").replaceChildren();$("researchPlanTopics").hidden=true;$("researchAuto").checked=false;$("researchDuring").checked=false;$("illustrate").checked=false;maker.images?.clear();$("imageOptions").hidden=true;$("researchBox").open=maker.intent==="web";paintSources()
+ $("researchQuery").value="";maker.researchKey="";$("researchPlanTopics").replaceChildren();$("researchPlanTopics").hidden=true;$("researchAuto").checked=false;$("researchFollow").checked=false;$("researchDuring").checked=false;$("illustrate").checked=false;maker.images?.clear();$("imageOptions").hidden=true;$("researchBox").open=maker.intent==="web";paintSources()
 }
 function sourceLink(item,i){
  const a=el("a","[W"+i+"]  "+item.title+" ↗","sourceLink");
  if(item.url?.startsWith("https://"))a.href=item.url;
  a.target="_blank";a.rel="noopener noreferrer";return a
 }
-const researchOptions=[["researchWiki","wiki","Wikipedia"],["researchCrossref","crossref","Crossref"],["researchOpenAI","openai","OpenAI Web Search"]];
+const researchOptions=[["researchWiki","wiki","Wikipedia"],["researchCrossref","crossref","Crossref"],["researchOpenAIRE","openaire","OpenAIRE Graph"],["researchOpenAI","openai","OpenAI Web Search"]];
 const enhancementOptions=[["enhanceEvidence","evidence"],["enhanceExamples","examples"],["enhanceCompare","compare"],["enhanceSlides","slides"],["enhanceWeb","interactive"],["enhanceVisuals","visuals"]];
 function syncResearch(){
  const available=canUseNativeSearch(providerArgs());
@@ -833,7 +887,7 @@ function syncResearch(){
  $("researchSuggest").disabled=maker.busy||maker.researchBusy||modelKind()==="offline";
  $("researchTranscript").disabled=maker.busy||maker.researchBusy||modelKind()==="offline"||!n;
  $("researchAuto").disabled=maker.busy||maker.researchBusy||modelKind()==="offline"||!n;
- $("researchDuring").disabled=$("researchAuto").disabled;
+ $("researchDuring").disabled=$("researchAuto").disabled;$("researchFollow").disabled=$("researchAuto").disabled;
  $("illustrate").disabled=maker.busy||maker.researchBusy||modelKind()==="offline";
  $("imageOptions").hidden=!$("illustrate").checked||modelKind()==="offline";
  const e=enhancementOptions.filter(([id])=>$(id).checked).length;
@@ -842,6 +896,7 @@ function syncResearch(){
 }
 function interactivePreview(body,d){
  const main=el("article",null,"reportPage interactivePreview");
+ if(d.theme)main.classList.add(d.theme);
  main.append(el("h1",d.title),el("p",d.summary,"lead"));
  for(const s of d.sections){
   const block=el("section",null,"interactiveSection");

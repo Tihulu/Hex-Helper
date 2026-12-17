@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+#modal:has(.connectionDesk){width:min(548px,96vw)}
+#modal:has(.connectionDesk) #content{overflow:auto;max-height:76dvh;padding:14px 22px 20px}
+.connectionDesk{overflow-wrap:anywhere;min-width:0}
+.connectionDesk .formats{margin:0 0 17px}
+.connectionDesk .formats button{min-height:36px;font-size:13px}
+.connectionHead,.connectionActions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.connectionHead button{margin-left:auto}
+.connectionHead span{padding:3px 9px;border-radius:20px;background:#272f38;color:var(--muted);font-size:12px}
+.connectionHead span.lanOn{background:var(--dim);color:var(--teal)}
+.connectionGrid{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(100px,1fr);gap:10px;align-items:end}
+.connectionGrid label{min-width:0}
+.connectionDesk .connectionActions{margin:14px 0 0}
+#content .connectionDesk .connectionActions button{flex:1 1 auto;width:auto;margin:0;white-space:normal}
+.connectionDesk .lanStop{color:#ffbcb7;border-color:#714448}
+#content .connectionWarning{margin:16px 0 4px;background:#322a20;border-radius:8px;padding:10px 12px;color:#fed59b;font-size:12px}
+#content .guideSaved{user-select:text;color:var(--teal)}
+.connectionDesk pre{max-height:30dvh;overflow:auto;line-height:1.55;font-size:12px}
+.connectionDesk details button,.connectionDesk button+select{margin-top:10px}
+#integration.lanRunning{color:var(--teal);background:var(--dim)}
+#integration.lanRunning i{filter:drop-shadow(0 0 5px #78edce70)}
+@media(max-width:420px){
+ #modal:has(.connectionDesk) #content{padding:12px}
+ .connectionDesk .formats button{padding:6px 3px;font-size:12px}
+ .connectionGrid{grid-template-columns:1fr;gap:0}
+ .connectionHead{gap:4px}
+}

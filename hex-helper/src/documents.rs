@@ -140,6 +140,76 @@ fn rels(items: &[(&str, String)]) -> String {
 fn rgb(c: &str) -> String {
     format!(r#"<a:solidFill><a:srgbClr val="{c}"/></a:solidFill>"#)
 }
+
+// Keep slide text, illustrations and Office's editable accent swatches in sync.
+// Model-supplied values are IDs only. All colors and XML names are local.
+struct Theme {
+    name: &'static str,
+    colors: [&'static str; 5], // background, foreground, accent, muted, rule
+    concept: [&'static str; 4], // detail, connector, hub, hub label
+    bands: [&'static str; 3], // comparison headings with white labels
+}
+impl Theme {
+    fn named(id: &str) -> Self {
+        match id {
+            "paper" => Self {
+                name: "Paper",
+                colors: ["F8F5EC", "17263A", "1556A8", "4F6176", "DDE5EF"],
+                concept: ["344D64", "237975", "134A56", "FFFFFF"],
+                bands: ["124960", "286364", "305888"],
+            },
+            "forest" => Self {
+                name: "Forest",
+                colors: ["EEF3E7", "163327", "176141", "4C6656", "C6D9C6"],
+                concept: ["315341", "176141", "176141", "FFFFFF"],
+                bands: ["17523D", "804525", "425A27"],
+            },
+            "dusk" => Self {
+                name: "Dusk",
+                colors: ["241A32", "FFF1E3", "FFB181", "D1BFD9", "56425E"],
+                concept: ["E8D5EA", "FFB181", "FFB181", "241A32"],
+                bands: ["8B4233", "684582", "814461"],
+            },
+            "ocean" => Self {
+                name: "Ocean",
+                colors: ["06293E", "ECFBFF", "52DBE8", "ACD3DF", "205268"],
+                concept: ["C3E5ED", "52DBE8", "52DBE8", "06293E"],
+                bands: ["106775", "77562A", "28538F"],
+            },
+            _ => Self {
+                name: "Ink",
+                colors: ["101B26", "F2F6F5", "65E6C0", "9FB4C4", "243844"],
+                concept: ["C4D7E2", "65E6C0", "65E6C0", "102734"],
+                bands: ["205776", "14605E", "384F82"],
+            },
+        }
+    }
+
+    fn office_xml(&self) -> String {
+        match self.name {
+            "Ink" => return INK.to_owned(),
+            "Paper" => return PAPER.to_owned(),
+            _ => {}
+        }
+        let [bg, fg, accent, muted, rule] = self.colors;
+        let [first, second, third] = self.bands;
+        let (dark, light) = if self.name == "Forest" { (fg, bg) } else { (bg, fg) };
+        // Reuse the Office font and shape templates, replacing only the
+        // color scheme. A repeated RGB value can serve different roles.
+        let (head, rest) = INK.split_once("<a:clrScheme ").expect("Office theme header");
+        let (_, tail) = rest.split_once("</a:clrScheme>").expect("Office theme footer");
+        let mut xml = format!(r#"{}<a:clrScheme name="{}">"#, head.replace("Jarvis", self.name), self.name);
+        for (slot, color) in [
+            ("dk1", dark), ("lt1", "FFFFFF"), ("dk2", first), ("lt2", light),
+            ("accent1", accent), ("accent2", muted), ("accent3", rule),
+            ("accent4", first), ("accent5", second), ("accent6", third),
+            ("hlink", accent), ("folHlink", muted),
+        ] {
+            xml += &format!(r#"<a:{slot}><a:srgbClr val="{color}"/></a:{slot}>"#);
+        }
+        xml + "</a:clrScheme>" + tail
+    }
+}
 struct Page {
     shapes: String,
     id: usize,
@@ -311,14 +381,11 @@ impl Page {
     }
     // Each branch connects one peer to the central topic. No arrowheads or
     // numbering: unlike process steps these relationships imply no ordering.
-    fn concept(&mut self, v: &V, paper: bool, top: i32, bottom: i32) {
+    fn concept(&mut self, v: &V, theme: &Theme, top: i32, bottom: i32) {
         let items = v["items"].rows();
         let mid = (top + bottom) / 2;
-        let (ink, label, link, core, reverse) = if paper {
-            ("17263A", "344D64", "237975", "134A56", "FFFFFF")
-        } else {
-            ("F2F6F5", "C4D7E2", "65E6C0", "65E6C0", "102734")
-        };
+        let ink = theme.colors[1];
+        let [label, link, core, reverse] = theme.concept;
         let left_count = items.len().div_ceil(2);
         for (left, group) in [(true, &items[..left_count]), (false, &items[left_count..])] {
             let (x, edge, spine, hub, align) = if left {
@@ -361,14 +428,10 @@ impl Page {
 
     // One heading band per option. Use the same height and baseline for every
     // heading in a row, including when a single long label needs two lines.
-    fn comparison(&mut self, v: &V, paper: bool, top: i32, bottom: i32) {
+    fn comparison(&mut self, v: &V, theme: &Theme, top: i32, bottom: i32) {
         let items = v["items"].rows();
-        let colors = if paper {
-            ["124960", "286364", "305888"]
-        } else {
-            ["205776", "14605E", "384F82"]
-        };
-        let fg = if paper { "17263A" } else { "F2F6F5" };
+        let colors = theme.bands;
+        let fg = theme.colors[1];
         let rows = if items.len() <= 3 { 1 } else { 2 };
         let columns = items.len().div_ceil(rows);
         let row_height = (bottom - top) / rows as i32;
@@ -400,7 +463,8 @@ impl Page {
         }
     }
 
-    fn wide_visual(&mut self, s: &V, paper: bool, fg: &str, muted: &str) {
+    fn wide_visual(&mut self, s: &V, theme: &Theme) {
+        let [_, fg, _, muted, _] = theme.colors;
         let v = &s["visual"];
         let caption = v.s("caption");
         let first = s["points"][0].as_str().unwrap_or_default();
@@ -424,8 +488,8 @@ impl Page {
             bottom = 420;
         }
         match v.s("kind") {
-            "concept" => self.concept(v, paper, top, bottom),
-            "comparison" => self.comparison(v, paper, top, bottom),
+            "concept" => self.concept(v, theme, top, bottom),
+            "comparison" => self.comparison(v, theme, top, bottom),
             _ => unreachable!(),
         }
     }
@@ -499,12 +563,8 @@ impl Page {
         }
         if !note.is_empty() { self.text(&note, [435, 433, 470, 39], 15, muted, false); }
     }
-    fn render(s: &V, i: usize, n: usize, paper: bool) -> String {
-        let [bg, fg, accent, muted, rule] = if paper {
-            ["F8F5EC", "17263A", "1556A8", "4F6176", "DDE5EF"]
-        } else {
-            ["101B26", "F2F6F5", "65E6C0", "9FB4C4", "243844"]
-        };
+    fn render(s: &V, i: usize, n: usize, theme: &Theme) -> String {
+        let [bg, fg, accent, muted, rule] = theme.colors;
         let mut p = Page {
             id: 1,
             shapes: String::new(),
@@ -548,7 +608,7 @@ impl Page {
         } else {
             p.text(s.s("title"), [52, 52, 850, 86], 34, fg, true);
             if wide_visual(s) {
-                p.wide_visual(s, paper, fg, muted);
+                p.wide_visual(s, theme);
             } else {
                 p.section(s, fg, accent, muted, rule);
             }
@@ -600,7 +660,8 @@ impl Page {
         }
     }
 }
-fn slides(d: &V, paper: bool) -> Result<Vec<u8>> {
+fn slides(d: &V, override_id: &str) -> Result<Vec<u8>> {
+    let theme = Theme::named(if override_id.is_empty() { d.s("theme") } else { override_id });
     let mut pages = vec![json!({"title":d["title"],"body":d["summary"]})];
     let mut sec = d["sections"].rows().to_vec();
     if !d["actions"].rows().is_empty() {
@@ -636,11 +697,7 @@ fn slides(d: &V, paper: bool) -> Result<Vec<u8>> {
         }
     }
     let mut z = archive(PPT)?;
-    put(
-        &mut z,
-        "ppt/theme/theme1.xml",
-        if paper { PAPER } else { INK },
-    )?;
+    put(&mut z, "ppt/theme/theme1.xml", &theme.office_xml())?;
     let mut links = vec![
         ("slideMaster", "slideMasters/slideMaster1.xml".into()),
         ("notesMaster", "notesMasters/notesMaster1.xml".into()),
@@ -661,7 +718,7 @@ fn slides(d: &V, paper: bool) -> Result<Vec<u8>> {
         put(
             &mut z,
             &format!("ppt/{slide}"),
-            &Page::render(s, i, pages.len(), paper),
+            &Page::render(s, i, pages.len(), &theme),
         )?;
         let mut lines = vec![s.s("notes").to_string(), s.s("body").into()];
         lines.extend(
@@ -762,14 +819,13 @@ pub fn html(d: &V, evidence: bool) -> String {
         .replace("@@PHOTO_JS@@", include_str!("../ui/photos.js").split("// Desktop only").next().unwrap())
         .replace("@@DATA@@", &data)
 }
-pub fn save(a: &V) -> Result<V> {
-    let d = validate(&a["draft"])?;
+fn encode(a: &V, d: &V) -> Result<(&'static str, Vec<u8>)> {
     let evidence = a.yes("evidence");
     let format = a.s("format");
     let (ext, bytes) = match format {
-        "slides" => ("pptx", slides(&d, a["theme"] == "paper")?),
-        "report" => ("docx", report(&d, evidence)?),
-        "web" => ("html", html(&d, evidence).into_bytes()),
+        "slides" => ("pptx", slides(d, a.s("theme"))?),
+        "report" => ("docx", report(d, evidence)?),
+        "web" => ("html", html(d, evidence).into_bytes()),
         "brief" => (
             "txt",
             format!("{}\n\n{}\n", d.s("title"), d.s("summary")).into_bytes(),
@@ -784,7 +840,7 @@ pub fn save(a: &V) -> Result<V> {
             } else {
                 String::new()
             };
-            for (kind, t) in parts(&d, evidence) {
+            for (kind, t) in parts(d, evidence) {
                 let prefix = match kind {
                     "Title" => "# ",
                     "Heading1" => "## ",
@@ -798,6 +854,34 @@ pub fn save(a: &V) -> Result<V> {
         }
         _ => bail!("Unknown format"),
     };
+    Ok((ext, bytes))
+}
+
+// LAN exports never open a host path. Even the suggested filename is local
+// to the browser and receives its extension from the chosen serializer.
+pub fn download(a: &V) -> Result<V> {
+    let d = validate(&a["draft"])?;
+    let (ext, bytes) = encode(a, &d)?;
+    let mime = match ext {
+        "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "json" => "application/json",
+        "html" => "text/html",
+        "md" => "text/markdown",
+        "txt" => "text/plain",
+        _ => bail!("Unknown download format"),
+    };
+    let title = plain(a.req("name").unwrap_or(d.s("title")), 52);
+    let clean = regex::Regex::new(r"[^\pL\pN_-]+")?.replace_all(&title, "-");
+    let stem = clean.trim_matches(['-', '_']);
+    let name = if stem.is_empty() { format!("Hex.{ext}") } else { format!("Hex-{stem}.{ext}") };
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Ok(json!({"name":name,"mime":mime,"data":data}))
+}
+
+pub fn save(a: &V) -> Result<V> {
+    let d = validate(&a["draft"])?;
+    let (ext, bytes) = encode(a, &d)?;
     let (mut f, path) = new_file(
         &folder(a.req("folder")?, true)?,
         &plain(a.req("name").unwrap_or(d.s("title")), 115),
@@ -813,6 +897,53 @@ pub fn save(a: &V) -> Result<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_download_returns_content_without_host_paths() -> Result<()> {
+        let mut a = json!({"draft":{"title":"Lecture", "summary":"My summary",
+            "sections":[{"title":"Map","body":"Topic"}]},
+            "name":"../../Özet.exe", "folder":"invalid\u{0}path"});
+        for (format, ext) in [("web","html"),("slides","pptx"),("draft","json"),("report","docx"),("brief","txt"),("markdown","md")] {
+            a["format"] = json!(format);
+            let result = download(&a)?;
+            assert_eq!(result.s("name"),format!("Hex-Özet-exe.{ext}"));
+            assert!(result.get("path").is_none());
+            let bytes = base64::engine::general_purpose::STANDARD.decode(result.s("data"))?;
+            assert!(!bytes.is_empty());
+        }
+        a["format"] = json!("exe");
+        assert!(download(&a).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn presentation_theme_reaches_office_diagrams_and_interactive_data() -> Result<()> {
+        let mut d = json!({
+            "title":"Test","lang":"en","summary":"Summary","sources":[],"web":[],"actions":[],
+            "sections":[{"title":"Map","body":"Topic","points":["Compare"],
+                "visual":{"title":"Orbit","kind":"concept","items":[{"label":"A"},{"label":"B"}]}}]
+        });
+        for id in ["ink", "paper", "forest", "dusk", "ocean"] {
+            d["theme"] = json!(id);
+            let theme = Theme::named(id);
+            let mut file = zip::ZipArchive::new(Cursor::new(slides(&d, "")?))?;
+            let mut xml = String::new();
+            file.by_name("ppt/theme/theme1.xml")?.read_to_string(&mut xml)?;
+            assert!(xml.contains(theme.colors[2]));
+            xml.clear();
+            file.by_name("ppt/slides/slide2.xml")?.read_to_string(&mut xml)?;
+            assert!(xml.contains(theme.colors[0]) && xml.contains(theme.concept[2]));
+            let web = html(&d, false);
+            assert!(web.contains(&format!(r#""theme":"{id}""#)));
+            assert!(web.contains(&format!("--spot:#{}", theme.colors[2].to_lowercase())));
+        }
+        let mut file = zip::ZipArchive::new(Cursor::new(slides(&d, "forest")?))?;
+        let mut cover = String::new();
+        file.by_name("ppt/slides/slide1.xml")?.read_to_string(&mut cover)?;
+        assert!(cover.contains("EEF3E7") && !cover.contains("06293E"));
+        assert_eq!(Theme::named("untrusted").office_xml(), INK);
+        Ok(())
+    }
 
     #[test]
     fn short_chart_values_retain_sign_and_scale() {
@@ -840,7 +971,8 @@ mod tests {
                         "points":["One","Two","Three","Four","Five","Six"],
                         "visual":{"title":"Source types","kind":kind,"items":items}}]
                 });
-                let mut file = zip::ZipArchive::new(Cursor::new(slides(&draft, n % 2 == 0)?))?;
+                let id = if n % 2 == 0 { "paper" } else { "ink" };
+                let mut file = zip::ZipArchive::new(Cursor::new(slides(&draft, id)?))?;
                 let mut slide = String::new();
                 file.by_name("ppt/slides/slide2.xml")?.read_to_string(&mut slide)?;
                 assert_eq!(slide.matches("Peer ").count(), n);
@@ -876,7 +1008,7 @@ mod tests {
             "sections": [{"title":"Process", "points":["Steps"], "photo": photo,
                 "visual":{"title":"Path","kind":"process","items":[{"label":"A"},{"label":"B"}]}}]
         });
-        let mut archive = zip::ZipArchive::new(Cursor::new(slides(&draft, false)?))?;
+        let mut archive = zip::ZipArchive::new(Cursor::new(slides(&draft, "")?))?;
         let mut part = |name: &str| -> Result<String> {
             let mut s = String::new();
             archive.by_name(name)?.read_to_string(&mut s)?;

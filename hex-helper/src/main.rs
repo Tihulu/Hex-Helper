@@ -8,11 +8,15 @@ mod common;
 mod documents;
 mod illustrations;
 mod design;
+mod deck;
+mod ppt_import;
+mod lan;
 mod picture_search;
 mod desktop;
 #[cfg(target_os = "linux")]
 mod native_window;
 mod layout;
+mod catalog;
 mod market;
 mod mcp;
 mod media;
@@ -23,6 +27,7 @@ mod neural;
 #[cfg(any(test, not(target_os = "linux")))]
 mod portable_audio;
 mod providers;
+mod web_sources;
 #[cfg(target_os = "linux")]
 mod registration;
 #[cfg(not(target_os = "linux"))]
@@ -70,6 +75,26 @@ enum Action {
     Engine {
         #[arg(long, hide = true)]
         desktop: bool,
+    },
+    /// Start a private-network HTTP studio. Use only on a trusted network.
+    Serve {
+        #[arg(long)]
+        address: Option<String>,
+        #[arg(long, default_value_t = 8765)]
+        port: u16,
+        #[arg(long, requires="model_port")]
+        model: Option<String>,
+        #[arg(long, requires="model")]
+        model_port: Option<u16>,
+        #[arg(long, conflicts_with="stop")]
+        status: bool,
+        #[arg(long)]
+        stop: bool,
+    },
+    /// Print personalized MCP setup instructions, or save a new Markdown file.
+    AiGuide {
+        #[arg(long)]
+        folder: Option<String>,
     },
     /// Read explicitly shared sessions using MCP stdio
     Mcp,
@@ -228,7 +253,7 @@ struct Compose {
     /// Search only this explicit query. Requires --allow-search
     #[arg(long, requires = "allow_search")]
     research: Option<String>,
-    #[arg(long,value_parser=["wiki","crossref","openai"],default_value="wiki")]
+    #[arg(long,value_parser=["wiki","crossref","openaire","openai"],default_value="wiki")]
     search_engine: String,
     #[arg(long)]
     allow_search: bool,
@@ -453,6 +478,36 @@ fn main() -> Result<()> {
         Action::InstallIcons => return desktop::install_icons(),
         Action::Engine { desktop } => return server::serve(desktop),
         Action::Mcp => return mcp::serve(),
+        Action::AiGuide { folder } => {
+            if let Some(dir) = folder {
+                let saved=mcp::save_guide(&absolute(&dir)?.to_string_lossy())?;
+                println!("{}", saved.req("path")?);
+            } else {
+                print!("{}", mcp::guide());
+            }
+            return Ok(());
+        }
+        Action::Serve { address,port,model,model_port,status,stop } => {
+            if stop || status {
+                if call("status",json!({})).is_err() && !server::discovery().exists() {
+                    println!("LAN studio stopped.");
+                    return Ok(());
+                }
+            } else {
+                launch(true)?;
+            }
+            let state=if stop { call("lan-stop",json!({}))? }
+                else if status { call("lan-status",json!({}))? }
+                else { call("lan-start",json!({"address":address.unwrap_or_else(lan::suggested_address),
+                    "port":port,"model":model,"modelPort":model_port}))? };
+            if state.yes("running") {
+                eprintln!("Private link. HTTP is unencrypted. Use a trusted network. Stop with hex-helper serve --stop");
+                println!("{}",state.req("url")?);
+            } else {
+                println!("LAN studio stopped.");
+            }
+            return Ok(());
+        }
         Action::Opencode { v1 } => {
             println!("{}", serde_json::to_string_pretty(&mcp::config(v1))?);
             return Ok(());

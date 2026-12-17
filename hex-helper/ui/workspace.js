@@ -350,7 +350,7 @@ function openBatch(saved={}){
  const intent=field(styleGrid,tr("Primary output","Öncelikli çıktı"),saved.intent||"report",batchOutputs.slice(0,4).map(([id,en,tu])=>[id,tr(en,tu)]));
  const style=field(styleGrid,tr("Writing style","Yazım biçimi"),saved.style||"general",writingStyles.map(([id,en,tu])=>[id,tr(en,tu)]));
  const size=field(styleGrid,tr("Sections","Bölümler"),String(saved.size||5));size.type="number";size.min=1;size.max=12;
- const theme=field(styleGrid,tr("Presentation theme","Sunum teması"),saved.theme||"ink",[["ink",tr("Dark","Koyu")],["paper",tr("Light","Açık")]]);
+ const theme=field(styleGrid,tr("Presentation theme","Sunum teması"),saved.theme||"ink",studioThemes());
  const guidance=textArea(styleBox,tr("Audience and instructions","Hedef kitle ve özel istekler"),saved.guidance||"",3);guidance.maxLength=1200;
  const enhancement=checkedGroup(styleBox,tr("Enhance draft","Taslağı zenginleştir"),enhancementOptions.map(([,id])=>[id,...enhancementLabels[id]]),saved.enhancements||["evidence","slides","interactive","visuals"],tr("All enhancements","Tüm geliştirmeler"));
  const tasks=checkedGroup(styleBox,tr("Additional assistant actions","Ek asistan işlemleri"),batchTasks,saved.tasks||[],tr("All actions","Tüm işlemler"),()=>update());

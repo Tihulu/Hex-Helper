@@ -1,0 +1,361 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Hex Helper · Studio</title>
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:root{color-scheme:light;--green:#145e50;--rule:#d4dfd9;--muted:#526862;--paper:#fbfcfa}
+body{margin:0;background:#f0f3ef;color:#162f2a;font:15px/1.5 system-ui,sans-serif}
+header,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header{padding:15px 4vw;background:#133831;color:#fbfff9;gap:14px}
+header strong{letter-spacing:.14em;font-size:13px}
+header svg{width:32px;height:32px;color:#8ce4bb}
+header button{border-color:#729089;color:inherit}
+#connection{color:#c6e7dc;font-size:13px;overflow-wrap:anywhere;min-width:0}
+.grow{flex:1}
+main{width:min(1480px,94%);margin:clamp(16px,3vw,42px) auto}
+.grid{display:grid;grid-template-columns:minmax(320px, .82fr) minmax(0,1.35fr);gap:clamp(14px,2.4vw,36px);align-items:start}
+.panel,#preview{padding:clamp(15px,2vw,27px);background:var(--paper);border:1px solid var(--rule);border-radius:16px;min-width:0}
+#preview{background:var(--fill,#f9f8f2);color:var(--ink,#183a32);padding:clamp(20px,3.8vw,52px);min-height:320px;overflow-wrap:anywhere}
+#preview p,#preview li{white-space:pre-line;font-size:1.04rem;line-height:1.65}
+#preview h1{font:normal clamp(1.9rem,3vw,3rem)/1.08 Georgia,serif;letter-spacing:-.03em;margin:12px 0 24px;text-wrap:balance}
+#preview h2{font-size:clamp(1.17rem,2vw,1.6rem);line-height:1.2;margin:8px 0 14px}
+#preview li{margin:.5em 0}
+#preview section{margin-top:24px;padding-top:22px;border-top:1px solid var(--rule)}
+#preview section:nth-child(2){margin-top:0;padding-top:0;border-top:0}
+#preview :is(small,summary){color:var(--spot,var(--green))}
+#preview nav button{border-color:var(--rule)}
+#preview nav button:hover:not(:disabled){color:var(--spot);background:var(--rule)}
+#preview .studioVisual select{background:var(--fill,#fff);color:inherit}
+#preview nav{display:flex;align-items:center;gap:10px;margin-bottom:26px;flex-wrap:wrap}
+#preview details{margin-top:16px}
+#preview img{max-width:100%;max-height:370px;object-fit:contain}
+#preview figure{margin-inline:0}
+main>form{max-width:520px;margin:auto}
+fieldset{border:0;margin:0;padding:0;min-width:0}
+button,input,textarea,select{font:inherit;color:inherit;background:transparent;border:1px solid #becfc5;border-radius:9px;padding:10px 12px;min-width:0}
+button,summary,select{cursor:pointer}
+button{font-weight:600;line-height:1.25;font-size:.9rem}
+button:hover:not(:disabled){background:#145e5012}
+button.primary{background:var(--green);color:white;border-color:transparent}
+button.primary:hover:not(:disabled){background:#103f36}
+button:disabled,select:disabled,input:disabled,textarea:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #cb822f;outline-offset:3px}
+input,select,textarea{width:100%;background:#fff}
+select{text-overflow:ellipsis}
+textarea{resize:vertical;display:block;min-height:86px}
+#script{height:clamp(190px,33vh,440px);padding:15px}
+label,.label,small{display:block;font-size:.82rem;font-weight:600}
+label{margin:0 0 6px}
+small,.hint{color:var(--muted);font-size:.82rem}
+.label{text-transform:uppercase;letter-spacing:.12em;color:var(--green)}
+.section{display:grid;gap:15px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+h2{font-size:1.1rem;line-height:1.25;margin:0}
+p{margin:0 0 12px}
+p:last-child{margin-bottom:0}
+#status{color:var(--green);overflow-wrap:anywhere;margin:0}
+#status.bad,#error{color:#9e3b2e}
+#status:empty,#error:empty{display:none}
+#generate{padding:14px 20px;width:100%}
+#actions{margin-top:14px}
+#formats{flex:1 0 140px;width:auto}
+#empty{display:grid;gap:22px}
+#empty h1{max-width:16ch}
+#empty p{max-width:44ch}
+#count{font-variant-numeric:tabular-nums}
+#result{min-width:0}
+@media(min-width:861px){#workspace>aside{position:sticky;top:14px;max-height:calc(100dvh - 28px);overflow:auto}}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}#script{height:185px}input,textarea,select{font-size:16px}#connection{order:5;width:100%}#preview{min-height:0}#preview :is(h1,h2){text-wrap:pretty}}
+@media(max-width:410px){.two{grid-template-columns:minmax(0,1fr)}.panel{padding:14px}}
+@@VISUAL_CSS@@
+</style></head>
+<body>
+<header>
+ <svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M4 16v4m7-11v18m7-23v28m7-20v12m7-8v4"/></svg>
+ <strong>HEX HELPER</strong><span class="grow"></span>
+ <span id="connection" role="status"></span><button id="lang" lang="tr">Türkçe</button>
+ <button id="disconnect" hidden data-tr="Bağlantıyı kes">Disconnect</button>
+</header>
+<main>
+ <form id="pair" class="panel section">
+  <h2 data-tr="Hex Helper’a bağlan">Connect to Hex Helper</h2>
+  <div><label for="token" data-tr="Masaüstündeki bağlantı kodu">Connection token from the desktop</label>
+   <input id="token" required type="password" maxlength="256" autocomplete="off" spellcheck="false"></div>
+  <p class="hint" data-tr="Yalnızca güvendiğin bir yerel ağda kullan. HTTP trafiği şifrelenmez.">Use a trusted private network. HTTP traffic is unencrypted.</p>
+  <p id="error" role="alert"></p>
+  <button class="primary" id="connect" data-tr="Bağlan">Connect</button>
+ </form>
+ <div class="grid" id="workspace" hidden>
+  <aside class="panel section">
+   <fieldset id="setup" class="section">
+    <div class="row"><h2 class="grow" data-tr="Kaynak metin">Source script</h2>
+     <input type="file" id="file" accept=".txt,.md,.srt,.vtt,text/plain" hidden>
+     <button id="choose" data-tr="Metin dosyası aç">Open text file</button></div>
+    <div><label for="script" data-tr="Tam metin veya transkript">Full text or transcript</label>
+     <textarea id="script" maxlength="90000" spellcheck="false" dir="auto"></textarea>
+     <div class="row"><span class="hint grow" id="count"></span></div></div>
+    <div><label for="model" data-tr="Sunucudaki model">Host model</label><select id="model"></select></div>
+    <div class="two">
+     <div><label for="output" data-tr="Oluştur">Create</label><select id="output">
+      <option value="slides" data-tr="Sunum">Presentation</option>
+      <option value="web" data-tr="Etkileşimli site">Interactive site</option>
+      <option value="brief" data-tr="Özet">Summary</option>
+      <option value="report" data-tr="Rapor">Report</option>
+     </select></div>
+     <div><label for="language" data-tr="Çıktı dili">Output language</label><select id="language">
+      <option value="auto" data-tr="Metnin dili">Source language</option>
+      <option value="tr">Türkçe</option><option value="en">English</option><option value="de">Deutsch</option>
+      <option value="fr">Français</option><option value="es">Español</option>
+     </select></div>
+    </div>
+    <details><summary data-tr="Başlık, bölüm sayısı ve yönergeler">Title, section count and instructions</summary>
+     <div class="section" style="margin-top:12px">
+      <div><label for="title" data-tr="Başlık önerisi">Suggested title</label><input id="title" maxlength="150" dir="auto"></div>
+      <div class="two">
+       <div><label for="size" data-tr="Bölüm sayısı">Sections</label><input id="size" type="number" min="1" max="12" value="5"></div>
+       <div><label for="mode" data-tr="Anlatım">Writing style</label><select id="mode">
+        <option value="general" data-tr="Genel">General</option>
+        <option value="class" data-tr="Ders">Lesson</option>
+        <option value="research" data-tr="Araştırma">Research</option>
+        <option value="decision" data-tr="Karar">Decisions</option>
+        <option value="engineering" data-tr="Teknik">Engineering</option>
+       </select></div>
+      </div>
+      <div><label for="guidance" data-tr="İlk taslak için yönergeler">Instructions for the first draft</label><textarea id="guidance" maxlength="1200" rows="2"></textarea></div>
+     </div>
+    </details>
+    <button class="primary" id="generate" data-tr="Oluştur">Create</button>
+   </fieldset>
+   <p class="hint" id="privacy"></p>
+   <div class="row"><p id="status" role="status" class="grow"></p><button id="cancel" hidden data-tr="Durdur">Stop</button></div>
+  </aside>
+  <div id="result">
+   <article id="preview" class="interactivePreview">
+    <div id="empty">
+     <span class="label" data-tr="Yerel ağ stüdyosu">Local network studio</span>
+     <h1 data-tr="Metnini sunuma dönüştür">Turn your script into a presentation</h1>
+     <p data-tr="İlk taslağı oluştur. Sunucuda bir model varsa tam metin ve sunumu birlikte incelet, bir bölümü düzenlet veya tüm sunumu geliştir.">Create the first draft. With a model on the host, review the script and draft together, revise a section or enhance the whole presentation.</p>
+     <p class="hint" data-tr="İndirmeler bu cihaza kaydedilir. Sayfayı kapatmadan önce projeyi JSON olarak indir.">Downloads go to this device. Save the project as JSON before closing the page.</p>
+    </div>
+   </article>
+   <fieldset id="actions" class="panel section" hidden>
+    <div class="row">
+     <label for="theme" data-tr="Tema">Theme</label>
+     <select id="theme" style="flex:1;width:auto">
+      <option value="ink" data-tr="Gece · nane">Night · mint</option>
+      <option value="paper" data-tr="Kâğıt · mavi">Paper · blue</option>
+      <option value="forest" data-tr="Orman · çam">Forest · pine</option>
+      <option value="dusk" data-tr="Alacakaranlık · kayısı">Dusk · apricot</option>
+      <option value="ocean" data-tr="Okyanus · turkuaz">Ocean · cyan</option>
+     </select>
+     <button id="undo" data-tr="Önceki sürüm">Previous version</button>
+    </div>
+    <label class="row"><input type="checkbox" id="lockTheme" style="width:auto"><span data-tr="AI düzenlerken seçtiğim temayı koru">Keep the selected theme during AI edits</span></label>
+    <div class="row"><h2 class="grow" data-tr="Taslağı geliştir">Improve this draft</h2><button class="primary" id="auto" data-tr="Otomatik geliştir">Auto enhance</button></div>
+    <div><label for="target" data-tr="Düzenleme kapsamı">Edit scope</label><select id="target"></select></div>
+    <div><label for="edit" data-tr="Sadece istediğin değişikliği yaz">Describe a specific change</label>
+     <textarea id="edit" maxlength="1600" rows="2" dir="auto"></textarea></div>
+    <div class="row"><span class="hint grow" id="editHint"></span><button id="apply" data-tr="Düzenlemeyi uygula">Apply edit</button></div>
+    <div class="row">
+     <select id="formats" aria-label="Download format">
+      <option value="slides">PowerPoint (.pptx)</option><option value="web" data-tr="Etkileşimli site (.html)">Interactive site (.html)</option>
+      <option value="report" data-tr="Word raporu (.docx)">Word report (.docx)</option>
+      <option value="draft" data-tr="Tam proje (.json)">Full project (.json)</option>
+      <option value="brief" data-tr="Özet (.txt)">Summary (.txt)</option><option value="markdown">Markdown (.md)</option>
+     </select><button class="primary" id="download" data-tr="İndir">Download</button>
+    </div>
+    <p class="hint" data-tr="Proje JSON dosyası kaynak metni içerir. Diğer dosyalar yalnızca oluşturulan içeriği ve atıfları içerir.">Project JSON includes the source text. Other formats include the generated content and references.</p>
+   </fieldset>
+  </div>
+ </div>
+</main>
+<script nonce="HEX_NONCE">
+"use strict";
+@@VISUAL_JS@@
+(()=>{
+const $=id=>document.getElementById(id),val=id=>$(id).value;
+const el=(tag,text)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;return n};
+let secret=location.hash.slice(1),host=null,project=null,previous=null,page=0,busy=false,cancel=false;
+if(location.hash)history.replaceState(null,"",location.pathname);
+let turkish=navigator.language.startsWith("tr");
+const tr=(en,tr)=>turkish?tr:en;
+const labels=Array.from(document.querySelectorAll("[data-tr]"),node=>[node,node.textContent]);
+function status(text="",bad=false){$("status").textContent=text;$("status").classList.toggle("bad",bad)}
+function update(){
+ const model=val("model")==="local";
+ $("count").textContent=val("script").length.toLocaleString()+" / 90,000";
+ $("generate").disabled=!val("script").trim();
+ for(const id of ["guidance","language","mode","edit","auto","target","lockTheme"])$(id).disabled=!model;
+ $("apply").disabled=!model||!val("edit").trim();
+ $("undo").disabled=!previous;
+ $("privacy").textContent=tr("Use only on a trusted LAN. HTTP is unencrypted. ","Yalnızca güvendiğin yerel ağda kullan. HTTP şifrelenmez. ")+
+ (model?tr("The host’s model receives your text. Check how it handles data.","Sunucudaki model metnini alır. Verileri nasıl işlediğini kontrol et."):
+ tr("Offline mode extracts sentences on the host without an AI model.","Çevrimdışı mod, sunucu üzerinde model kullanmadan metinden cümleleri seçer."));
+ $("editHint").textContent=model?tr("Edits use the full script and draft.","Düzenleme için tam metin ve taslak kullanılır."):
+ tr("Select a model enabled on the host to make AI edits.","AI düzenlemeleri için sunucuda etkin bir model seç.");
+}
+function translate(){
+ document.documentElement.lang=tr("en","tr");
+ for(const [node,en] of labels)node.textContent=tr(en,node.dataset.tr);
+ $("lang").textContent=tr("Türkçe","English");$("lang").lang=tr("tr","en");
+ $("formats").setAttribute("aria-label",tr("Download format","İndirme biçimi"));
+ $("edit").placeholder=tr("Use a process diagram to explain the three stages.","Üç aşamayı süreç diyagramıyla anlat.");
+ if(host){
+  $("connection").textContent=tr("Connected","Bağlandı")+" · "+host.version;
+  $("model").querySelector('[value="offline"]').textContent=tr("Offline · sentence selection","Çevrimdışı · cümle seçkisi");
+ }
+ if(project)render();
+ update()
+}
+$("lang").onclick=()=>{turkish=!turkish;translate()};
+async function api(route,body={}){
+ const response=await fetch("/api/"+route,{method:"POST",credentials:"omit",cache:"no-store",redirect:"error",
+  headers:{"Content-Type":"application/json","Authorization":"Bearer "+secret},body:JSON.stringify(body)});
+ const result=await response.json();
+ if(!response.ok)throw Error(result.error||tr("Connection failed","Bağlantı kurulamadı"));
+ return result
+}
+async function connect(){
+ $("connect").disabled=true;$("error").textContent="";
+ try{
+  host=await api("status");
+  $("model").replaceChildren(new Option("Offline","offline"));
+  if(host.model)$("model").add(new Option(host.model,"local",true,true));
+  $("pair").hidden=true;$("workspace").hidden=$("disconnect").hidden=false;
+  translate();if(host.busy)status(tr("Another job is running on the host.","Sunucuda başka bir işlem sürüyor."));
+ }catch(e){secret="";$("error").textContent=e.message}
+ finally{$("connect").disabled=false}
+}
+$("pair").onsubmit=e=>{e.preventDefault();secret=val("token").trim();$("token").value="";connect()};
+$("disconnect").onclick=()=>{secret="";location.replace("/")};
+$("model").onchange=$("script").oninput=$("edit").oninput=update;
+$("choose").onclick=()=>$("file").click();
+$("file").onchange=async()=>{
+ const file=$("file").files[0];$("file").value="";if(!file)return;
+ try{
+  if(file.size>360000)throw Error(tr("Choose a smaller text file.","Daha küçük bir metin dosyası seç."));
+  const text=await file.text();
+  if(text.length>90000||text.includes("\0"))throw Error(tr("Choose text up to 90,000 characters.","En fazla 90.000 karakterlik metin seç."));
+  if(!busy&&(!val("script").trim()||confirm(tr("Replace the source text?","Kaynak metin değiştirilsin mi?")))){
+   $("script").value=text;update();status()
+  }
+ }catch(e){status(e.message,true)}
+};
+function render(){
+ const {draft:d,output}=project,view=$("preview");
+ const theme=["ink","paper","forest","dusk","ocean"].includes(d.theme)?d.theme:"paper";
+ view.className="interactivePreview "+theme;view.replaceChildren();$("theme").value=theme;
+ $("actions").hidden=false;
+ const target=val("target");
+ $("target").replaceChildren(new Option(tr("Whole draft","Tüm taslak"),"0"));
+ d.sections.forEach((s,i)=>$("target").add(new Option((i+1)+" · "+s.title,String(i+1))));
+ if(target&&Number(target)<=d.sections.length)$("target").value=target;
+ const summary=()=>view.append(el("small",tr("Overview","Genel bakış")),el("h1",d.title),el("p",d.summary));
+ const section=(s,i)=>{
+  const item=el("section");
+  item.append(el("small",String(i+1).padStart(2,"0")+" / "+d.sections.length),el("h2",s.title));
+  if(s.visual){const visual=studioVisual(s.visual,d.lang,true);if(visual)item.append(visual)}
+  if(s.photo?.data){
+   const image=el("img");image.src="data:image/jpeg;base64,"+s.photo.data;image.alt=s.photo.alt||"";
+   item.append(image,el("small",s.photo.credit))
+  }
+  if(s.body&&(output!=="slides"||!s.points.length))item.append(el("p",s.body));
+  const list=el("ul");for(const point of s.points)if(output==="slides"||!s.body.includes(point))list.append(el("li",point));
+  if(list.childElementCount)item.append(list);
+  for(const [label,text] of [[s.question,s.answer],[tr("Speaker notes","Anlatım notları"),s.notes]]){
+   if(label&&text){const box=el("details");box.append(el("summary",label),el("p",text));item.append(box)}
+  }
+  view.append(item)
+ };
+ if(output==="slides"||output==="web"){
+  const nav=el("nav"),prev=el("button",tr("← Back","← Geri")),next=el("button",tr("Next →","İleri →"));
+  prev.disabled=page===0;next.disabled=page===d.sections.length;
+  prev.onclick=()=>{page--;render()};next.onclick=()=>{page++;render()};
+  nav.append(prev,el("small",(page+1)+" / "+(d.sections.length+1)),next);view.append(nav);
+  if(!page)summary();else section(d.sections[page-1],page-1)
+ }else{
+  summary();if(output==="report")d.sections.forEach(section)
+ }
+ update()
+}
+function restore(){
+ [project,previous]=[previous,project];
+ $("script").value=project.source;$("output").value=$("formats").value=project.output;
+ $("target").value="0";page=0;render();status(tr("Restored.","Geri yüklendi."))
+}
+$("undo").onclick=restore;
+$("theme").onchange=()=>{project.draft.theme=val("theme");render()};
+async function job(task){
+ if(busy)return;
+ busy=true;cancel=false;$("setup").disabled=$("actions").disabled=$("disconnect").disabled=true;
+ try{await task()}catch(e){status(e.message,true)}
+ finally{busy=false;$("setup").disabled=$("actions").disabled=$("disconnect").disabled=false;$("cancel").hidden=true;update()}
+}
+async function compose(action){
+ const source=val("script"),refine=action!=="new",provider=val("model"),output=refine?project.output:val("output");
+ if(!source.trim())throw Error(tr("Add the full script first.","Önce tam metni ekle."));
+ if(refine&&!confirm(tr("Send the full script and current draft to the host model?","Tam metin ve mevcut taslak sunucudaki modele gönderilsin mi?")+"\n"+host.model))return;
+ const size=Number(val("size"));
+ if(!refine&&(!Number.isInteger(size)||size<1||size>12))throw Error(tr("Use 1–12 sections.","1–12 bölüm seç."));
+ const designSlides=output==="slides",designWeb=output==="web";
+ const args={provider,source,output,designSlides,designWeb,visualDesign:designSlides||designWeb,
+  enhancements:designSlides?["slides","visuals"]:designWeb?["interactive","visuals"]:[]};
+ if(refine){
+  Object.assign(args,{finishDeck:true,allowFullScript:true,refine:project.draft,lockTheme:$("lockTheme").checked});
+  if(action==="edit")Object.assign(args,{editRequest:val("edit").trim(),targetSection:Number(val("target"))});
+ }else{
+  Object.assign(args,{title:val("title"),lang:provider==="offline"?"auto":val("language"),size,
+   mode:provider==="offline"?"general":val("mode"),guidance:provider==="offline"?"":val("guidance")})
+ }
+ const progress=refine?tr("Reviewing script and draft","Tam metin ve taslak inceleniyor"):tr("Creating draft","Taslak oluşturuluyor");
+ status(progress+"…");$("cancel").hidden=false;
+ if(innerWidth<=860)$("cancel").scrollIntoView({block:"nearest"});
+ const {ticket}=await api("compose",args);
+ while(true){
+  await new Promise(resolve=>setTimeout(resolve,provider==="offline"?80:660));
+  const stopping=cancel;
+  const result=await api("production",{ticket,cancel:stopping});
+  if(cancel&&!stopping&&result.state==="running")continue;
+  if(cancel||result.state==="cancelled"){status(tr("Stopped. A request already in progress may still finish.","Durduruldu. Başlamış bir istek tamamlanabilir."));return}
+  if(result.state==="running"){status(progress+" · "+Math.max(1,result.step)+" / "+result.total);continue}
+  if(result.state!=="ready")throw Error(result.message||tr("Could not complete the request.","İstek tamamlanamadı."));
+  if(!result.draft){
+   if(result.unstructured){
+    const text=el("pre",result.unstructured);text.style.whiteSpace="pre-wrap";$("status").replaceChildren(text);
+    return
+   }
+   throw Error(tr("No usable draft returned.","Kullanılabilir bir taslak alınamadı."))
+  }
+  previous=project;project={draft:result.draft,source,output};
+  if(!project.draft.theme)project.draft.theme=designSlides?"ink":"paper";
+  if(action==="edit")$("edit").value="";
+  page=action==="edit"?Number(val("target")):0;
+  $("target").value="0";if(!refine)$("formats").value=output;
+  render();
+  const warnings=result.warnings||[];
+  status([result.editMessage||tr("Ready. Review before sharing.","Hazır. Paylaşmadan önce kontrol et."),...warnings].join(" · "),warnings.length>0);
+  if(innerWidth<=860)$("preview").scrollIntoView({block:"start"});return
+ }
+}
+$("generate").onclick=()=>job(()=>compose("new"));
+$("auto").onclick=()=>job(()=>compose("auto"));
+$("apply").onclick=()=>job(()=>compose("edit"));
+$("cancel").onclick=()=>{cancel=true};
+$("download").onclick=()=>job(async()=>{
+ const draft=project.draft,format=val("formats");
+ status(tr("Preparing download…","İndirme hazırlanıyor…"));
+ const file=await api("download",{draft,format,theme:draft.theme});
+ const bytes=Uint8Array.from(atob(file.data),ch=>ch.charCodeAt(0));
+ const url=URL.createObjectURL(new Blob([bytes],{type:file.mime}));
+ const link=el("a");link.href=url;link.download=file.name;document.body.append(link);link.click();link.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),60000);status(file.name)
+});
+translate();if(secret)connect()
+})();
+</script>
+</body></html>

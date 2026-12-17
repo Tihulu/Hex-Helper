@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Standalone translation worker; reads local weights only. No remote model code."""
 import sys, json
-from pathlib import Path
+reply = sys.stdout
+sys.stdout = sys.stderr
 import torch
 from transformers import AutoModelForSeq2SeqLM, AutoTokenizer
 kind, path, profile = sys.argv[1:4]
@@ -19,9 +20,15 @@ for line in sys.stdin:
         else:
             text="<2"+b+"> "+text
         enc=tok(text,return_tensors="pt",truncation=False).to(device)
-        if enc["input_ids"].shape[-1]>1024: raise ValueError("Text too long")
+        if enc["input_ids"].shape[-1]>1024:
+            print(json.dumps({"reason":"too_long"}),file=reply,flush=True)
+            continue
         with torch.inference_mode():
             out=model.generate(**enc,**kw,max_new_tokens=768,num_beams={"light":1,"medium":3,"performance":5}.get(profile,3))
-        print(json.dumps({"translated":tok.batch_decode(out,skip_special_tokens=True)[0]}),flush=True)
-    except Exception:
-        print(json.dumps({"error":"Translation failed"}),flush=True)
+        result = {"translated":tok.batch_decode(out,skip_special_tokens=True)[0]}
+    except KeyError:
+        result = {"reason":"language"}
+    except Exception as exc:
+        memory = isinstance(exc,MemoryError) or "out of memory" in str(exc).lower()
+        result = {"reason":"memory" if memory else "inference"}
+    print(json.dumps(result),file=reply,flush=True)

@@ -83,6 +83,7 @@ const context=vm.createContext({
 });
 const evaluate=s=>vm.runInContext(s,context);
 (async()=>{
+ evaluate(source("project.js"));evaluate(source("review.js"));evaluate(source("catalog.js"));
  evaluate(source("visual-example.js"));evaluate(source("photos.js"));evaluate(source("visual.js"));evaluate(source("create.js"));
  evaluate(source("../extension/appearance.js"));
  evaluate(source("studio.js"));
@@ -102,6 +103,19 @@ const evaluate=s=>vm.runInContext(s,context);
  const automatic=await evaluate('autoResearchPlan({provider:"local",model:"m",port:1337},"actual lecture","Test","brief",["wiki"],"en")');
  assert.equal(automatic.items.length,3);
  assert.deepEqual(sent.filter(([op])=>op==="research").map(([,args])=>args.query),["public term one","public term two"]);
+ let providerCalls=0,followCount=0;
+ handlers["research-transcript-plan"]=arg=>{
+  if(arg.followUp){followCount++;assert.equal(arg.evidence.length,3);assert.equal(arg.searched.length,3);return {queries:[{query:"final term"}]}}
+  return {queries:["first","second","third","fourth"].map(query=>({query}))}
+ };
+ handlers.research=a=>{
+  if(a.engines.includes("openai"))providerCalls++;
+  return {items:[{url:"https://example.org/"+a.query,title:a.query,text:"evidence"}],
+   errors:a.engines.map(engine=>({engine,message:engine==="wiki"?"No usable citations.":"HTTP 400"}))}
+ };
+ const follow=await evaluate('autoResearchPlan({provider:"local",model:"m",port:1337},"actual lecture","Test","brief",["wiki","openai"],"en",()=>false,()=>{},true)');
+ assert.equal(providerCalls,1);assert.equal(followCount,1);assert.equal(follow.errors.length,2);
+ assert.equal(follow.items.length,4);assert.equal(follow.items[3].title,"final term");
  requests=requests.filter(op=>!["research","research-transcript-plan"].includes(op));sent=sent.filter(([op])=>!["research","research-transcript-plan"].includes(op));
 
  assert.equal(fields.stage.textContent,"New session");
@@ -305,7 +319,7 @@ const evaluate=s=>vm.runInContext(s,context);
  handlers.research=a=>({items:[{title:"Paper",url:"https://doi.org/10.1/test",text:"Evidence",engine:"crossref"}],errors:[{engine:"wiki",message:"Temporarily unavailable"}]});
  fields.researchQuery.value="test topic";
  await fields.searchWeb.onclick();
- assert.deepEqual(sent.filter(([op])=>op==="research").at(-1)[1].engines,["wiki","crossref"]);
+ assert.deepEqual(sent.filter(([op])=>op==="research").at(-1)[1].engines,["wiki","crossref","openaire"]);
  assert(fields.makeStatus.textContent.includes("Temporarily unavailable"));
  assert.equal(evaluate("maker.sources.length"),1);
  fields.researchSelectAll.checked=true;fields.researchSelectAll.onchange();

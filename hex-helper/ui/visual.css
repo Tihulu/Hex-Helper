@@ -1,4 +1,23 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
+/* Shared by the deck, the desktop interactive preview and the standalone page.
+   The print stylesheet retains its light paper background. */
+@media screen{
+ :is(.previewFrame,.interactivePreview,body.themed).ink{
+  color-scheme:dark;--fill:#101b26;--ink:#f2f6f5;--spot:#65e6c0;--faint:#9fb4c4;--rule:#243844;--second:#e8bc78
+ }
+ :is(.previewFrame,.interactivePreview,body.themed).paper{
+  color-scheme:light;--fill:#f8f5ec;--ink:#17263a;--spot:#1556a8;--faint:#4f6176;--rule:#dde5ef;--second:#855121
+ }
+ :is(.previewFrame,.interactivePreview,body.themed).forest{
+  color-scheme:light;--fill:#eef3e7;--ink:#163327;--spot:#176141;--faint:#4c6656;--rule:#c6d9c6;--second:#904a25
+ }
+ :is(.previewFrame,.interactivePreview,body.themed).dusk{
+  color-scheme:dark;--fill:#241a32;--ink:#fff1e3;--spot:#ffb181;--faint:#d1bfd9;--rule:#56425e;--second:#ceb2ff
+ }
+ :is(.previewFrame,.interactivePreview,body.themed).ocean{
+  color-scheme:dark;--fill:#06293e;--ink:#ecfbff;--spot:#52dbe8;--faint:#acd3df;--rule:#205268;--second:#ffcf86
+ }
+}
 .studioVisual{
  --vis-accent:var(--spot,var(--teal,#106f63));
  --vis-rule:color-mix(in srgb,currentColor 18%,transparent);
@@ -109,7 +128,8 @@
  --vis-alt:#855121;
  --vis-alt-wash:color-mix(in srgb,var(--vis-alt) 11%,transparent)
 }
-.interactivePreview .studioVisual,.editor .studioVisual,.previewFrame:not(.paper) .studioVisual{--vis-alt:#e8bc78}
+.interactivePreview .studioVisual,.editor .studioVisual,.previewFrame .studioVisual{--vis-alt:var(--second,#e8bc78)}
+body.themed .studioVisual{--vis-alt:var(--second,#855121)}
 .visualConcept{
  display:grid;grid-template-columns:minmax(0,1fr) 30% minmax(0,1fr);grid-auto-rows:1fr;
  min-height:clamp(115px,30cqw,180px);align-items:center;margin:.9em 0;

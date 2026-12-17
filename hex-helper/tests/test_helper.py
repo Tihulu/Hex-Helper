@@ -295,7 +295,8 @@ class Suite(unittest.TestCase):
         result=self.mcp(init,("tools/list",{}),tool("list_sessions"),tool("read_session",id=sid),
                         tool("start"),tool("list_sessions",limit=-1))
         self.assertEqual(result[0]["result"]["protocolVersion"],"2025-11-25")
-        self.assertEqual(len(result[1]["result"]["tools"]),4)
+        self.assertEqual({t["name"] for t in result[1]["result"]["tools"]},
+                         {"list_sessions","read_session","list_bookmarks","search_sessions","prepare_draft","validate_draft"})
         self.assertNotIn(sid,json.dumps(result))
         self.assertTrue(all(x["result"]["isError"] for x in result[3:]))
         self.api("share",id=sid,enabled=True)
@@ -305,6 +306,93 @@ class Suite(unittest.TestCase):
         self.assertNotIn(str(self.root),json.dumps(answer))
         self.api("share",id=sid,enabled=False)
         self.assertNotIn(sid,json.dumps(self.mcp(init,tool("list_sessions"))))
+
+    def test_mcp_guide(self):
+        sid=self.file_session()
+        self.api("share",id=sid,enabled=True)
+        client=self.root/"opencode"
+        client.write_text('#!/bin/sh\ntouch "$HOME/unexpected"\n')
+        client.chmod(0o700)
+        config=self.root/".config/opencode/opencode.jsonc"
+        config.parent.mkdir(parents=True,exist_ok=True)
+        original='// private config\n{"key":"never-copy-this"}'
+        config.write_text(original)
+        guide=self.cli_run("ai-guide")
+        ui=self.api("ai-guide")
+        self.assertEqual(guide,ui["text"])
+        blocks=[json.loads(s) for s in re.findall(r"```json\n(.*?)\n```",guide,re.S)]
+        machine,v2,v1,generic=blocks[:4]
+        self.assertEqual(machine["detected_clients"]["opencode"],str(client))
+        self.assertIn({"path":str(config),"exists":True},machine["user_config_candidates"])
+        self.assertEqual(v2,json.loads(self.cli_run("opencode")))
+        self.assertEqual(v1,json.loads(self.cli_run("opencode","--v1")))
+        self.assertEqual(generic,ui["config"])
+        entry=generic["mcpServers"]["hex-helper"]
+        self.assertEqual([entry["command"],*entry["args"]],machine["launch_argv"])
+        for secret in [sid,self.conn["token"],"never-copy-this","Köln","journal.sqlite3"]:
+            self.assertNotIn(secret,guide)
+        self.env["OPENCODE_CONFIG_CONTENT"]='{"test":"secret-override"}'
+        self.assertNotIn("secret-override",self.cli_run("ai-guide"))
+        del self.env["OPENCODE_CONFIG_CONTENT"]
+        target=self.root/"guide copies"
+        path=Path(self.cli_run("ai-guide","--folder",str(target)).strip())
+        self.assertEqual(path.read_text(),guide)
+        self.assertEqual(path.stat().st_mode&0o777,0o600)
+        path.write_text("Existing file")
+        copy=Path(self.api("ai-guide",folder=str(target))["path"])
+        self.assertNotEqual(path,copy)
+        self.assertEqual(path.read_text(),"Existing file")
+        self.assertEqual(copy.read_text(),guide)
+        self.assertEqual(config.read_text(),original)
+        self.assertFalse((self.root/"unexpected").exists())
+
+    def test_mcp_drafts_and_time_range(self):
+        sid=self.file_session()
+        private=self.file_session()
+        self.api("share",id=sid,enabled=True)
+        init=("initialize",dict(protocolVersion="2025-11-25"))
+        def tool(name,**args):
+            return "tools/call",dict(name=name,arguments=args)
+        def decode(reply):
+            self.assertFalse(reply["result"].get("isError"),reply)
+            return json.loads(reply["result"]["content"][0]["text"])
+        prompt=("prompts/get",dict(name="summarize_session",arguments=dict(id=sid)))
+        uri="hex-helper://help/usage"
+        answers=self.mcp(init,("resources/list",{}),("resources/read",dict(uri=uri)),
+                         ("prompts/list",{}),prompt,tool("read_session",id=sid,view="overview"),
+                         tool("read_session",id=sid,start_ms=0,end_ms=1,limit=1),
+                         tool("search_sessions",id=sid,query="Köln"),tool("list_bookmarks",id=sid),
+                         tool("prepare_draft",id=sid,output="slides",lang="tr",size=3))
+        self.assertIn("prompts",answers[0]["result"]["capabilities"])
+        self.assertEqual(answers[1]["result"]["resources"][0]["uri"],uri)
+        self.assertIn("prepare_draft",answers[2]["result"]["contents"][0]["text"])
+        self.assertNotIn(str(self.root),json.dumps(answers))
+        self.assertNotIn(private,json.dumps(answers))
+        self.assertEqual(answers[3]["result"]["prompts"][0]["name"],"summarize_session")
+        self.assertIn(sid,answers[4]["result"]["messages"][0]["content"]["text"])
+        self.assertGreater(decode(answers[5])["overview"]["entries"],0)
+        first=decode(answers[6])
+        self.assertEqual(first["items"][0]["seq"],first["next_after"])
+        self.assertEqual(decode(answers[7])["items"][0]["session"],sid)
+        self.assertEqual(decode(answers[8])["items"],[])
+        project=decode(answers[9])
+        self.assertEqual(project["version"],1)
+        self.assertTrue(project["draft"]["sections"][0]["notes"])
+        self.assertIn("Köln",project["draft"]["sources"][0])
+        review=self.mcp(init,tool("validate_draft",draft=project["draft"]),
+                        tool("read_session",id=sid,after=first["next_after"],end_ms=1),
+                        tool("read_session",id=sid,start_ms=10,end_ms=5),
+                        tool("prepare_draft",id=sid,provider="cloud"),
+                        tool("prepare_draft",id=private),tool("search_sessions",id=private,query="Köln"),
+                        tool("validate_draft",draft={}))
+        self.assertEqual(decode(review[1]),project)
+        self.assertEqual(decode(review[2])["items"],[])
+        self.assertTrue(all(r["result"]["isError"] for r in review[3:]))
+        self.api("share",id=sid,enabled=False)
+        revoked=self.mcp(init,prompt,tool("prepare_draft",id=sid),tool("read_session",id=sid,view="overview"))
+        self.assertIn("error",revoked[1])
+        self.assertTrue(all(r["result"]["isError"] for r in revoked[2:]))
+        self.assertNotIn(sid,json.dumps(revoked))
 
     def test_models(self):
         sid=self.file_session()
@@ -458,7 +546,10 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.8")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.9")
+        current=self.root/"data/jarvis/hex-helper/current"
+        self.assertIn(str(app),(current/"Hex-Helper-MCP.md").read_text())
+        self.assertEqual(json.loads((current/"opencode-v2.json").read_text())["mcp"]["servers"]["hex-helper"]["command"],[str(app),"mcp"])
         desktop=self.root/"data/applications/io.github.Tihulu.HexHelper.desktop"
         self.assertIn(str(app),desktop.read_text())
         desktop_text=desktop.read_text()
@@ -861,7 +952,8 @@ for line in sys.stdin:
         js="\n".join(f.read_text() for f in (ROOT/"ui").glob("*.js"))
         ids=re.findall(' id="([^"]+)"',html)
         self.assertEqual(len(set(ids)),len(ids))
-        refs=re.findall(r'(?<!\$)(?:\$|action|set|val)\("([A-Za-z]+)"',js)
+        # Match our global ID helpers, excluding object methods such as Map.set.
+        refs=re.findall(r'(?<![.$\w])(?:\$|action|set|val)\("([A-Za-z][A-Za-z0-9_-]*)"',js)
         self.assertFalse(set(refs)-set(ids),set(refs)-set(ids))
         for name in re.findall('data-icon="([^"]+)"',html):
             self.assertIn(name+':"',js)
@@ -982,7 +1074,7 @@ with wave.open(sys.argv[2]) as w:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.11.8")
+        self.assertEqual(hello["version"],"0.11.9")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)

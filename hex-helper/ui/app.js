@@ -236,6 +236,7 @@ function render(){
  const live=ongoing(),selected=Boolean(view),historyView=selected&&!live;
  const state=view&&view===job.id?job.state:session?.state||"idle";
  $("lamp").classList.toggle("off",!connected);
+ if(typeof job.lanRunning==="boolean")showLanIndicator(job.lanRunning);
  $("liveLink").hidden=!active()||live;
  $("title").disabled=selected;
  $("setup").hidden=selected;$("detail").hidden=!selected;
@@ -375,18 +376,171 @@ function modelTarget(){
  set("target",tr("Send selected text to "+dest+". Check whether the provider forwards data.",
        "Seçilen metin "+dest+" adresine gönderilir. Sunucunun veriyi dışarı aktarıp aktarmadığını kontrol et."))
 }
-function connections(){
- const box=dialog("OpenCode & MCP");
- box.append(el("p",tr("Only sessions you share are readable. The MCP tools can search, read and list bookmarks. They cannot start recording.",
-   "Sadece paylaştığın oturumlar okunabilir. MCP araçları arar, okur ve işaretleri listeler. Kayıt başlatamaz.")));
- const select=field(box,tr("Client","İstemci"),"2",[["2","OpenCode v2"],["1","OpenCode v1"],["0","MCP · stdio"]]);
- const pre=el("pre");box.append(pre);
- const update=()=>{pre.textContent=select.value==="0"?JSON.stringify({mcpServers:{"hex-helper":{command:setup.home+"/.local/bin/hex-helper",args:["mcp"]}}},null,2):
-    JSON.stringify(select.value==="1"?setup.opencode1:setup.opencode2,null,2)};
- update();select.onchange=update;
- box.append(el("p",tr("Merge this into the client configuration and restart it. Then open a session and turn on Share with MCP.",
-  "Bunu istemci ayarlarına ekle ve istemciyi yeniden başlat. Ardından oturumu açıp MCP ile paylaş seçeneğini etkinleştir.")));
- button(box,tr("Copy configuration","Ayarı kopyala"),()=>clipboard(pre.textContent),"primary")
+function connections(initial="lan",folder=val("folder")||setup.home){
+ const box=dialog(tr("Connections","Bağlantılar")),wrap=el("div",null,"connectionDesk");
+ const tabs=el("div",null,"formats"),network=el("section"),agent=el("section");
+ wrap.append(tabs,network,agent);box.append(wrap);
+ const lanTab=button(tabs,tr("Local network","Yerel ağ"),()=>show("lan"),"");
+ const aiTab=button(tabs,"OpenCode & MCP",()=>show("ai"),"");
+ function show(name){
+  const lan=name==="lan";
+  network.hidden=!lan;agent.hidden=lan;
+  if(!lan)for(const d of network.querySelectorAll("details"))d.open=false;
+  for(const [tab,on] of [[lanTab,lan],[aiTab,!lan]]){
+   tab.classList.toggle("on",on);tab.setAttribute("aria-pressed",String(on))
+  }
+  box.scrollTop=0;
+  if(lan&&!network.childElementCount)lanPanel(network);
+  if(!lan&&!agent.childElementCount)guidePanel(agent,folder)
+ }
+ $("modal").addEventListener("close",()=>wrap.remove(),{once:true});
+ show(initial)
+}
+function guidePanel(panel,initial){
+ panel.append(el("h2",tr("AI setup guide","AI kurulum rehberi")),el("p",tr(
+  "Give this Markdown file to OpenCode or another MCP client on this computer. It includes local paths, connection settings, tools and verification steps. Review the paths before sharing.",
+  "Markdown dosyasını bu bilgisayardaki OpenCode’a veya başka bir MCP istemcisine ver. Dosya yerel yolları, bağlantı ayarlarını, araçları ve doğrulama adımlarını içerir. Paylaşmadan önce yolları kontrol et.")));
+ const folder=field(panel,tr("Save to","Kayıt klasörü"),initial);
+ const actions=el("div",null,"connectionActions");panel.append(actions);
+ button(actions,tr("Choose folder","Klasör seç"),()=>choose("directory",folder.value,path=>{
+  if(panel.isConnected)folder.value=path;
+  else connections("ai",path)
+ }));
+ const save=button(actions,tr("Save guide · MD","Rehberi kaydet · MD"),async()=>{
+  if(!folder.value.trim())throw Error(tr("Choose a folder.","Bir klasör seç."));
+  save.disabled=true;
+  try{
+   const result=await api("ai-guide",{folder:folder.value.trim()});
+   receipt.textContent=tr("Saved · ","Kaydedildi · ")+result.path;
+   if(!panel.isConnected)notify(result.path)
+  }finally{save.disabled=false}
+ },"primary");
+ const receipt=el("p",null,"guideSaved");receipt.setAttribute("role","status");panel.append(receipt);
+ const preview=el("details"),doc=el("pre");
+ preview.append(el("summary",tr("Preview guide","Rehberi önizle")));
+ const copy=button(preview,tr("Copy Markdown","Markdown’ı kopyala"),()=>clipboard(doc.textContent));
+ preview.append(doc);panel.append(preview,el("hr"),el("h2",tr("Manual setup","Elle kurulum")));
+ const select=field(panel,tr("Client","İstemci"),"2",[["2","OpenCode v2"],["1","OpenCode v1"],["0","MCP · stdio"]]);
+ const pre=el("pre");panel.append(pre);
+ const configButton=button(panel,tr("Copy configuration","Ayarı kopyala"),()=>clipboard(pre.textContent));
+ panel.append(el("p",tr("Merge the settings and restart the client. To grant transcript access, open a session and turn on Share with MCP. Only shared sessions are readable.",
+  "Ayarları mevcut yapılandırmayla birleştirip istemciyi yeniden başlat. Bir oturumu okuyabilmesi için oturumu aç ve MCP ile paylaş seçeneğini etkinleştir. Yalnızca paylaştığın oturumlar okunabilir.")));
+ let generic;
+ select.onchange=()=>{
+  const config=select.value==="0"?generic:select.value==="1"?setup.opencode1:setup.opencode2;
+  configButton.disabled=!config;
+  pre.textContent=config?JSON.stringify(config,null,2):tr("Waiting for configuration…","Ayarlar bekleniyor…")
+ };
+ select.onchange();copy.disabled=true;doc.textContent=tr("Preparing guide…","Rehber hazırlanıyor…");
+ api("ai-guide").then(result=>{
+  if(!panel.isConnected)return;
+  generic=result.config;select.onchange();doc.textContent=result.text;copy.disabled=false
+ }).catch(e=>{doc.textContent=e.message;if(panel.isConnected)failure(e)})
+}
+function showLanIndicator(on){
+ const button=$("integration");
+ button.classList.toggle("lanRunning",on);
+ button.title=on?tr("Local network server is on","Yerel ağ sunucusu açık"):""
+}
+function lanPanel(panel){
+ const head=el("div",null,"connectionHead"),status=el("span"),controls=el("section");
+ status.setAttribute("role","status");
+ head.append(el("h2",tr("Web server","Web sunucusu")),status);
+ const refresh=button(head,tr("Refresh","Yenile"),()=>load(),"");
+ panel.append(head,el("p",tr(
+  "Create documents from another device on the same trusted network. The remote workspace has no access to this computer’s files, history, microphone or accounts.",
+  "Aynı güvenilir ağdaki başka bir cihazdan belge oluştur. Uzak çalışma alanı bu bilgisayarın dosyalarına, geçmişine, mikrofonuna veya hesaplarına erişemez.")),controls);
+ const notice=el("p",tr(
+  "HTTP is unencrypted. Anyone with the private link and network access can submit jobs. Never forward the port to the internet.",
+  "HTTP şifresizdir. Özel bağlantıya ve ağa erişebilen herkes iş gönderebilir. Portu internete yönlendirme."),"connectionWarning");
+ panel.append(notice);
+ let pending=false;
+ async function load(op="lan-status",args={}){
+  if(pending)return;
+  pending=refresh.disabled=true;controls.inert=true;
+  status.textContent=tr("Checking…","Kontrol ediliyor…");
+  try{
+   const state=await api(op,args);
+   showLanIndicator(state.running);
+   if(!panel.isConnected)return;
+   status.classList.toggle("lanOn",state.running);
+   status.textContent=state.running?(state.busy?tr("Busy","Meşgul"):tr("On","Açık")):tr("Off","Kapalı");
+   controls.replaceChildren();
+   if(state.running)running(state);else setupLan(state)
+  }catch(e){
+   status.textContent=tr("Check server","Sunucuyu kontrol et");
+   if(panel.isConnected)failure(e)
+  }finally{pending=refresh.disabled=false;controls.inert=false}
+ }
+ function running(state){
+  const local=state.address.startsWith("127.");
+  controls.append(el("pre","http://"+state.address+":"+state.port+"\n"+(state.model?state.model+" · 127.0.0.1:"+state.modelPort:tr("Offline","Çevrimdışı"))),
+   el("p",local?tr("Loopback is accessible on this computer only.","Bu adres yalnızca bu bilgisayardan açılabilir."):tr(
+    "Open the full private link on your other device. Stopping the server revokes the link.",
+    "Özel bağlantının tamamını diğer cihazda aç. Sunucuyu durdurunca bağlantı geçersiz olur.")));
+  const actions=el("div",null,"connectionActions"),reveal=el("details"),secret=el("pre");
+  controls.append(actions,reveal);
+  reveal.append(el("summary",tr("Show private link","Özel bağlantıyı göster")),secret);
+  reveal.ontoggle=()=>secret.textContent=reveal.open?state.url:"";
+  button(actions,tr("Copy private link","Özel bağlantıyı kopyala"),async()=>{
+   try{await navigator.clipboard.writeText(state.url);notify(tr("Private link copied","Özel bağlantı kopyalandı"))}
+   catch{reveal.open=true;notify(tr("Select and copy the link.","Bağlantıyı seçip kopyala."))}
+  },"primary");
+  button(actions,tr("Stop server","Sunucuyu durdur"),()=>load("lan-stop"),"outline lanStop")
+ }
+ function setupLan(state){
+  const form=el("div",null,"connectionGrid");controls.append(form);
+  const choices=state.addresses||[];
+  const address=field(form,tr("This computer’s private IPv4","Bu bilgisayarın özel IPv4 adresi"),
+   choices.find(ip=>ip!=="127.0.0.1")||state.suggestedAddress||choices[0]||"");
+  address.autocomplete="off";address.placeholder="192.168.1.23";address.maxLength=15;address.inputMode="decimal";
+  const list=el("datalist");list.id="lanAddresses";
+  for(const ip of choices)list.append(new Option(ip,ip));
+  address.setAttribute("list",list.id);controls.append(list);
+  const port=field(form,tr("Web port","Web portu"),"8765");
+  const mode=field(controls,tr("Remote processing","Uzak işlem"),"offline",[
+   ["offline",tr("Offline · extract source text","Çevrimdışı · metinden alıntı yap")],
+   ["local",tr("Local AI · one fixed model","Yerel AI · tek sabit model")]]);
+  const extra=el("section"),modelGrid=el("div",null,"connectionGrid");
+  controls.append(extra);extra.append(modelGrid);
+  const model=field(modelGrid,tr("Local model ID","Yerel model kimliği"),val("model"));
+  const modelPort=field(modelGrid,tr("Model port","Model portu"),val("port")||"1234");
+  for(const box of [port,modelPort]){box.type="number";box.min=1024;box.max=65535;box.required=true}
+  const scan=button(extra,tr("List local models","Yerel modelleri listele"),async()=>{
+   if(!modelPort.reportValidity())return;
+   const p=Number(modelPort.value);scan.disabled=true;
+   try{
+    const found=await api("catalog",{provider:"local",port:p});
+    if(!extra.isConnected||Number(modelPort.value)!==p)return;
+    const ids=found.filter(v=>!v.nonText).map(v=>v.id);
+    if(!ids.length)throw Error(tr("No text models found. Enter the ID manually.","Metin modeli bulunamadı. Kimliği elle gir."));
+    models.replaceChildren(...ids.map(id=>new Option(id,id)));
+    if(ids.includes(model.value))models.value=model.value;
+    model.value=models.value;models.hidden=false;models.focus()
+   }finally{scan.disabled=false}
+  });
+  const models=el("select");models.hidden=true;models.setAttribute("aria-label",tr("Local model list","Yerel model listesi"));
+  models.onchange=()=>model.value=models.value;
+  model.oninput=()=>models.hidden=true;
+  modelPort.oninput=()=>{models.hidden=true;model.value=""};
+  extra.append(models,el("p",tr(
+   "Use a trusted OpenAI-compatible server on 127.0.0.1 that accepts requests without an API key. It may forward text.",
+   "127.0.0.1 üzerinde API anahtarı istemeyen, OpenAI uyumlu ve güvendiğin bir sunucu seç. Metni başka bir servise iletebilir.")));
+  mode.onchange=()=>extra.hidden=mode.value!=="local";mode.onchange();
+  button(controls,tr("Start server","Sunucuyu başlat"),()=>{
+   const local=mode.value==="local";
+   if(!address.value.trim())throw Error(tr("Enter this computer’s private IPv4 address.","Bu bilgisayarın özel IPv4 adresini gir."));
+   if(!port.reportValidity()||local&&!modelPort.reportValidity())return;
+   const args={address:address.value.trim(),port:Number(port.value)};
+   if(local){
+    if(!model.value.trim())throw Error(tr("Choose a local text model.","Yerel bir metin modeli seç."));
+    args.model=model.value.trim();args.modelPort=Number(modelPort.value);
+    if(args.port===args.modelPort)throw Error(tr("Choose different web and model ports.","Web ve model için farklı portlar seç."))
+   }
+   if(confirm(tr("Start the web server on ","Web sunucusu bu adreste başlatılsın mı? ")+args.address+":"+args.port+"\n\n"+notice.textContent))return load("lan-start",args)
+  },"primary")
+ }
+ load()
 }
 async function diagnostics(){
  audio=await api("devices");updateInputs();render();

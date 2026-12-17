@@ -26,6 +26,17 @@ fn candidates(root: &Path) -> Vec<PathBuf> {
     list
 }
 pub fn selected(root: &Path) -> Option<PathBuf> {
+    // A replacement is published only after the new private environment has
+    // passed its import probe. Never execute arbitrary paths from this file.
+    if let Ok(v) = read_json(&root.with_extension("repair.json")) {
+        let id = v.s("id");
+        if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let dir = root.with_extension(format!("repair-{id}"));
+            if !dir.is_symlink() && dir.join(".hex-ready").is_file() && executable(&interpreter(&dir)) {
+                return Some(interpreter(&dir));
+            }
+        }
+    }
     if root.join(".hex-ready").is_file() && executable(&interpreter(root)) {return Some(interpreter(root));}
     let reference=read_json(&root.with_extension("reuse.json")).ok()?;
     let py=PathBuf::from(reference.s("python"));
@@ -33,7 +44,7 @@ pub fn selected(root: &Path) -> Option<PathBuf> {
     candidates(root).into_iter().find(|p|*p==py)
 }
 fn probe(py:&Path, imports:&str)->bool {
-    command(Command::new(py).args(["-I","-c",&format!("{imports};print('HEX_RUNTIME_OK')")]),60,None)
+    command(Command::new(py).args(["-I","-B","-c",&format!("{imports};print('HEX_RUNTIME_OK')")]),60,None)
         .is_ok_and(|(rc,out,_)|rc==0 && out.lines().any(|line|line.trim()=="HEX_RUNTIME_OK"))
 }
 pub fn setup(root: &Path, packages: &[&str], imports: &str, timeout: u64) -> Result<()> {
@@ -48,6 +59,23 @@ pub fn setup(root: &Path, packages: &[&str], imports: &str, timeout: u64) -> Res
     }
     // Preserve incomplete environments while allowing an explicit retry.
     if root.exists(){fs::rename(root,root.with_extension(format!("incomplete-{}",hex_id(8))))?;}
+    create_private(root, packages, imports, timeout)
+}
+
+// Explicit repair bypasses stale ready markers and shared Python environments.
+// Do not move an active venv: script shebangs embed its original absolute path.
+pub fn repair(root: &Path, packages: &[&str], imports: &str, timeout: u64) -> Result<V> {
+    let id = hex_id(8);
+    let dir = root.with_extension(format!("repair-{id}"));
+    create_private(&dir, packages, imports, timeout)?;
+    if let Err(e) = atomic(&root.with_extension("repair.json"), &serde_json::to_vec(&json!({"id":id}))?) {
+        let _ = fs::remove_dir_all(&dir);
+        return Err(e);
+    }
+    Ok(json!({"ready":true, "repaired":true}))
+}
+
+fn create_private(root: &Path, packages: &[&str], imports: &str, timeout: u64) -> Result<()> {
     let initial=exe("python3").or_else(||exe("python")).context("Install Python 3 (with venv) first")?;
     let version=command(Command::new(&initial).args(["-I","-c","import sys;print(sys.version_info.minor)"]),10,None).ok().and_then(|(_,out,_)|out.trim().parse::<u32>().ok());
     let system=if version.is_some_and(|v|!(10..=12).contains(&v)) {

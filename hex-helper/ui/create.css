@@ -66,7 +66,6 @@
 .previewFrame{--fill:#101b26;--ink:#f2f6f5;--spot:#65e6c0;--faint:#9fb4c4;--rule:#243844;
  container-type:inline-size;width:100%;position:relative;background:var(--fill);color:var(--ink);
  aspect-ratio:16/9;overflow:hidden;border-radius:10px;outline:1px solid #38404c}
-.previewFrame.paper{--fill:#f8f5ec;--ink:#17263a;--spot:#1556a8;--faint:#4f6176;--rule:#dde5ef}
 .previewFrame .previewHead{position:absolute;top:5%;left:5.5%;right:5.5%;font-size:1.35cqw;color:var(--faint);display:flex;justify-content:space-between}
 .previewHead b:before{content:"";display:inline-block;background:var(--spot);width:2.6cqw;height:.42cqw;vertical-align:middle;margin-right:1cqw}
 .previewFrame h1,.previewFrame p,.previewFrame li span{overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:2}
@@ -143,6 +142,15 @@
 .enhanceToolbar{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-bottom:12px}
 .interactiveSection{margin:18px 0;padding:0 0 16px;border-bottom:1px solid rgba(127,147,168,.22)}
 .interactiveSection details{margin:12px 0}
+.interactivePreview:is(.ink,.paper,.forest,.dusk,.ocean){
+ --teal:var(--spot);--blue:var(--spot);--muted:var(--faint);--surface:var(--fill);--text:var(--ink);
+ color:var(--ink);background:var(--fill);border-color:var(--rule)
+}
+.interactivePreview:is(.ink,.paper,.forest,.dusk,.ocean) :is(p,li,p.lead){color:var(--ink)}
+#creator .interactivePreview h2{border-color:var(--rule,#32414e)}
+.interactivePreview .studioVisual select{background:var(--fill,#12161b)}
+.interactivePreview button.primary{color:var(--fill,#08241f);background:var(--teal)}
+.interactivePreview button.primary:hover:not(:disabled){filter:brightness(1.05);color:var(--fill,#08241f);background:var(--teal)}
 #makeTabs{overflow-x:auto;min-width:0;scrollbar-width:thin}
 #makeTabs button{flex-shrink:0}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #78dfc8;outline-offset:2px}
@@ -201,3 +209,22 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 .imagePreview img{max-height:270px;object-fit:contain}
 #creator .designReceipt{display:block;color:var(--teal);font-size:12px;margin:6px 0 12px;line-height:1.5}
 #creator .researchReceipt section{padding:10px 0;border-top:1px solid var(--line);margin-top:8px;overflow-wrap:anywhere}
+#reviewDock{border:0;border-top:1px solid var(--line);margin:0;padding:9px 18px 13px;background:#171d22;min-width:0;max-height:47%;overflow:auto;flex-shrink:0}
+#reviewDock summary{font-size:12px;color:var(--teal);cursor:pointer;padding:4px 0}
+#reviewDock details{margin:0}
+#reviewDock .reviewInside,#reviewScope{display:grid;gap:8px;margin:6px 0}
+#reviewDock textarea{resize:vertical;min-height:38px;line-height:1.4;padding:9px 12px;width:100%;margin:0}
+#reviewDock .flexLine,.reviewRow{flex-wrap:wrap;gap:7px}
+#reviewDock .flexLine{margin:0}
+#reviewDock .reviewRow{display:flex;align-items:center;margin-top:5px}
+#reviewDock #editText{flex:1 1 200px;max-height:120px}
+#reviewDock button{font-size:13px;padding:8px 11px}
+#reviewDock #reviewScript{max-height:180px}
+#reviewScope>label{margin:0;min-width:0}
+#reviewTarget{max-width:100%}
+#reviewLog{max-height:160px;overflow:auto;overflow-wrap:anywhere;font-size:13px}
+#reviewLog p{margin:6px 0;white-space:pre-wrap}
+.reviewUser{color:var(--teal);text-align:right}
+#creator.cloudConnector #reviewDock{display:none}
+.deckControls select{max-width:180px;width:auto;font-size:13px;padding:6px}
+@media(max-width:720px){#reviewDock{max-height:none;padding:10px}#reviewDock #editText{flex-basis:100%}}

@@ -48,7 +48,7 @@ async function openExplorationExample(){
  if((maker.draft||val("docSource").trim())&&!confirm(tr("Open the illustrative example and replace the current studio content?","Örnek çalışmayı açıp stüdyodaki mevcut içeriği değiştirmek istiyor musun?")))return;
  const demo=await api("draft",{draft:explorationExample()});
  if(maker.busy||!$("creator").open)return;
- maker.previous=maker.draft;maker.draft=demo;maker.files=[];maker.page=0;maker.researchReceipt=[];maker.reviewIds=[];maker.designReceipt="";maker.raw="";
+ resetReview();maker.theme="ink";maker.previous=maker.draft;maker.draft=demo;maker.files=[];maker.page=0;maker.researchReceipt=[];maker.reviewIds=[];maker.designReceipt="";maker.raw="";
  maker.output=maker.intent="web";$("makeIntent").value="web";$("makeLang").value=demo.lang;
  $("instructions").value="";$("enhanceWeb").checked=$("enhanceVisuals").checked=true;
  resetResearch([],true);replaceSource(demo.sources.join("\n"),demo.title);showPanel("web");syncResearch();

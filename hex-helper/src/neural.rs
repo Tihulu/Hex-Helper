@@ -3,7 +3,7 @@ use crate::common::*;
 pub fn python() -> Option<PathBuf> {
     crate::runtime::selected(&data().join("neural-runtime-v1"))
 }
-fn complete(path:&Path)->bool{
+pub fn complete(path:&Path)->bool{
     path.join("config.json").is_file()
         && (path.join("tokenizer.json").is_file() || path.join("sentencepiece.bpe.model").is_file() || path.join("spiece.model").is_file())
         && (path.join("model.safetensors").is_file() || path.join("pytorch_model.bin").is_file()
@@ -25,14 +25,21 @@ pub fn model(kind:&str)->Option<PathBuf>{
 pub fn worker(kind:&str,profile:&str)->Result<LineWorker>{
     let path=model(kind).context("Install or locate the translation model first")?;
     let py=python().context("Enable the neural translation runtime in AI Market")?;
-    LineWorker::spawn(Command::new(py).args(["-I","-u","-c",include_str!("neural.py"),kind]).arg(path).arg(profile)
-       .env("HF_HUB_OFFLINE","1").env("TRANSFORMERS_OFFLINE","1"))
+    worker_with(&py, &path, kind, profile)
+}
+pub fn worker_with(py:&Path,path:&Path,kind:&str,profile:&str)->Result<LineWorker>{
+    LineWorker::translation(Command::new(py).args(["-I","-B","-X","utf8","-u","-c",include_str!("neural.py"),kind]).arg(path).arg(profile)
+       .env("HF_HUB_OFFLINE","1").env("TRANSFORMERS_OFFLINE","1").env("TOKENIZERS_PARALLELISM","false"))
+}
+const PACKAGES:&[&str]=&["torch>=2.6,<3","transformers>=4.53,<5","sentencepiece>=0.2,<1","huggingface_hub>=0.30,<1","protobuf>=4,<7"];
+const IMPORTS:&str="import torch,sentencepiece,huggingface_hub,google.protobuf; from transformers import AutoTokenizer,AutoModelForSeq2SeqLM,M2M100ForConditionalGeneration,T5ForConditionalGeneration; assert tuple(map(int,torch.__version__.split('.')[:2]))>=(2,6)";
+pub fn repair()->Result<V>{
+    crate::runtime::repair(&data().join("neural-runtime-v1"),PACKAGES,IMPORTS,2400)
 }
 pub fn install(kind:&str,stage:&Path)->Result<V>{
     if python().is_none(){
         let rt=data().join("neural-runtime-v1");
-        crate::runtime::setup(&rt,&["torch>=2.6,<3","transformers>=4.53,<5","sentencepiece>=0.2,<1","huggingface_hub>=0.30,<1"],
-            "import torch,transformers,sentencepiece,huggingface_hub",2400)?;
+        crate::runtime::setup(&rt,PACKAGES,IMPORTS,2400)?;
     }
     if kind=="neural-runtime" || model(kind).is_some(){return Ok(json!({"reused":true}));}
     let target=private(data().join("translator-models"))?.join(if kind=="nllb" {"nllb-600m"} else {"madlad400-3b-mt"});

@@ -1,6 +1,25 @@
-# Hex Helper 0.11.8
+# Hex Helper 0.11.9
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
+
+## Linux x86_64 · One-line installation
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install.sh | bash
+```
+
+Finish any recording, save your captions and stop caption sessions and the LAN server before upgrading. The script verifies the source code and builds the application in your user account without changing system packages. Bash, curl, tar, xz, sha256sum and a C compiler are required. Existing speech models are preserved. If CMake and a C++ compiler are available, the first installation also prepares Whisper and a small starter model. After installation, reload Hex Helper at `brave://extensions` and refresh the video tab. For the first installation, enable Developer mode and load the unpacked extension directory.
+
+Use **Aa Style** to adjust the typeface, font size, weight, text shadow or outline, colors, separate text and background opacity, and position on the video. On the desktop, choose **Session → Aa · Caption style** or use **Aa** in the floating caption window. Try **10 sec** for additional buffering during short network interruptions.
+
+## 0.11.9 · Full-project review, LAN studio and model discovery
+
+- Open a saved JSON project, Hex Helper HTML or PowerPoint outline. Use **Apply** for a specific change or **Auto Enhance** for the complete current project and script. Review notes, diagrams, photos and five themes, then export a copy.
+- Let a model refine its search after reading the first results. OpenAIRE Graph joins Wikipedia, Crossref and compatible OpenAI search. Failed searches have per-provider feedback.
+- In **AI Market**, find local GGUF files and running servers, compare Hugging Face models by size, or install a verified copy. Translation tests diagnose failed workers and offer private runtime repair.
+- Share an optional HTTP web studio on a trusted network. Use **LAN · OpenCode & MCP** to control access and generate a machine-specific Markdown setup guide for six local MCP tools.
+
+See [Review, research, LAN and model discovery](hex-helper/README.md#review-and-edit-a-finished-project) and [MCP configuration](hex-helper/README.md#opencode-and-other-mcp-clients).
 
 ## 0.11.8 · AI presentation and website design
 
@@ -31,16 +50,6 @@ Try **Create → Source → Open interactive example** without connecting a mode
 - Fixed wrapping transcript timestamps at narrow widths.
 
 See [Meeting setup and platform limitations](hex-helper/README.md#meeting-captions).
-
-## Linux x86_64 · One-line installation
-
-```bash
-curl -fsSL https://github.com/Tihulu/Hex-Helper/releases/download/v0.11.8/Hex-Helper-0.11.8-install.sh | bash
-```
-
-Finish any recording, save your captions and stop caption sessions before upgrading. The script verifies the source code and builds the application in your user account without changing system packages. Bash, curl, tar, xz, sha256sum and a C compiler are required. Existing speech models are preserved. If CMake and a C++ compiler are available, the first installation also prepares Whisper and a small starter model. After installation, reload Hex Helper at `brave://extensions` and refresh the video tab. For the first installation, enable Developer mode and load the unpacked extension directory.
-
-Use **Aa Style** to adjust the typeface, font size, weight, text shadow or outline, colors, separate text and background opacity, and position on the video. On the desktop, choose **Session → Aa · Caption style** or use **Aa** in the floating caption window. Try **10 sec** for additional buffering during short network interruptions.
 
 ## 0.11.3 · Unified assistant and file queue
 
@@ -79,11 +88,11 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install.sh |
 
 The installer preserves existing models and tests the local engine with Turkish-to-English settings. It skips compilation when a working GPU backend is available. If necessary, it tries compatible CUDA tools followed by Vulkan. Building requires Make and a C++ compiler. If CMake is missing, the script can use a verified temporary copy. It does not change the graphics driver. This may take several minutes.
 
-The final check should report **PASS** with **GPU · CUDA** or **GPU · Vulkan**. Reload the Brave extension, refresh the video page and check that the extension reports **0.11.3**. Repeat the test under **AI Market → GPU & runtime → Test EN**, or run `~/.local/bin/hex-helper gpu-check --english` in a terminal. The test uses a three-second synthetic signal. It does not activate the microphone or measure translation accuracy.
+The final check should report **PASS** with **GPU · CUDA** or **GPU · Vulkan**. Reload the Brave extension, refresh the video page and check that the extension reports **0.11.9**. Repeat the test under **AI Market → GPU & runtime → Test EN**, or run `~/.local/bin/hex-helper gpu-check --english` in a terminal. The test uses a three-second synthetic signal. It does not activate the microphone or measure translation accuracy.
 
 ## Audio during delayed playback
 
-The earlier 0.9.x playback fix, retained in 0.10.2, addresses periodic clicks during 6, 10 and 16 second delayed playback in Chromium-based browsers. For compatible recordings, the player places its own recorded Opus packets consecutively according to their audio sample counts and aligns video frames with the same timeline. Check that the upgraded extension reports **0.11.3**. There is no need to change your delay setting.
+The earlier 0.9.x playback fix, retained in 0.10.2, addresses periodic clicks during 6, 10 and 16 second delayed playback in Chromium-based browsers. For compatible recordings, the player places its own recorded Opus packets consecutively according to their audio sample counts and aligns video frames with the same timeline. Check that the upgraded extension reports **0.11.9**. There is no need to change your delay setting.
 
 ## English-only captions for Turkish videos
 

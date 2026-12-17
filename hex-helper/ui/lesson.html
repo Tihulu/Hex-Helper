@@ -88,6 +88,27 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var
 #nav .reviewMarker{margin-left:auto;line-height:1.1;flex:none;color:var(--accent);font-weight:700}
 @media print{.tour,.heroVisual,.heroJump,.knowledgeCheck textarea,.knowledgeCheck .row{display:none}.pageHero{display:block}.draftPhoto,.knowledgeCheck{break-inside:avoid}.studioVisual{box-shadow:none}}
 
+@media screen{
+ body.themed{
+  --accent:var(--spot);--muted:var(--faint);--line:var(--rule);
+  --panel:color-mix(in srgb,var(--ink) 4%,var(--fill));
+  --wash:color-mix(in srgb,var(--spot) 11%,var(--fill));
+  color:var(--ink);background:var(--fill)
+ }
+ body.themed .lead{color:var(--ink)}
+ body.themed :is(details,.tour button,.knowledgeCheck){background:var(--panel)}
+ body.themed :is(.knowledgeCheck textarea,select,option){background:var(--fill);color:var(--ink)}
+ body.themed #contents,body.themed :is(nav .on,button:where(:not(.studioVisual *)):hover,summary:hover){background:var(--wash);color:var(--spot)}
+ body.themed :is(.solid,.heroJump,details.quiz,.knowledgeCheck button[aria-pressed=true]){
+  background:var(--spot);color:var(--fill)
+ }
+ body.themed :is(.solid,.heroJump):hover{background:var(--ink);color:var(--fill)}
+ body.themed details.quiz summary:hover{color:inherit;background:transparent;text-decoration:underline}
+ body.themed .tour button :is(svg,img){color:var(--spot);background:var(--wash)}
+ body.themed .tour button:nth-child(3n+2) :is(svg,img){color:var(--second);background:color-mix(in srgb,var(--second) 10%,var(--fill))}
+ body.themed .tour button:nth-child(3n+3) :is(svg,img){color:var(--ink);background:var(--rule)}
+}
+
 </style></head>
 <body>
 <header><div class="brand"><div class="wave" id="wave" aria-hidden="true"></div>HEX HELPER</div><div class="grow"></div><button id="speak"></button><button id="present"></button><button id="paper"></button></header>
@@ -104,6 +125,7 @@ button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var
 "use strict";
 const $=id=>document.getElementById(id),doc=JSON.parse($("data").textContent),tr=(a,b)=>doc.lang==="tr"?a:b;
 document.title=doc.title;document.documentElement.lang=doc.lang==="auto"?"en":doc.lang;
+if(["ink","paper","forest","dusk","ocean"].includes(doc.theme))document.body.classList.add("themed",doc.theme);
 const make=(tag,text,cls)=>{let x=document.createElement(tag);if(text)x.textContent=text;if(cls)x.className=cls;return x};
 const pages=[{title:doc.title,body:doc.summary,points:[],intro:true},...doc.sections];
 if(doc.actions.length)pages.push({title:tr("Sonraki adımlar","Next steps"),points:doc.actions,actions:true});

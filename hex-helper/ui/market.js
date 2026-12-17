@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This script runs only in the authenticated desktop, never on a video page.
 function marketInstallPrompt(id,summary){
+  if(id==="repair-argos"||id==="repair-neural"){
+   const neural=id==="repair-neural";
+   const libs=neural?"PyTorch · Transformers · SentencePiece":"CTranslate2 · SentencePiece";
+   return libs+"\n\n"+tr("Install a fresh private runtime from PyPI? Only Hex Helper will switch to it after verification. Existing models and other environments stay in place.",
+    "PyPI üzerinden yeni bir özel motor kurulsun mu? Doğrulamadan sonra yalnız Hex Helper bu motora geçer. Mevcut modeller ve diğer ortamlar korunur.")+
+    (neural?"\n\n"+tr("Both NLLB and MADLAD use this runtime. The download can take several GB.","NLLB ve MADLAD aynı motoru kullanır. İndirme birkaç GB olabilir."):"")
+  }
   const item=summary.items.find(m=>m.id===id),gpu=id==="gpu-runtime";
   const faster=id==="faster-whisper-runtime";
   const neural=["nllb","madlad","neural-runtime"].includes(id);
@@ -23,9 +30,9 @@ async function openMarket(){
  const notice=el("div",null,"marketNotice"),pane=el("div",null,"marketPane");
  notice.setAttribute("role","status");
  wrap.append(banner,tabs,notice,pane);
- let page="installed",inProgress=false,refreshing=false,issue=null;
+ let page="installed",inProgress=false,refreshing=false,issue=null,discovery=null;
  const installed=tr("Installed","Kurulu"),local=tr("Local models","Yerel modeller");
- const choices=[["installed",local],["download",tr("Get models","Model ekle")],["hardware",tr("GPU & runtime","GPU ve motor")],["chat",tr("Chat models","Sohbet modelleri")]];
+ const choices=[["installed",local],["download",tr("Get models","Model ekle")],["discover",tr("Find models","Model bul")],["hardware",tr("GPU & runtime","GPU ve motor")],["chat",tr("Chat models","Sohbet modelleri")]];
  function message(text,warning=false){
   notice.textContent=text;notice.classList.toggle("error",warning);notice.hidden=!text
  }
@@ -51,7 +58,7 @@ async function openMarket(){
   renderMarket();
   try{
    const r=await api("market-install",{id});
-   message(r.reused?tr("Existing model reused.","Mevcut model kullanıldı."):gpu?tr("Build complete. Run the GPU test now.","Derleme tamamlandı. Şimdi GPU testini çalıştır."):tr("Ready. Choose your model in Local models.","Hazır. Yerel modellerden seçebilirsin."));
+   message(r.repaired?tr("Private runtime verified. Test the translation again.","Özel motor doğrulandı. Çeviriyi tekrar dene."):r.reused?tr("Existing model reused.","Mevcut model kullanıldı."):gpu?tr("Build complete. Run the GPU test now.","Derleme tamamlandı. Şimdi GPU testini çalıştır."):tr("Ready. Choose your model in Local models.","Hazır. Yerel modellerden seçebilirsin."));
    issue=null;await refresh()
   }catch(e){issue={id,text:e.message};message(e.message,true)}
   finally{inProgress=false;renderMarket()}
@@ -64,10 +71,25 @@ async function openMarket(){
    const r=await api("translate-text",{source,target,engine,performance:"light",text:examples[source]||"Hello."});
    if(!r.text?.trim())throw Error(tr("Empty translation","Boş çeviri"));
    issue={id,text:r.text,ok:true};message(engine+" · "+r.text)
-  }catch(e){issue={id,text:e.message};message(e.message,true)}
+  }catch(e){
+   const summary=setup.media.market;
+   const files=engine==="argos"?summary.files?.[id]:summary.neural?.find(m=>m.id===engine)?.path;
+   const hint=files?"":tr(" No complete standalone model was found. Check the original model and tokenizer files.",
+     " Bağımsız motor için gerekli model dosyaları eksik. Model ve sözcük ayırıcı dosyalarını kontrol et.");
+   issue={id,text:e.message+hint,repair:files?(engine==="argos"?"repair-argos":"repair-neural"):null,failed:true};
+   message(issue.text,true)
+  }
   finally{inProgress=false;renderMarket()}
  }
- function modelIssue(row,id){if(issue?.id===id)row.children[0].append(el("small",issue.text,issue.ok?"":"modelIssue"))}
+ function modelIssue(row,id){
+  if(issue?.id!==id)return;
+  const badge=row.querySelector(".ok");
+  if(badge&&issue.failed){badge.textContent=tr("Test failed","Test başarısız");badge.className="off"}
+  if(badge&&issue.ok)badge.textContent=tr("Test passed","Test başarılı");
+  row.children[0].append(el("small",issue.text,issue.ok?"":"modelIssue"));
+  const repair=issue.repair;
+  if(repair)button(row,tr("Repair runtime","Motoru onar"),()=>install(repair)).disabled=inProgress||active()
+ }
  function renderMarket(){
   const m=setup.media||{},list=m.models||[],a=m.translation||{},summary=m.market||{items:[]};
   const known=Object.keys(summary.files||{}),pairs=[...new Set([...(a.pairs||[]),...known])];
@@ -76,11 +98,11 @@ async function openMarket(){
   const ready=list.filter(model=>model.gpu||model.cpu);
   banner.replaceChildren();
   const intro=el("div");
-  intro.append(el("b",tr("Speech & translation","Konuşma ve çeviri")),
-   el("small",ready.length+tr(" speech models"," konuşma modeli")+"  ·  "+pairs.length+tr(" language pairs"," dil çifti")));
+  intro.append(el("b",page==="discover"?tr("Local text models","Yerel metin modelleri"):tr("Speech & translation","Konuşma ve çeviri")),
+   el("small",page==="discover"?tr("GGUF files and running servers","GGUF dosyaları ve çalışan sunucular"):ready.length+tr(" speech models"," konuşma modeli")+"  ·  "+pairs.length+tr(" language pairs"," dil çifti")));
   banner.append(intro);
   const scan=button(banner,tr("Rescan","Tekrar tara"),async()=>{message("");await refresh()});
-  scan.disabled=inProgress;
+  scan.disabled=inProgress;scan.hidden=page==="discover";
   tabs.replaceChildren();
   for(const [key,title] of choices){
    const b=button(tabs,title,()=>{page=key;if(!inProgress)message("");renderMarket()},"");
@@ -165,6 +187,9 @@ async function openMarket(){
     }
    }
    pane.append(el("p",tr("First-time Argos setup also installs a private Python runtime for translation. German and Turkish can translate via English when both pairs are available.","İlk Argos kurulumunda çeviri için özel Python ortamı da hazırlanır. Gerekli iki çift kuruluysa Türkçe ve Almanca arasında İngilizce üzerinden çeviri yapılır.")))
+  }else if(page==="discover"){
+   if(!discovery)discovery=modelDiscoveryPanel(row,chip);
+   pane.append(discovery);discovery.resume()
   }else if(page==="chat"){
    section(tr("Connected cloud models","Bağlı bulut modelleri"));
    if(!workspaceCloudModels.length)pane.append(el("p",tr("Connect an account or API key. Available models can be selected in Assistant, File Queue, Translation and Creation Studio.","Hesap veya API anahtarı bağla. Kullanılabilir modeller Asistan, Dosya kuyruğu, Çeviri ve Üretim stüdyosunda seçilebilir.")));

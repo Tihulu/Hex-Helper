@@ -42,7 +42,7 @@ if [[ -z "$exe" ]]; then
    exe="$target/release/hex-helper"
  fi
 fi
-[[ "$("$exe" --version)" == "0.11.8" ]] || { echo 'Expected Hex Helper Rust 0.11.8'; exit 1; }
+[[ "$("$exe" --version)" == "0.11.9" ]] || { echo 'Expected Hex Helper Rust 0.11.9'; exit 1; }
 version="$stage/release"
 mkdir "$version"
 install -m 755 "$exe" "$version/hex-helper"
@@ -119,8 +119,9 @@ fi
 cp README.md PORTABLE.md ui/icon.svg "$version/"
 if [[ -f ../LICENSE ]]; then cp ../LICENSE "$version/"; fi
 touch "$version/.hex-helper"
-"$exe" opencode > "$version/opencode-v2.json"
-"$exe" opencode --v1 > "$version/opencode-v1.json"
+"$version/hex-helper" opencode > "$version/opencode-v2.json"
+"$version/hex-helper" opencode --v1 > "$version/opencode-v1.json"
+"$version/hex-helper" ai-guide > "$version/Hex-Helper-MCP.md"
 for what in launcher native-host; do
  {
   echo '#!/usr/bin/env bash'
@@ -163,10 +164,11 @@ if [[ -z "${HEX_HELPER_NO_HOSTS:-}" ]]; then
  "$bin" browser-repair --no-start
 fi
 command -v update-desktop-database >/dev/null && update-desktop-database "$data/applications" >/dev/null 2>&1 || :
-echo "Installed Hex Helper Rust 0.11.8 • $bin"
+echo "Installed Hex Helper Rust 0.11.9 • $bin"
+echo "OpenCode and MCP guide • $base/current/Hex-Helper-MCP.md"
 echo "Optional browser add-ons are ready in $browser"
 if ! command -v parec >/dev/null && ! command -v pw-record >/dev/null; then echo 'Audio capture needs pulseaudio-utils or pipewire-bin.'; fi
-if active=$("$bin" status 2>/dev/null) && [[ $active != *'"version":"0.11.8"'* ]]; then
+if active=$("$bin" status 2>/dev/null) && [[ $active != *'"version":"0.11.9"'* ]]; then
  echo "An older Hex Helper is still running. Save, quit the engine, then reopen Hex Helper."
  exit 0
 fi

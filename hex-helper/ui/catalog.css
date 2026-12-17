@@ -1,0 +1,16 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+.ggufCatalog .catalogModes,.ggufCatalog .catalogActions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.ggufCatalog .catalogModes button{flex:1;white-space:normal;height:auto}
+.ggufCatalog .catalogModes button[aria-pressed=true]{background:var(--dim);color:var(--teal);border-color:#255449}
+.ggufCatalog .catalogOptions{display:grid;grid-template-columns:1.55fr 1fr;gap:12px;margin:12px 0}
+.ggufCatalog .catalogOptions input{margin-top:5px;height:36px;width:100%}
+#content .ggufCatalog .primary{margin-top:0}
+.ggufCatalog .catalogEntry,.ggufCatalog .modelTransfer:not(:empty){padding:14px 0;border-bottom:1px solid var(--line);display:grid;gap:8px;overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
+.ggufCatalog .catalogEntry a,.ggufCatalog .fit{color:var(--teal)}
+.ggufCatalog .exceeds{color:#ffd39e}
+.ggufCatalog .modelIssue{color:#ffbbb4}
+.ggufCatalog .catalogEntry .catalogActions{justify-content:space-between}
+.ggufCatalog .modelTransfer progress{width:100%;accent-color:var(--teal)}
+.ggufCatalog .modelTransfer button{justify-self:start}
+.ggufCatalog .modelRow>div{flex:1}
+@media(max-width:600px){.ggufCatalog .catalogOptions{grid-template-columns:1fr}.aiMarket .marketTabs{flex-wrap:wrap}.aiMarket .marketTabs button{flex:1 1 28%}}

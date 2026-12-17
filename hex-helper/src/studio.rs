@@ -30,7 +30,7 @@ fn mask(text: &str) -> Result<String> {
     }
     Ok(t)
 }
-fn lines(text: &str) -> Result<Vec<String>> {
+pub(crate) fn lines(text: &str) -> Result<Vec<String>> {
     let mut out = vec![];
     for row in text.lines() {
         let row = plain(row, 90000);
@@ -76,7 +76,7 @@ fn research(v: &V) -> Result<Vec<V>> {
     ensure!(v.rows().len() <= 16, "Choose up to sixteen sources");
     v.rows().iter().map(|r|{
  let url=r.req("url")?;ensure!(valid_url(url),"Invalid source link");
- Ok(json!({"title":clean(r.req("title")?,180)?,"url":url,"text":clean(r.s("text"),1500)?,"engine":match r.s("engine") {"wiki"|"crossref"|"openai"=>r.s("engine"),_=>""}}))
+ Ok(json!({"title":clean(r.req("title")?,180)?,"url":url,"text":clean(r.s("text"),1500)?,"engine":match r.s("engine") {"wiki"|"crossref"|"openaire"|"openai"=>r.s("engine"),_=>""}}))
  }).collect()
 }
 pub fn prepare(a: &V) -> Result<V> {
@@ -289,9 +289,11 @@ pub fn validate(d: &V) -> Result<V> {
         }))
     }
     ensure!(sections.iter().filter(|s|s["photo"].is_object()).count() <= crate::illustrations::MAX_PHOTOS, "Use up to five photos");
-    Ok(
-        json!({"title":title,"summary":summary,"lang":language,"sources":sources,"web":web,"sections":sections,"actions":strings(&d["actions"],24,700)?}),
-    )
+    let mut doc = json!({"title":title,"summary":summary,"lang":language,"sources":sources,"web":web,"sections":sections,"actions":strings(&d["actions"],24,700)?});
+    if crate::deck::theme(d.s("theme")) {
+        doc["theme"] = d["theme"].clone();
+    }
+    Ok(doc)
 }
 pub fn shorten(s: &str, n: usize) -> String {
     let text = plain(s, n + 1);
@@ -306,7 +308,7 @@ pub fn shorten(s: &str, n: usize) -> String {
         .unwrap_or(&t);
     format!("{prefix}…")
 }
-fn offline(src: &V, ls: &[String], size: usize, lang: &str, web: &[V]) -> Result<V> {
+pub(crate) fn offline(src: &V, ls: &[String], size: usize, lang: &str, web: &[V]) -> Result<V> {
     let stamp = Regex::new(r"^\[\d+:\d\d:\d\d\]\s*")?;
     let mut sentences = vec![];
     for (i, s) in ls.iter().enumerate() {
@@ -515,7 +517,7 @@ fn search_args(a: &V, engine: &str, query: &str) -> V {
     args
 }
 
-fn public_query(query: &str) -> bool {
+pub(crate) fn public_query(query: &str) -> bool {
     let blocked = Regex::new(r"(?i)(?:@|://|www\.|\[email\]|\[phone\]|\[key\]|\b(?:token|password|api[_ -]?key)\s*[:=]|(?:^|\s)(?:/home/|/Users/|[A-Z]:\\)|\b[A-Za-z0-9_-]{32,}\b)").unwrap();
     (3..=180).contains(&query.chars().count())
         && !blocked.is_match(query)
@@ -550,6 +552,7 @@ fn revised_draft(mut parsed: V, draft: &V, web: &[V], a: &V) -> Result<V> {
     parsed["sources"] = draft["sources"].clone();
     parsed["web"] = json!(web);
     parsed["lang"] = draft["lang"].clone();
+    parsed["theme"] = draft["theme"].clone();
     if parsed["actions"].is_null() {
         parsed["actions"] = draft["actions"].clone();
     }
@@ -660,16 +663,21 @@ fn check_citations(h: &Hub, a: &V, draft: &mut V, previous: usize) -> Result<usi
 
 fn search_failure(engine: &str, message: &str) -> String {
     match engine {
-        // Only the Wikipedia adapter's static diagnostics are safe here.
+        // Report only fixed provider diagnostics.
         "wiki" if message.starts_with("Wikipedia ") => plain(message, 200),
         "wiki" => "Wikipedia could not be reached. Check the connection or try Crossref.".into(),
         "crossref" => "Crossref returned no usable paper. Try a shorter title or a DOI.".into(),
+        "openaire" => "OpenAIRE Graph returned no usable paper. Try another subject.".into(),
+        "openai" if message.starts_with("OpenAI Web Search ") => plain(message, 240),
         "openai" => "OpenAI search returned no usable results. Check the account and model's search support.".into(),
         _ => "Online search returned no usable results.".into(),
     }
 }
 
 pub fn compose(h: &Hub, a: &V, progress: impl Fn(usize, usize, &str) -> Result<()>) -> Result<V> {
+    if a.yes("finishDeck") {
+        return crate::deck::enhance(h, a, progress);
+    }
     let during = a.yes("researchDuring");
     let enhance = !a["refine"].is_null();
     let kind = a.req("provider").unwrap_or("offline");
@@ -681,9 +689,9 @@ pub fn compose(h: &Hub, a: &V, progress: impl Fn(usize, usize, &str) -> Result<(
     if during {
         ensure!(a.yes("allowResearchDuring"), "Approve model-directed searches during production");
         let mut seen = std::collections::HashSet::new();
-        ensure!((1..=3).contains(&engines.len()) && engines.iter().all(|e|
-            e.as_str().is_some_and(|s| matches!(s,"wiki"|"crossref"|"openai") && seen.insert(s))),
-            "Choose 1–3 distinct research sources");
+        ensure!((1..=4).contains(&engines.len()) && engines.iter().all(|e|
+            e.as_str().is_some_and(|s| matches!(s,"wiki"|"crossref"|"openaire"|"openai") && seen.insert(s))),
+            "Choose 1–4 distinct research sources");
     }
     let extra = if during { 7 } else if enhance { 1 } else { 0 };
     let mut result = if enhance {
@@ -736,6 +744,7 @@ pub fn compose(h: &Hub, a: &V, progress: impl Fn(usize, usize, &str) -> Result<(
                     queries.push(q.clone());
                     let mut groups = vec![];
                     for engine in engines.iter().filter_map(V::as_str) {
+                        if engine == "openai" && failed.contains_key(engine) {continue}
                         // Cancellation may arrive during a network operation.
                         // Check before every subsequent provider call.
                         progress(base + 2 + i, total, "search")?;

@@ -28,7 +28,7 @@
     <button id="market"><i data-icon="spark"></i><span>AI Market</span></button>
     <button id="shortcuts"><i data-icon="keys"></i><span data-tr="Kısayollar">Shortcuts</span></button>
     <button id="openAI"><i data-icon="spark"></i><span data-tr="Bulut modeli bağla">Connect cloud model</span></button>
-    <button id="integration"><i data-icon="plug"></i>OpenCode &amp; MCP</button>
+    <button id="integration"><i data-icon="plug"></i>LAN · OpenCode &amp; MCP</button>
     <button id="diagnostics"><i data-icon="pulse"></i><span data-tr="Motor durumu">Engine status</span><b class="light" id="lamp"></b></button>
   </div>
 </aside>
@@ -210,8 +210,8 @@
 </main>
 <dialog id="creator" aria-labelledby="createTitle">
   <div class="makeHeader"><i data-icon="stack"></i><h2 id="createTitle" data-tr="Üretim stüdyosu">Creation studio</h2>
-    <div class="spacer"></div><button id="loadDoc" data-tip="Open TXT, MD or draft JSON|TXT, MD veya JSON taslağı aç"><i data-icon="import"></i><span data-tr="Aç">Open</span></button>
-    <input type="file" id="sourceFile" accept=".txt,.md,.json" hidden>
+    <div class="spacer"></div><button id="loadDoc" data-tip="Open TXT, MD, JSON, PPTX or Hex Helper HTML|TXT, MD, JSON, PPTX veya Hex Helper HTML aç"><i data-icon="import"></i><span data-tr="Aç">Open</span></button>
+    <input type="file" id="sourceFile" accept=".txt,.md,.json,.html,.htm,.pptx" hidden>
     <button id="closeMaker" data-tip="Close studio|Stüdyoyu kapat"><i data-icon="x"></i></button>
   </div>
   <div class="makeGrid">
@@ -315,12 +315,14 @@
               <label class="researchChoice allChoice"><input type="checkbox" id="researchAll"><span data-tr="Tüm kullanılabilir kaynaklar">All available sources</span></label>
               <label class="researchChoice"><input type="checkbox" id="researchWiki" checked><span>Wikipedia<small data-tr="Genel bilgi ve kavramlar">Background and concepts</small></span></label>
               <label class="researchChoice"><input type="checkbox" id="researchCrossref"><span>Crossref<small data-tr="Akademik yayınlar ve DOI">Academic publications and DOI</small></span></label>
+              <label class="researchChoice"><input type="checkbox" id="researchOpenAIRE"><span>OpenAIRE Graph<small data-tr="Yayın özetleri ve DOI">Publication excerpts &amp; DOI</small></span></label>
               <label class="researchChoice"><input type="checkbox" id="researchOpenAI"><span>OpenAI Web Search<small id="researchOpenAIHint">API key required</small></span></label>
             </fieldset>
             <div class="researchAuto">
               <label class="researchChoice"><input type="checkbox" id="researchAuto"><span data-tr="Üretimden önce transkripti araştır">Research transcript before generating</span></label>
               <label class="researchChoice"><input type="checkbox" id="researchDuring"><span data-tr="Üretim sırasında araştır ve geliştir">Research and refine during creation</span></label>
               <small data-tr="Önce taslak oluşturulur; AI eksikleri araştırır, bulunan kaynaklarla taslağı yeniden geliştirir.">Builds a draft first, then researches gaps and revises using the results.</small>
+              <label class="researchChoice"><input type="checkbox" id="researchFollow"><span data-tr="Model ilk sonuçları okuyup gerekirse yeni sorgu oluştursun">Let the model read initial results and follow up if needed</span></label>
               <button id="researchTranscript" class="outline" data-tr="Transkripti araştır">Research transcript now</button>
               <small data-tr="Model kanıt gerektiren konuları belirler, en fazla dört sorgu oluşturur ve seçilen kaynaklarda arar.">The model identifies evidence gaps, creates up to four queries and searches selected sources.</small>
               <div id="researchPlanTopics" hidden></div>
@@ -352,6 +354,38 @@
         </section>
         <section id="draftView" hidden></section>
       </div>
+      <fieldset id="reviewDock">
+        <details id="reviewOptions">
+          <summary data-tr="Tam metin, kapsam ve görseller">Full script, scope and images</summary>
+          <div class="reviewInside">
+            <small id="reviewContext"></small>
+            <div id="reviewScriptTools">
+              <textarea rows="4" id="reviewScript" data-ph="Paste the complete script here|Tam metni buraya yapıştır"></textarea>
+              <div class="flexLine">
+                <small id="reviewScriptInfo"></small><div class="spacer"></div>
+                <input type="file" id="reviewPicker" accept=".txt,.md" hidden>
+                <button id="reviewFile" data-tr="Metin ekle">Attach script</button>
+                <button id="reviewUseSource" data-tr="Kaynak sekmesini kullan">Use Source tab</button>
+                <button id="reviewUseNotes" data-tr="Konuşmacı notlarını kullan">Use speaker notes</button>
+              </div>
+            </div>
+            <div id="reviewScope">
+              <label><span data-tr="Düzenleme kapsamı">Apply edits to</span><select id="reviewTarget"></select></label>
+              <label class="flexLine"><input type="checkbox" id="reviewLock"><span data-tr="Mevcut temayı koru">Keep current theme</span></label>
+              <label class="flexLine"><input type="checkbox" id="reviewPhotos"><span data-tr="En fazla iki görsel ekle veya değiştir">Add or replace up to two images</span></label>
+              <div id="reviewImageControls" hidden></div>
+              <label class="flexLine"><input type="checkbox" id="reviewResearch"><span data-tr="Model Kaynak sekmesinde seçilen sağlayıcılarda araştırma yapsın">Research online using providers selected in Source</span></label>
+            </div>
+          </div>
+        </details>
+        <details id="reviewHistory" hidden><summary data-tr="Düzenleme geçmişi">Edit history</summary><div id="reviewLog"></div></details>
+        <div class="reviewRow">
+          <textarea id="editText" maxlength="1600" rows="1" data-ph="Ask for a change, e.g. shorten the opening|Bir değişiklik iste, örneğin girişi kısalt"></textarea>
+          <button id="reviewApply" class="outline" data-tr="Uygula">Apply</button>
+          <button id="reviewAuto" class="primary" data-tr="Otomatik geliştir">Auto Enhance</button>
+          <button id="reviewUndo" class="outline" data-tr="Geri al" hidden>Undo</button>
+        </div>
+      </fieldset>
       <div id="makeStatus" role="status" hidden></div>
     </div>
   </div>

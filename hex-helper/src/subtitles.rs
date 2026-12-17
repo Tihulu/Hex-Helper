@@ -16,6 +16,7 @@ struct Profile {
     home: PathBuf,
     runtime: PathBuf,
     argos: PathBuf,
+    models: PathBuf,
     pairs: Vec<String>,
     ready: bool,
     nllb: bool,
@@ -80,6 +81,7 @@ impl Profile {
             home,
             runtime: rt,
             argos,
+            models: root,
             pairs,
             ready,
             nllb,
@@ -116,6 +118,16 @@ impl Assets {
                 Default::default()
             },
         }
+    }
+    fn worker(&self, kind: &str, idx: usize, profile: &str) -> Result<Worker> {
+        if idx == self.profiles.len() + 1 {
+            return Ok(Worker::direct(crate::neural::worker(kind, profile)?));
+        }
+        if idx == self.profiles.len() {
+            return Ok(Worker::direct(market::worker(&self.standalone)?));
+        }
+        Worker::start(kind, self.package.as_deref().context("Missing Media Center worker")?,
+            &self.profiles[idx], profile)
     }
     fn profile(&self, kind: &str, from: &str, to: &str) -> Option<usize> {
         if (kind=="nllb"||kind=="madlad") && crate::neural::python().is_some() && crate::neural::model(kind).is_some() { return Some(self.profiles.len()+1); }
@@ -721,16 +733,7 @@ impl Translator {
         }
         let key = (kind, idx);
         if let std::collections::hash_map::Entry::Vacant(slot) = self.workers.entry(key) {
-            let worker = if idx == self.assets.profiles.len()+1 { Worker(crate::neural::worker(kind,self.cfg.s("performance")).ok()?) } else if idx == self.assets.profiles.len() {
-                Worker(market::worker(&self.assets.standalone).ok()?)
-            } else {
-                Worker::start(
-                    kind,
-                    self.assets.package.as_deref()?,
-                    &self.assets.profiles[idx],
-                )
-                .ok()?
-            };
+            let worker = self.assets.worker(kind, idx, self.cfg.s("performance")).ok()?;
             slot.insert(worker);
         }
         match self
@@ -738,7 +741,7 @@ impl Translator {
             .get_mut(&key)?
             .request(from, to, text, &self.cancel)
         {
-            Ok(reply) => reply.filter(|s| !s.is_empty()),
+            Ok(reply) => Some(plain(&reply, 1200)).filter(|s| !s.is_empty()),
             Err(_) => {
                 self.workers.remove(&key);
                 None
@@ -923,9 +926,9 @@ pub fn translate_text(h: &crate::providers::Hub, a: &V) -> Result<V> {
     for kind in ["argos","nllb","madlad"] {
         if service != "offline" && service != kind { continue; }
         if let Some(idx)=assets.profile(kind,from,to) {
-            let mut worker = if idx == assets.profiles.len()+1 { Worker(crate::neural::worker(kind,a.s("performance"))?) } else if idx == assets.profiles.len() { Worker(market::worker(&assets.standalone)?) } else {
-                Worker::start(kind, assets.package.as_deref().context("Missing Media Center worker")?, &assets.profiles[idx])?
-            };
+            let route = if idx < assets.profiles.len() {"Media Center runtime"} else {"Hex Helper runtime"};
+            let failure = |e:anyhow::Error|anyhow!("{kind} · {route} · {e}. Check the model files or repair the runtime in AI Market.");
+            let mut worker = assets.worker(kind, idx, a.s("performance")).map_err(failure)?;
             let mut remaining=text;
             let mut output=Vec::new();
             while !remaining.is_empty() {
@@ -934,8 +937,7 @@ pub fn translate_text(h: &crate::providers::Hub, a: &V) -> Result<V> {
                 let (chunk,rest)=remaining.split_at(end); remaining=rest.trim_start();
                 let source=chunk.to_owned();
                 if source.trim().is_empty(){continue;}
-                let translated=worker.0.request(json!({"source":from,"target":to,"text":source}),Some(&cancel),120)?;
-                output.push(translated.req("translated").context("Translation failed. Check the selected model and language pair in AI Market.")?.to_owned());
+                output.push(worker.request(from, to, &source, &cancel).map_err(failure)?);
             }
             return Ok(json!({"text":output.join("\n"),"engine":kind,"source":from}));
         }
@@ -970,9 +972,15 @@ pub fn local_worker() -> Result<()> {
     }
 }
 
-struct Worker(LineWorker);
+struct Worker {
+    active: Option<LineWorker>,
+    legacy: Option<Command>,
+}
 impl Worker {
-    fn start(kind: &str, package: &Path, profile: &Profile) -> Result<Self> {
+    fn direct(worker: LineWorker) -> Self {
+        Self {active: Some(worker), legacy: None}
+    }
+    fn start(kind: &str, package: &Path, profile: &Profile, performance: &str) -> Result<Self> {
         let mut command = Command::new(profile.runtime.join("bin/python3"));
         if profile.home != home() {
             command
@@ -997,18 +1005,61 @@ impl Worker {
             .env("HF_HUB_OFFLINE", "1")
             .env("TRANSFORMERS_OFFLINE", "1")
             .env("PYTHONDONTWRITEBYTECODE", "1");
-        Ok(Self(LineWorker::spawn(&mut command)?))
+        // A Media Center update can change its --serve-* protocol. When the
+        // full model is available, speak our own line protocol using the
+        // matching interpreter and this profile's files. Keep the legacy
+        // entry point for older packages and incompatible inference ABIs.
+        let py = profile.runtime.join("bin/python3");
+        let direct = if kind == "argos" {
+            let pairs = market::pairs_in(vec![profile.argos.clone()]);
+            if !pairs.is_empty() {
+                market::worker_with(&py, &pairs).ok()
+            } else {None}
+        } else {
+            let path = profile.models.join(if kind=="nllb" {"nllb-600m"} else {"madlad400-3b-mt"});
+            if crate::neural::complete(&path) {
+                crate::neural::worker_with(&py, &path, kind, performance).ok()
+            } else {None}
+        };
+        if let Some(worker) = direct {
+            return Ok(Self {active: Some(worker), legacy: Some(command)});
+        }
+        Ok(Self::direct(LineWorker::translation(&mut command)?))
     }
-    fn request(
-        &mut self,
-        from: &str,
-        to: &str,
-        text: &str,
-        cancel: &AtomicBool,
-    ) -> Result<Option<String>> {
-        let data = json!({"source":from,"target":to,"text":text});
-        let response = self.0.request(data, Some(cancel), 120)?;
-        Ok(response.req("translated").ok().map(|t| plain(t, 1200)))
+    fn request(&mut self, from: &str, to: &str, text: &str, cancel: &AtomicBool) -> Result<String> {
+        let run = |worker: &mut LineWorker| -> Result<String> {
+            let data = json!({"source":from,"target":to,"text":text});
+            let response = worker.request(data, Some(cancel), 120)?;
+            let translated = response.s("translated").trim();
+            if translated.is_empty() {
+                // A third party worker can echo private data in its error field.
+                // Only surface known, non-sensitive failure categories.
+                bail!("{}", match response.s("reason") {
+                    "language" => "Unsupported translation direction",
+                    "too_long" => "Text exceeds the translation model's token limit",
+                    "memory" => "Not enough memory to run this model",
+                    "model" => "Cannot open the Argos model or tokenizer",
+                    "inference" => "Translation failed during inference",
+                    _ => "The translation engine returned no text",
+                });
+            }
+            Ok(translated.to_owned())
+        };
+        let error = match run(self.active.as_mut().context("Translation worker closed")?) {
+            Ok(text) => return Ok(text),
+            Err(error) => error,
+        };
+        let Some(mut command) = self.legacy.take() else { return Err(error) };
+        // Never load a second copy after a timeout, cancellation or OOM kill.
+        let reason = error.to_string().to_ascii_lowercase();
+        if cancel.load(SeqCst) || ["timed out","memory","signal: 9","too long","token limit"].iter().any(|key|reason.contains(key)) {
+            return Err(error);
+        }
+        self.active.take();
+        let mut worker = LineWorker::translation(&mut command)?;
+        let result = run(&mut worker).map_err(|other| anyhow!("{error}. Media Center fallback: {other}"));
+        self.active = Some(worker);
+        result
     }
 }
 

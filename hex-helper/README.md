@@ -1,8 +1,45 @@
-# Hex Helper 0.11.8 · Rust
+# Hex Helper 0.11.9 · Rust
 
 A Rust desktop and command-line companion for [Hex](https://anoma.ly/hex/linux), maintained in the Hex-Helper repository. Use it as an application, a headless transcription engine, or a read-only MCP server. It does not change the Jarvis assistant, Hex settings, your desktop shortcuts, or OpenCode configuration.
 
 **Assistant → Actions** turns selected speech into a PowerPoint deck, Word report or interactive HTML lesson. Choose **Connect OpenAI** on the main screen for ChatGPT sign-in or an API key. Try it without a microphone or account by choosing **Create → Try example → Offline → Generate draft**. Open **Slides** to present or **Save** for PowerPoint and Word.
+
+## Review and edit a finished project
+
+Open **Create**. Use **Open** to load an editable project JSON, a Hex Helper interactive HTML export, or a PowerPoint presentation. The JSON project retains the full source and structured figures. HTML may have only cited passages. PowerPoint import reconstructs a text outline with notes and supported Hex Helper JPEGs. Charts and diagrams become text for redesign. Complex layouts, animations and third-party images may be absent. The limit is 2.1 MB and 15 slides including the cover. Check the imported content and choose its language before importing a PowerPoint.
+
+1. Choose a local or cloud text model. Review **Full script, scope and images**. Paste the script or attach a TXT or Markdown file if it is missing. **Use speaker notes** uses notes as the script when you explicitly choose it. Changing the script can detach citations. Existing citation numbers are remapped only for exact matches.
+2. Select a section for a fine edit, or leave **Whole project** selected. For example, enter “Explain the second diagram in the speaker notes and shorten its caption.” Press **Apply**. Use **Auto Enhance** for an editorial and design review. This works from summary, report, presentation, interactive, edit and save views. In Source, a request before the first draft guides initial creation.
+3. For an existing draft, the text model receives all script passages and all current sections in one request, including notes, figure data, image descriptions and project evidence. The model must support this context length. If the request fails, choose a larger-context model. No cropped transcript is used for this pass. Image bytes stay local. Select **Keep current theme** to keep your palette. Otherwise the model can choose Night, Paper, Forest, Ocean or Dusk. Approve photo search or generation separately to add or replace up to two images. An unsuccessful replacement keeps the current photo.
+4. Review the result, diagrams and citations. **Undo** switches between the last two versions. Save a new editable project JSON to resume later. It contains the source text, so keep it private.
+
+### Research with a model
+
+In **Source → Research and add online sources**, choose Wikipedia, Crossref, OpenAIRE Graph or an available OpenAI Web Search model. **Let the model read initial results and follow up** lets it use the first results to refine one query within the four-query budget. The same two-stage planning is available for finished projects by enabling research under **Full script, scope and images**. Search providers receive generated terms. The chosen text model sees the relevant material and excerpts. Check terms and mask sensitive text before allowing automatic research. External services can retain text or charge for use.
+
+A failed provider is reported once per run in the automatic planner. After an OpenAI search failure the planner keeps the other providers active without repeating the failed paid operation. A draft can hold up to 16 selected sources. Some results may be abstracts or excerpts. Check each link and confirm that it supports the claim.
+
+## Run a web studio on a trusted LAN
+
+The server is off by default. In **LAN · OpenCode & MCP → Local network**, choose the computer's private IPv4 address, an unused port, and either offline extraction or one running local model. Select **Start server** and copy the private link to the other device. A loopback address works only on the host. The remote browser can submit text for summary, reports, interactive pages and slides, revise a draft with the host model, and download the result. The desktop journal, microphone, credentials and file browser stay outside this interface.
+
+The listener uses unencrypted HTTP. Everyone with the link can submit jobs while it is active. Use a trusted network, avoid sensitive inputs and disable port forwarding. Stopping the server revokes the link. A new start generates a new link. The server stays active when the desktop window closes. Stop it before upgrading.
+
+```bash
+hex-helper serve --port 8765
+hex-helper serve --status
+hex-helper serve --stop
+```
+
+For a local model, add `--model "your-model-id" --model-port 1234` to the start command. Use `--address` to choose a specific private IPv4 interface. This option connects only to a model server on the host's loopback address. No API key is sent to that model.
+
+## Find models and repair translation
+
+Open **AI Market → Find models**. Scan standard model folders or enter a folder, then select **Use in place** for a trusted single-file GGUF. Direct loading needs `llama-server` on PATH. **Scan local servers** lists running Jan, LM Studio and Ollama text models. The selected model is available in Assistant and Create.
+
+Use **Find online → Search & recommend** for public Hugging Face GGUF files. The size estimate uses free NVIDIA VRAM, available Linux RAM or the manual size limit. Model architecture and actual context memory still affect compatibility. Check the publisher and license. A separate install downloads the selected revision to Hex Helper's text-models directory, checks size, SHA-256 and GGUF header, and leaves existing files in place.
+
+If a translation **Test** fails, check the component named in the error. **Repair runtime** builds a separate private Python environment for Argos or the NLLB/MADLAD family, with confirmation before downloads. A successful import check activates the replacement. Existing model weights and external runtimes are preserved. Repeat the test to check inference. Missing weights need a model installation. Memory errors may require a smaller model or lower performance profile.
 
 ## Hardware and platform support
 
@@ -112,7 +149,7 @@ Run `hex-helper browsers` to print the installed paths. On a standard Linux inst
 
 For a profile under `~/.var/app/com.brave.Browser/`, use the Flatpak build. The installer detects that directory and places the add-on in Brave's data folder. It works through a running Hex Helper engine. There is no native messaging host inside the Flatpak and no need to change its sandbox permissions.
 
-1. Save your work and stop any running caption sessions. Install 0.11.8 and open Hex Helper. Alternatively run `~/.local/bin/hex-helper browser-repair` to prepare the files and start the engine without opening the desktop window.
+1. Save your work and stop any running caption sessions. Install 0.11.9 and open Hex Helper. Alternatively run `~/.local/bin/hex-helper browser-repair` to prepare the files and start the engine without opening the desktop window.
 2. Open `brave://extensions`. Reload the existing unpacked extension first if you already have one. It can switch to **Connected · Desktop link** when the native host is missing.
 3. For the dedicated build use **Developer mode → Load unpacked**. In the file chooser press **Ctrl+L** and enter `~/.var/app/com.brave.Browser/data/hex-helper/brave`. The two builds share an extension ID. If Brave reports a duplicate, save any unsaved captions and remove the previous unpacked copy first. Removing it may reset the panel preferences. Allow access to `http://127.0.0.1/*` for the local connection.
 4. Refresh the video tab. The panel should show **Connected · Flatpak** as soon as the engine responds. **OFF** refers to caption playback. Press **Start captions**. If Hex Helper was closed, reopen it and press **Retry connection**.
@@ -155,7 +192,7 @@ Select **Aa Style** in the extension, even while the video is playing. Use **Cin
 **Buffering.** With a 6, 10 or 16 second delay, a short interruption in the source can use the audio and video already buffered. If that reserve runs out, **Refilling buffer** appears while the player builds up about 3.5 seconds of playable material. The last part of the video can play with less. When the source resumes without a playing event, the capture now follows the advancing media clock. Pausing manually still stops both players. After an interruption the actual delay can be shorter than the selected starting delay. For an unstable connection try 10 or 16 seconds. Use **Live** to keep playback in the original player and show captions as they arrive.
 
 1. In Brave open `brave://extensions`, enable Developer mode and choose **Load unpacked**. Select `~/.local/share/jarvis/hex-helper/browser/brave`. In Firefox 142+ open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `~/.local/share/jarvis/hex-helper/browser/firefox/manifest.json`. This [temporary Firefox installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) lasts until a browser restart. These development builds are unsigned. Reload after upgrades. Sandboxed browsers may be unable to reach a native host.
-2. After an upgrade, reload the add-on in the browser's extension manager and refresh the video page. The panel should show **0.11.8**. Start a video in a regular tab. On YouTube wait for the intended video, then open the Hex Helper toolbar icon. The add-on prefers the visible main player. There is no all-sites permission.
+2. After an upgrade, reload the add-on in the browser's extension manager and refresh the video page. The panel should show **0.11.9**. Start a video in a regular tab. On YouTube wait for the intended video, then open the Hex Helper toolbar icon. The add-on prefers the visible main player. There is no all-sites permission.
 3. **EN / TR** switches the panel and player controls. New installations start in English. Each browser remembers its settings separately from the desktop. **Spoken language → Auto-detect** uses the recognizer's language when available, then estimates it from recognized text. Short utterances can be ambiguous. Select the language manually to guide the recognizer and translator. The 100 selectable inputs reflect Whisper language codes. Actual coverage depends on the loaded speech model.
 4. **Speech engine → Automatic** tries a compatible Media Center model with the **Compute** setting from the popup. **Automatic** can fall back to CPU or retry with Hex. **GPU only** prevents CPU and Hex fallback. **Desktop** inherits your desktop device choice. Select **Media Center** or **Hex CLI** to require one backend. The desktop speech settings are unchanged. The panel checks the native connection before you start.
 5. **Original only** leaves translation off. Select **EN** beside **Target languages** for English only. **EN + TR** selects two languages. You can add up to six of the 32 targets. **Also show the original** includes the source alongside translations. With that option off, an unavailable or pending translation leaves a gap. The add-on excludes the source from both display and Save unless it is itself a target. If automatic detection is uncertain, set **Spoken language** manually.
@@ -304,6 +341,8 @@ For automation, `watch` emits JSON lines with status, drafts and finalized entri
 
 ## OpenCode and other MCP clients
 
+For a personalized setup guide, choose **LAN · OpenCode & MCP → OpenCode & MCP → Save guide · MD**. You can also run `hex-helper ai-guide` to print the guide or `hex-helper ai-guide --folder "$HOME"` to save a new copy. Linux installations include a guide at `$XDG_DATA_HOME/jarvis/hex-helper/current/Hex-Helper-MCP.md`, normally under `~/.local/share`. Share it only with an assistant trusted to configure clients on that computer. It includes local executable paths and client configuration examples without account keys, private network links or transcripts.
+
 MCP mode uses stdio with the classic initialize handshake through revision 2025-11-25. It operates independently of the desktop process. Open **OpenCode & MCP** in the UI for absolute-path configuration snippets. Alternatively, print a fragment and merge it into the existing configuration, preserving other servers.
 
 ```sh
@@ -318,8 +357,12 @@ Other clients can run the installed binary with the single argument `mcp`. Resta
 | --- | --- |
 | list_sessions | Optional offset and limit |
 | read_session | id, optional after and limit. Pass next_after to receive later entries |
-| search_sessions | query, optional offset and limit |
+| search_sessions | query, optional id, offset and limit |
 | list_bookmarks | id, optional after and limit |
+| prepare_draft | id, optional output, lang, size and time range. Returns an offline JSON project |
+| validate_draft | draft object. Returns a normalized JSON project |
+
+Use `start_ms` and `end_ms` to scope reads, bookmarks, searches and draft preparation. For an overview, call `read_session` with `view` set to `overview`. Clients can also read `hex-helper://help/usage` or request the `summarize_session` prompt.
 
 All offsets and time fields in speech entries are milliseconds except the sequence number. Limits are 1–100. The tools do not start a microphone, invoke a model, modify records, or read arbitrary paths. They see only sessions explicitly shared, including future finalized entries in those sessions. This is a restriction on the MCP interface. Other software running as the same OS user may have its own filesystem or shell privileges.
 

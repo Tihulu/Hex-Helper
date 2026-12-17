@@ -5,6 +5,10 @@ from pathlib import Path
 import sys
 from functools import lru_cache
 
+# Some inference libraries emit startup notices to stdout. Only protocol
+# replies may use the pipe back to the desktop.
+reply = sys.stdout
+sys.stdout = sys.stderr
 import ctranslate2
 import sentencepiece
 
@@ -37,6 +41,12 @@ for line in sys.stdin:
             text = convert(text, a + "-en")
             pair = "en-" + b
         result = {"translated": convert(text, pair)}
+    except KeyError:
+        result = {"reason": "language"}
+    except MemoryError:
+        result = {"reason": "memory"}
+    except (OSError, RuntimeError) as exc:
+        result = {"reason": "memory" if "out of memory" in str(exc).lower() else "model"}
     except Exception:
-        result = {"error": "Translation failed"}
-    print(json.dumps(result), flush=True)
+        result = {"reason": "inference"}
+    print(json.dumps(result), file=reply, flush=True)

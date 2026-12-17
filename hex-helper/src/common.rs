@@ -339,18 +339,75 @@ pub struct LineWorker {
     _child: Managed,
     input: std::sync::mpsc::SyncSender<V>,
     output: std::sync::mpsc::Receiver<String>,
+    diagnostics: Option<std::sync::mpsc::Receiver<&'static str>>,
+}
+
+// Never relay raw model stderr, which can include transcript text, host paths
+// or access tokens. Classify just the bounded tail, with a fixed vocabulary.
+fn translation_failure(bytes: &[u8]) -> &'static str {
+    let tail = String::from_utf8_lossy(bytes).to_ascii_lowercase();
+    if tail.contains("out of memory") || tail.contains("memoryerror") || tail.contains("cannot allocate memory") {
+        return "Insufficient memory while loading or running the translation model";
+    }
+    if tail.contains("no module named") || tail.contains("cannot import name") || tail.contains("modulenotfounderror") {
+        for (name, reason) in [
+            ("tv_center", "Media Center worker package is unavailable"),
+            ("ctranslate2", "CTranslate2 cannot be imported"),
+            ("sentencepiece", "SentencePiece cannot be imported"),
+            ("argostranslate", "Argos Translate cannot be imported"),
+            ("transformers", "Transformers cannot be imported"),
+            ("torch", "PyTorch cannot be imported"),
+            ("protobuf", "Protobuf cannot be imported"),
+        ] {
+            if tail.contains(name) {return reason;}
+        }
+        return "Missing or incompatible Python dependency";
+    }
+    if tail.contains("libcuda") || tail.contains("libcudnn") || tail.contains("libcublas") {
+        return "CUDA libraries are missing or incompatible";
+    }
+    if tail.contains("undefined symbol") || tail.contains("cannot open shared object") || tail.contains("dll load failed") || tail.contains("library not loaded") {
+        return "Missing or incompatible native library";
+    }
+    if tail.contains("permissionerror") {return "Model or runtime is not readable";}
+    if tail.contains("filenotfounderror") || tail.contains("safetensorerror") || tail.contains("can't load tokenizer") {
+        return "Missing or invalid model or tokenizer files";
+    }
+    if tail.contains("unrecognized arguments") {return "Incompatible worker command line";}
+    if tail.contains("traceback") {return "Python failed while starting the translation worker";}
+    "Translation process stopped without a response"
 }
 impl LineWorker {
     pub fn spawn(cmd: &mut Command) -> Result<Self> {
+        Self::spawn_inner(cmd, false)
+    }
+    pub fn translation(cmd: &mut Command) -> Result<Self> {
+        Self::spawn_inner(cmd, true)
+    }
+    fn spawn_inner(cmd: &mut Command, diagnose: bool) -> Result<Self> {
         use std::sync::mpsc;
         let mut child = Managed(
             owned_child(cmd)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
-                .stderr(Stdio::null())
+                .stderr(if diagnose {Stdio::piped()} else {Stdio::null()})
                 .env_remove("HEX_HELPER_MODEL_KEY")
                 .spawn()?,
         );
+        let diagnostics = child.0.stderr.take().map(|mut stderr| {
+            let (send, receive) = mpsc::sync_channel(1);
+            thread::spawn(move || {
+                let mut tail = Vec::new();
+                let mut buf = [0; 4096];
+                while let Ok(n) = stderr.read(&mut buf) {
+                    if n == 0 {break;}
+                    tail.extend_from_slice(&buf[..n]);
+                    if tail.len() > 8192 {tail.drain(..tail.len()-8192);}
+                }
+                let _ = send.send(translation_failure(&tail));
+            });
+            receive
+        });
         let mut stdin = child.0.stdin.take().context("Missing worker input")?;
         let stdout = child.0.stdout.take().context("Missing worker output")?;
         let (input, requests) = mpsc::sync_channel::<V>(1);
@@ -369,7 +426,7 @@ impl LineWorker {
                 }
             }
         });
-        Ok(Self { _child: child, input, output })
+        Ok(Self { _child: child, input, output, diagnostics })
     }
 
     pub fn request(&mut self, data: V, cancel: Option<&AtomicBool>, timeout: u64) -> Result<V> {
@@ -387,7 +444,17 @@ impl LineWorker {
                     return Ok(serde_json::from_str(&line)?);
                 }
                 Err(RecvTimeoutError::Timeout) => (),
-                Err(RecvTimeoutError::Disconnected) => bail!("Worker exited"),
+                Err(RecvTimeoutError::Disconnected) => {
+                    if let Some(rx) = &self.diagnostics {
+                        let reason = rx.recv_timeout(Duration::from_millis(100))
+                            .unwrap_or("Translation process closed its output");
+                        if let Some(status) = self._child.0.try_wait()? {
+                            bail!("{reason} ({status})");
+                        }
+                        bail!("{reason}");
+                    }
+                    bail!("Worker exited")
+                }
             }
         }
     }

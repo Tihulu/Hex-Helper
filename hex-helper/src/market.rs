@@ -89,7 +89,6 @@ pub fn python() -> Option<PathBuf> {
 }
 pub type Pairs = BTreeMap<String, PathBuf>;
 pub fn pairs() -> Pairs {
-    let mut found = Pairs::new();
     let mut roots = vec![
         data().join("translation-pairs"),
         share().join("argos-translate/packages"),
@@ -103,6 +102,10 @@ pub fn pairs() -> Pairs {
     for (h, _) in media::profiles() {
         roots.push(h.join(".local/share/argos-translate/packages"))
     }
+    pairs_in(roots)
+}
+pub fn pairs_in(roots: Vec<PathBuf>) -> Pairs {
+    let mut found = Pairs::new();
     for r in roots {
         for entry in fs::read_dir(r).into_iter().flatten().flatten().take(512) {
             let p = entry.path();
@@ -134,12 +137,15 @@ pub fn pair_matches(pairs: &Pairs, from: &str, to: &str) -> bool {
 }
 pub fn worker(pairs: &Pairs) -> Result<LineWorker> {
     let python = python().context("Enable local translation in AI Market")?;
+    worker_with(&python, pairs)
+}
+pub fn worker_with(python: &Path, pairs: &Pairs) -> Result<LineWorker> {
     let mut cmd = Command::new(python);
-    cmd.args(["-I", "-u", "-c", include_str!("translate.py")])
+    cmd.args(["-I", "-B", "-X", "utf8", "-u", "-c", include_str!("translate.py")])
         .arg(serde_json::to_string(pairs)?)
         .env("OMP_NUM_THREADS", "2")
         .env("UCX_VFS_ENABLE", "n");
-    LineWorker::spawn(&mut cmd)
+    LineWorker::translation(&mut cmd)
 }
 pub fn catalog(models: &[V], translation: &V) -> V {
     let pairs = pairs();
@@ -230,10 +236,12 @@ fn fetch(item: &Item, to: &Path) -> Result<()> {
     );
     Ok(())
 }
+const ARGOS_PACKAGES: &[&str] = &["ctranslate2==4.6.1","sentencepiece==0.2.1"];
+const ARGOS_IMPORTS: &str = "from ctranslate2 import Translator; from sentencepiece import SentencePieceProcessor";
 fn setup_python(_stage: &Path) -> Result<()> {
     if python().is_some() { return Ok(()); }
     crate::runtime::setup(&data().join("translation-runtime-v1"),
-        &["ctranslate2==4.6.1","sentencepiece==0.2.1"],"import ctranslate2,sentencepiece",1200)
+        ARGOS_PACKAGES, ARGOS_IMPORTS, 1200)
 }
 pub fn install(v: &V) -> Result<V> {
     let id = v.req("id")?;
@@ -272,6 +280,10 @@ pub fn install(v: &V) -> Result<V> {
         );
         return Ok(json!({"built":true}));
     }
+    if id=="repair-argos" {
+        return crate::runtime::repair(&data().join("translation-runtime-v1"), ARGOS_PACKAGES, ARGOS_IMPORTS, 1200);
+    }
+    if id=="repair-neural" {return crate::neural::repair();}
     if id=="faster-whisper-runtime" {return media::enable_faster();}
     if matches!(id,"neural-runtime"|"nllb"|"madlad") {return crate::neural::install(id,&stage.0);}
     if id == "translation-runtime" {
