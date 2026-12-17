@@ -301,7 +301,7 @@ function momentDialog(){
 function stopLive(clear=false){
  if(assistantJob){
   assistantJob.active=false;
-  assistantJob.secret="";
+  assistantJob.secret="";assistantJob.args={};
   assistantJob.abort?.abort()
  }
  if(clear)assistantJob=null;
@@ -309,15 +309,14 @@ function stopLive(clear=false){
 function startLive(){
  if(assistantJob?.active){stopLive();studioRender();return}
  if(!ongoing()||session?.source!=="mic")return;
- const model=val("model").trim(),port=Number(val("port"));
- if(!model||!Number.isInteger(port)||port<1||port>65535)throw Error(tr("Choose a model and port.","Model ve port seç."));
+ const plan=assistantModelPlan(),{model,port,key}=plan.model;
  const task=val("liveTask"),lang=val("liveLang");
  const prompt=tr("Send newly finalized text to ","Yeni kesinleşen metinler şuraya gönderilsin mi? ")+
-    model+" · 127.0.0.1:"+port+"\n"+tr("Only this session, until you stop or switch notes. The server may forward data.",
+    plan.label+"\n"+tr("Only this session, until you stop or switch notes. The provider may store text and charge.",
     "Bu oturumda durdurana veya başka bir nota geçene kadar. Sunucu veriyi dışarı aktarabilir.");
  if(!confirm(prompt))return;
  stopLive(true);
- assistantJob={id:view,after:seq,model,port,task,lang,secret:val("key"),latest:"",text:"",
+ assistantJob={id:view,after:seq,model,port,task,lang,secret:key||"",args:{...plan.model,allowCloud:plan.engine==="cloud"},latest:"",text:"",
                active:true,busy:false,last:0,err:""};
  studioRender()
 }
@@ -335,7 +334,7 @@ async function liveTick(){
  a.busy=true;a.last=Date.now();a.abort=new AbortController();
  try{
   const result=await api("live",{id:a.id,after:a.after,task:a.task,language:a.lang,previous:a.task==="summary"?a.latest:"",
-          port:a.port,model:a.model,key:a.secret},a.abort.signal);
+          ...a.args},a.abort.signal);
   if(!a.active||assistantJob!==a)return;
   a.after=result.after;
   if(result.text){

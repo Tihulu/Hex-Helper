@@ -370,7 +370,8 @@ function tab(ai){
  $("assistant").hidden=!ai;$("settings").hidden=ai
 }
 function modelTarget(){
- const dest="127.0.0.1:"+val("port");
+ const selected=workspaceCloudModels.find(x=>"cloud:"+x.id===val("assistantModel"));
+ const dest=selected?selected.label:"127.0.0.1:"+val("port");
  set("target",tr("Send selected text to "+dest+". Check whether the provider forwards data.",
        "Seçilen metin "+dest+" adresine gönderilir. Sunucunun veriyi dışarı aktarıp aktarmadığını kontrol et."))
 }
@@ -498,11 +499,13 @@ function bind(){
  action("run",async()=>{
   if(!view||sending)return;
   if(["slides","report","web"].includes(val("task")))return fromAction(val("task"),true);
+  const plan=assistantModelPlan();
+  if(!approveWorkspace([plan],tr("the selected transcript","seçilen deşifre")))return;
   const prev=edit;
   sending=true;$("run").disabled=true;$("response").hidden=false;$("saveResult").hidden=true;
   set("result",tr("Waiting for model…","Model yanıtı bekleniyor…"));$("result").scrollIntoView({block:"nearest"});
   try{
-   const v=await api("assist",{id:view,port:Number(val("port")),key:val("key"),model:val("model"),
+   const v=await api("assist",{id:view,...plan.model,allowCloud:plan.engine==="cloud",
     task:val("task"),language:val("output"),question:val("question"),scope:val("scope")});
    if(prev===edit){report=v.text;set("result",report);$("saveResult").hidden=false}
   }catch(e){if(prev===edit)set("result",e.message)}
@@ -555,7 +558,7 @@ async function init(){
  $("provider").value=[1337,11434,1234].includes(cfg.port)?String(cfg.port):"0";
  $("speech").open=!!(cfg.language||cfg.stt);
  job=await api("status");connected=true;
- bind();translate();
+ bind();bindAssistantModels();translate();
  action("batch",openBatch);action("translationDesk",openTranslation);
  action("market",openMarket);action("marketPanel",openMarket);
  action("testGPU",async()=>{

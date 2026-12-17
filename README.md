@@ -1,4 +1,4 @@
-# Hex Helper 0.11.2
+# Hex Helper 0.11.3
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
 
@@ -11,6 +11,14 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install.sh |
 Finish any recording, save your captions and stop caption sessions before upgrading. The script verifies the source code and builds the application in your user account without changing system packages. Bash, curl, tar, xz, sha256sum and a C compiler are required. Existing speech models are preserved. If CMake and a C++ compiler are available, the first installation also prepares Whisper and a small starter model. After installation, reload Hex Helper at `brave://extensions` and refresh the video tab. For the first installation, enable Developer mode and load the unpacked extension directory.
 
 Use **Aa Style** to adjust the typeface, font size, weight, text shadow or outline, colors, separate text and background opacity, and position on the video. On the desktop, choose **Session → Aa · Caption style** or use **Aa** in the floating caption window. Try **10 sec** for additional buffering during short network interruptions.
+
+## 0.11.3 · Unified assistant and file queue
+
+- Accounts with a permitted text-model catalog automatically discover compatible models when connected. A real model ID is selected from the provider's response; a failed catalog remains visible with retry/manual entry instead of silently assuming a model. Account authorization is not proof of model access.
+- AI Market lists registered cloud models; the Assistant, Translation Studio, Creation Studio and File Queue share those connections. Summary, action items, cleanup, questions and opt-in live assistance can use the selected cloud or local model; semantic indexing remains local.
+- The queue offers independent document formats (including interactive HTML, Markdown and editable JSON), separate or combined files, writing styles, sections, instructions, slide theme, all five enhancement goals, optional masking and additional assistant outputs. Documents use the same validated draft generator as Creation Studio.
+- Research can be reviewed and shared across the queue or reviewed separately after each transcription. Search sends only explicitly approved terms. Select Wikipedia, Crossref and OpenAI native web search if the chosen OpenAI connection/model supports it. All connected models can suggest reviewed search queries. Only checked source excerpts are included in document generation; account/API usage and search failure are reported, not silently replaced.
+- API keys remain session-only. Existing OAuth accounts can be reused. Native provider access, billing and supported models vary.
 
 ## 0.11.2 · Cloud model discovery in workflows
 
@@ -41,11 +49,11 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install.sh |
 
 The installer preserves existing models and tests the local engine with Turkish-to-English settings. It skips compilation when a working GPU backend is available. If necessary, it tries compatible CUDA tools followed by Vulkan. Building requires Make and a C++ compiler. If CMake is missing, the script can use a verified temporary copy. It does not change the graphics driver. This may take several minutes.
 
-The final check should report **PASS** with **GPU · CUDA** or **GPU · Vulkan**. Reload the Brave extension, refresh the video page and check that the extension reports **0.11.2**. Repeat the test under **AI Market → GPU & runtime → Test EN**, or run `~/.local/bin/hex-helper gpu-check --english` in a terminal. The test uses a three-second synthetic signal. It does not activate the microphone or measure translation accuracy.
+The final check should report **PASS** with **GPU · CUDA** or **GPU · Vulkan**. Reload the Brave extension, refresh the video page and check that the extension reports **0.11.3**. Repeat the test under **AI Market → GPU & runtime → Test EN**, or run `~/.local/bin/hex-helper gpu-check --english` in a terminal. The test uses a three-second synthetic signal. It does not activate the microphone or measure translation accuracy.
 
 ## Audio during delayed playback
 
-The earlier 0.9.x playback fix, retained in 0.10.2, addresses periodic clicks during 6, 10 and 16 second delayed playback in Chromium-based browsers. For compatible recordings, the player places its own recorded Opus packets consecutively according to their audio sample counts and aligns video frames with the same timeline. Check that the upgraded extension reports **0.11.2**. There is no need to change your delay setting.
+The earlier 0.9.x playback fix, retained in 0.10.2, addresses periodic clicks during 6, 10 and 16 second delayed playback in Chromium-based browsers. For compatible recordings, the player places its own recorded Opus packets consecutively according to their audio sample counts and aligns video frames with the same timeline. Check that the upgraded extension reports **0.11.3**. There is no need to change your delay setting.
 
 ## English-only captions for Turkish videos
 

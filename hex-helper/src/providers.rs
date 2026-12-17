@@ -220,9 +220,13 @@ impl Hub {
                 .or_else(|_| m.req("displayName"))
                 .or_else(|_| m.req("name"))
                 .unwrap_or(id);
-            let embedding = id.to_lowercase().contains("embed") || m["type"] == "embedding";
+            let lower = id.to_lowercase();
+            let embedding = lower.contains("embed") || m["type"] == "embedding";
+            let non_text = embedding || matches!(m.s("type"), "image" | "audio" | "moderation")
+                || (matches!(p, "chatgpt" | "openai") && ["whisper", "tts-", "dall-e", "gpt-image", "moderation", "realtime", "audio", "transcribe", "sora"].iter().any(|tag| lower.contains(tag)));
+            let recommended = m.yes("recommended") || m.yes("is_default");
             if !out.iter().any(|v: &V| v["id"] == id) {
-                out.push(json!({"id":id,"label":label,"embedding":embedding}));
+                out.push(json!({"id":id,"label":label,"embedding":embedding,"nonText":non_text,"recommended":recommended}));
             }
         }
         Ok(V::Array(out))
@@ -375,7 +379,8 @@ fn citation(title: &str, url: &str, extract: &str) -> V {
     let body = plain(extract, 1300);
     json!({"title":t,"url":url,"text":body})
 }
-pub fn research(a: &V) -> Result<V> {
+pub fn research(a: &V) -> Result<V> { research_with_hub(a, None) }
+pub fn research_with_hub(a: &V, hub: Option<&Hub>) -> Result<V> {
     ensure!(a.yes("allowSearch"), "Confirm the search query first");
     if let Some(engines) = a.get("engines") {
         ensure!(engines.is_array() && (1..=3).contains(&engines.rows().len()), "Choose 1–3 sources");
@@ -390,7 +395,7 @@ pub fn research(a: &V) -> Result<V> {
         for engine in selected {
             let mut args = a.clone();
             args["engine"] = json!(engine);
-            match research_one(&args) {
+            match research_one(&args, hub) {
                 Ok(v) => groups.push(v["items"].rows().to_vec()),
                 Err(e) => errors.push(json!({"engine":engine,"message":e.to_string()})),
             }
@@ -409,9 +414,9 @@ pub fn research(a: &V) -> Result<V> {
         }
         return Ok(json!({"items":items,"errors":errors}));
     }
-    research_one(a)
+    research_one(a, hub)
 }
-fn research_one(a: &V) -> Result<V> {
+fn research_one(a: &V, hub: Option<&Hub>) -> Result<V> {
     ensure!(a.yes("allowSearch"), "Confirm the search query first");
     let query = plain(a.req("query")?, 350);
     ensure!(!query.is_empty(), "Enter a search term");
@@ -461,10 +466,12 @@ fn research_one(a: &V) -> Result<V> {
         }
         "openai" => {
             ensure!(
-                a.s("provider") == "openai",
-                "Choose OpenAI API and a web search model"
+                matches!(a.s("provider"), "openai" | "chatgpt"),
+                "Choose an OpenAI model with web search support"
             );
-            let key = check_key(a.req("key")?)?;
+            let key = if a["provider"] == "chatgpt" {
+                hub.context("Connect the ChatGPT account in the desktop app")?.accounts.lock().unwrap().key(a)?
+            } else { check_key(a.req("key")?)?.to_owned() };
             let v = fetch(
                 "https://api.openai.com/v1/responses",
                 &[("Authorization", &format!("Bearer {key}"))],

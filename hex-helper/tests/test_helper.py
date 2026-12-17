@@ -355,6 +355,32 @@ class Suite(unittest.TestCase):
             self.assertEqual(self.api("preferences",settings={"performance":value})["performance"],value)
         self.api("preferences",400,settings={"performance":"invalid"})
 
+    def test_shared_assistant_text_and_cloud_consent(self):
+        received=[]
+        class TextAssistant(Mock):
+            def do_POST(self):
+                body=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                received.append(body)
+                self.send(dict(choices=[dict(message=dict(content="Review the equations"))]))
+        with mock_server(TextAssistant) as port:
+            res=self.api("assist-text",provider="local",port=port,model="model",
+                         task="ask",question="What is the task?",text="Review the equations.",language="en")
+        self.assertEqual(res["text"],"Review the equations")
+        payload=json.loads(received[0]["messages"][1]["content"])
+        self.assertEqual(payload["question"],"What is the task?")
+        self.assertEqual(payload["transcript"],"Review the equations.")
+        self.api("assist-text",400,provider="chatgpt",model="model",profile="missing",
+                 task="summary",text="Private transcript",language="en")
+        self.api("assist-text",400,provider="local",port=1,model="model",
+                 task="ask",question="",text="x",language="en")
+        self.api("research",400,engine="openai",provider="chatgpt",query="topic",profile="missing")
+        r=self.api("research",engines=["openai"],provider="chatgpt",query="topic",profile="missing",allowSearch=True)
+        self.assertEqual(r["items"],[])
+        self.assertEqual(r["errors"][0]["engine"],"openai")
+        saved=self.api("save-workspace-text",kind="tasks",folder=str(self.root),title="Example",text=res["text"])
+        self.assertEqual(Path(saved["path"]).read_text(),res["text"])
+        self.api("save-workspace-text",400,kind="../unsafe",folder=str(self.root),title="Example",text="x")
+
     def test_standalone_neural_inventory_requires_complete_shards(self):
         base=self.root/"data/jarvis/hex-helper/translator-models/nllb-600m"
         base.mkdir(parents=True)
@@ -432,7 +458,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.2")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.11.3")
         desktop=self.root/"data/applications/io.github.Tihulu.HexHelper.desktop"
         self.assertIn(str(app),desktop.read_text())
         desktop_text=desktop.read_text()
@@ -881,7 +907,7 @@ for line in sys.stdin:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.11.2")
+        self.assertEqual(hello["version"],"0.11.3")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)

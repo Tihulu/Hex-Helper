@@ -161,7 +161,8 @@
         <button id="actionWeb" data-tr="İnteraktif site">Interactive site</button></div>
         <button id="actionOpenAI" class="outline full"><i data-icon="plug"></i><span data-tr="Bulut modeli bağla">Connect cloud model</span></button>
         <button id="makeFromAI" class="outline full"><i data-icon="stack"></i><span data-tr="Üretim stüdyosunu aç">Open creation studio</span></button>
-        <div class="sectionHead"><i data-icon="spark"></i><h2 data-tr="Yerel model">Local model</h2></div>
+        <div class="sectionHead"><i data-icon="spark"></i><h2 data-tr="Asistan modeli">Assistant model</h2></div>
+        <label><span data-tr="Model bağlantısı">Model connection</span><select id="assistantModel" aria-label="Assistant model"></select></label>
         <div class="pair"><label><span data-tr="Sunucu">Server</span><select id="provider"><option value="1337">Jan</option><option value="11434">Ollama</option><option value="1234">LM Studio</option><option value="0" data-tr="Özel">Custom</option></select></label>
         <label><span data-tr="Port">Port</span><input type="number" id="port" min="1" max="65535"></label></div>
         <label><span data-tr="API anahtarı · isteğe bağlı">API key · optional</span><input id="key" type="password" autocomplete="off" data-ph="This window only|Sadece bu pencere"></label>
@@ -269,7 +270,7 @@
         <div id="modelLine">
           <label for="makeModel" data-tr="Model kimliği">Model ID</label>
           <div class="field"><input id="makeModel" list="catalog" autocomplete="off" data-ph="Type or discover|Yaz veya tara">
-          <button id="modelScan" data-tip="List models|Modelleri listele"><i data-icon="refresh"></i></button></div>
+          <button id="modelScan" data-tip="List models|Modelleri listele"><i data-icon="refresh"></i><span data-tr="Listele">List models</span></button></div>
           <datalist id="catalog"></datalist><select id="makeChoices" aria-label="Discovered models" hidden></select>
         </div>
         <button id="apiSwitch" class="outline full" hidden></button>

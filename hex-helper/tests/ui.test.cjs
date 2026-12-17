@@ -40,6 +40,7 @@ const handlers={
  "translate-text":a=>({text:"Translated "+a.text,engine:a.engine,source:a.source}),
  connections:()=>({accounts:{profiles:[],pending:[],cli:[],tools:{},errors:{}},runtime:{running:false,installed:{}}}),
  prepare:args=>({...args,count:1,calls:1}),
+ draft:args=>args.draft,
  compose:()=>({ticket:"temp"}),
  production:()=>({state:"ready",draft:{title:"Örnek",summary:"Yazı",lang:"tr",actions:["Test"],sources:["Deneme"],
     sections:[{title:"Başlık",body:"İçerik",points:["Fikir"],notes:"Not",refs:[1]}]}}),
@@ -306,7 +307,7 @@ const evaluate=s=>vm.runInContext(s,context);
  const exportCount=sent.filter(([op])=>op==="publish-file").length;
  await start.click();
  assert.equal(sent.filter(([op])=>op==="start").length-startCount,2);
- assert.equal(sent.filter(([op])=>op==="publish-file").length-exportCount,6);
+ assert.equal(sent.filter(([op])=>op==="publish-file").length-exportCount,8);
  assert.deepEqual(sent.filter(([op])=>op==="start").slice(-2).map(([,a])=>a.file),["/test/first.mp4","/test/second.wav"]);
  // Register independent cloud models, keep the current file paths, and select language/Whisper.
  const translationPicker=fieldNamed(batch,"Translation engine / model")||fieldNamed(batch,"Çeviri motoru / modeli");
@@ -363,5 +364,76 @@ const evaluate=s=>vm.runInContext(s,context);
  areas[0].value="Günaydın";
  await (buttonNamed(trans,"Translate text")||buttonNamed(trans,"Metni çevir")).click();
  assert.equal(areas[1].value,"Translated Günaydın");
+ // A connected account automatically discovers a real text model, rather than
+ // leaving Model ID blank when the user has selected ChatGPT OAuth.
+ handlers.connections=()=>({accounts:{profiles:[{id:"oauth-fixture",label:"Connected fixture",active:true,plan:true}],
+  pending:[],cli:[],tools:{},errors:{}},runtime:{running:false,installed:{}}});
+ handlers.catalog=a=>a.provider==="chatgpt"?[
+  {id:"audio-only",nonText:true},{id:"embed-only",embedding:true},
+  {id:"gpt-test",label:"Fixture text",recommended:true},{id:"gpt-other",label:"Other text"}
+ ]:[{id:"local-model",label:"Local model"}];
+ fields.makeProvider.value="chatgpt";evaluate("setProvider()");
+ const beforeCatalog=sent.filter(([op])=>op==="catalog").length;
+ studioPicker.value="cloud-connect";await studioPicker.onchange();
+ assert.equal(sent.filter(([op])=>op==="catalog").length,beforeCatalog+1);
+ assert.equal(fields.profile.value,"oauth-fixture");
+ assert.equal(fields.makeModel.value,"gpt-test");
+ assert.equal(fields.makeChoices.options.length,3); // placeholder + two text IDs
+ assert.equal(fields.makeChoices.value,"gpt-test");
+ fields.makeChoices.value="gpt-other";fields.makeChoices.onchange();
+ await fields.saveWorkspaceModel.onclick();
+ assert.equal(studioPicker.value,"cloud:3");
+ assert.equal(evaluate("workspaceCloudModels[2].args.profile"),"oauth-fixture");
+ assert(fields.assistantModel.options.some(o=>o.id==="cloud:3"));
+ // The assistant and the Creation Studio use the same cloud selection.
+ fields.assistantModel.value="cloud:3";await fields.assistantModel.onchange();
+ assert.equal(evaluate("assistantModelPlan().model.model"),"gpt-other");
+ assert.equal(evaluate("assistantModelPlan().engine"),"cloud");
+ await evaluate("openMakerFromAssistant()");
+ assert.equal(fields.makeProvider.value,"chatgpt");assert.equal(fields.makeModel.value,"gpt-other");
+ assert.equal(fields.researchOpenAI.disabled,false);
+ await fields.closeMaker.onclick();
+ // Research, output, enhancement, writing controls and independent model choices survive queue launch.
+ handlers.research=a=>({items:[
+  {title:"Paper A",url:"https://doi.org/10.1/a",text:"A excerpt",engine:"crossref"},
+  {title:"Paper B",url:"https://doi.org/10.1/b",text:"B excerpt",engine:"wiki"}],errors:[]});
+ handlers["assist-text"]=a=>({text:"Assistant "+a.task});
+ handlers["save-workspace-text"]=a=>({path:"/test/"+a.kind+".txt"});
+ await evaluate('openBatch({paths:"/test/study.mp4",documentModel:"cloud:3",formats:["slides","web"],intent:"slides",style:"research",size:7,guidance:"Explain the equations",enhancements:["evidence","compare","slides","interactive"],tasks:["tasks","ask"],question:"What is the conclusion?",researchMode:"shared",research:{engines:["wiki","crossref"]}})');
+ const shared=fields.content;
+ const get=(root,en,tr)=>fieldNamed(root,en)||fieldNamed(root,tr);
+ const btn=(root,en,tr)=>buttonNamed(root,en)||buttonNamed(root,tr);
+ get(shared,"Research topic / search terms","Araştırma konusu / arama sorgusu").value="physics experiment";
+ await btn(shared,"Search & review","Ara ve incele").click();
+ assert.equal(sent.filter(([op])=>op==="research").at(-1)[1].query,"physics experiment");
+ assert(!("text" in sent.filter(([op])=>op==="research").at(-1)[1]));
+ const sourceCards=descendants(shared).filter(n=>n.className==="batchSource");
+ assert.equal(sourceCards.length,2);
+ const check=descendants(sourceCards[0]).find(n=>n.type==="checkbox");check.checked=true;check.onchange();
+ let exportFrom=sent.length;
+ await btn(shared,"Start queue","Kuyruğu başlat").click();
+ const composed=sent.slice(exportFrom).find(([op])=>op==="compose")[1];
+ assert.equal(composed.provider,"chatgpt");assert.equal(composed.profile,"oauth-fixture");assert.equal(composed.allowCloud,true);
+ assert.equal(composed.mode,"research");assert.equal(composed.size,7);assert.equal(composed.guidance,"Explain the equations");
+ assert.deepEqual(composed.enhancements,["evidence","compare","slides","interactive"]);
+ assert.equal(composed.web.length,1);assert.equal(composed.web[0].title,"Paper A");
+ assert.deepEqual(sent.slice(exportFrom).filter(([op])=>op==="publish-file").map(([,a])=>a.format),["slides","web"]);
+ assert.deepEqual(sent.slice(exportFrom).filter(([op])=>op==="assist-text").map(([,a])=>a.task),["tasks","ask"]);
+ assert.equal(sent.slice(exportFrom).filter(([op])=>op==="assist-text").at(-1)[1].question,"What is the conclusion?");
+ assert(sent.slice(exportFrom).filter(([op])=>op==="save-workspace-text").every(([,a])=>!("key" in a)&&!("profile" in a)));
+ // Per-document mode pauses before document generation and supports Stop.
+ await evaluate('openBatch({paths:"/test/first.mp4\\n/test/second.wav",documentModel:"cloud:3",formats:["brief"],researchMode:"per-file"})');
+ const per=fields.content;const initialCompose=sent.filter(([op])=>op==="compose").length;
+ const running=btn(per,"Start queue","Kuyruğu başlat").click();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert(btn(per,"Skip research","Araştırmayı atla"));
+ assert.equal(sent.filter(([op])=>op==="compose").length,initialCompose);
+ await btn(per,"Skip research","Araştırmayı atla").click();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(sent.filter(([op])=>op==="compose").length,initialCompose+1);
+ await btn(per,"Stop queue","Kuyruğu durdur").click();
+ await running;
+ assert.equal(evaluate("workspaceBusy"),false);
+ assert.equal(sent.filter(([op])=>op==="compose").length,initialCompose+1);
  console.log("UI logic OK");
 })().catch(err=>{console.error(err);process.exitCode=1});

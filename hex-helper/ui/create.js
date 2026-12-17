@@ -46,7 +46,7 @@ function sourceArgs(){
  return {title:val("docTitle"),source:val("docSource"),web:maker.sources.filter(x=>x.on).map(x=>x.item),guidance:modelKind()==="offline"?"":val("instructions"),enhancements:enhancementOptions.filter(([id])=>$(id).checked).map(([,value])=>value),output:maker.intent||"brief"}
 }
 function resetModel(){
- maker.serial++;$("makeModel").value="";$("catalog").replaceChildren();$("makeChoices").hidden=true;
+ maker.serial++;maker.autoCatalogScope="";$("makeModel").value="";$("catalog").replaceChildren();$("makeChoices").hidden=true;
  $("modelScan").disabled=false;
 }
 function showAccess(){
@@ -96,12 +96,29 @@ async function loadAccess(){
    profile=a.profiles.find(x=>!old.profiles.some(y=>y.id===x.id))?.id||profile;
    if(modelKind()==="chatgpt")resetModel()
  }
- if(!old)profile=a.profiles.find(x=>x.active)?.id||a.profiles[0]?.id||"";
+ if(!old||profile&&!a.profiles.some(x=>x.id===profile)||!profile&&!old.profiles.length)profile=a.profiles.find(x=>x.active)?.id||a.profiles[0]?.id||"";
  $("profile").replaceChildren(...a.profiles.map(x=>new Option(x.label,x.id)),
     new Option(tr("Add account","Hesap ekle"),""));
  $("profile").value=profile;
  showAccess();clearTimeout(maker.pollTimer);
- if(a.pending.length&&$("creator").open)maker.pollTimer=setTimeout(protect(loadAccess),1500)
+ if(a.pending.length&&$("creator").open)maker.pollTimer=setTimeout(protect(loadAccess),1500);
+ await discoverConnectedModel()
+}
+function canDiscoverConnectedModel(){
+ const p=modelKind(),a=maker.hub?.accounts;
+ if(!a||a.pending.includes(p)||p==="google-account")return false;
+ if(p==="chatgpt")return a.profiles.some(x=>x.id===val("profile")&&x.active&&x.plan);
+ if(p==="router-account")return !!a.router;
+ return p==="claude-account"&&a.cli.includes(p)
+}
+async function discoverConnectedModel(){
+ if(!$("creator").open||!canDiscoverConnectedModel()||val("makeModel").trim())return;
+ const scope=modelKind()+":"+val("profile");
+ if(maker.autoCatalogScope===scope)return;
+ maker.autoCatalogScope=scope;
+ try{await scanCatalog(true)}catch(e){
+  makeStatus(tr("Account connected, but model discovery failed. Retry List models or enter an accessible model ID. ","Hesap bağlı, ancak model taraması başarısız. Modelleri yeniden listele veya erişebildiğin model kimliğini gir. ")+e.message,true)
+ }
 }
 function setProvider(initial=false){
  const p=modelKind(),remote=p in remoteHosts,offline=p==="offline",account=loginTypes.includes(p);
@@ -139,21 +156,32 @@ function setProvider(initial=false){
   "Göndermeden önce metni incele. Yalnızca başlık, bu alandaki metin, istekler ve yazım ayarları kullanılır. Ses gönderilmez."));
  showAccess();syncResearch();syncWorkspaceConnection()
 }
-async function scanCatalog(){
- const rev=++maker.serial;
- $("modelScan").disabled=true;
- makeStatus(tr("Looking for models…","Modeller aranıyor…"));
+function preferredTextModel(entries){
+ // Work exclusively from IDs the provider actually returned. Exclude known
+ // non-generation endpoints even when a provider omits its capability flags.
+ const text=entries.filter(m=>!m.embedding&&!m.nonText);
+ return text.find(m=>m.recommended)||text.find(m=>/^(gpt-|claude-|gemini-|deepseek-)/i.test(m.id)&&!/preview|experimental|deprecated/i.test(m.id))||text[0]
+}
+async function scanCatalog(automatic=false){
+ const rev=++maker.serial,prior=val("makeModel");
+ $("modelScan").disabled=true;$("saveWorkspaceModel").disabled=true;
+ makeStatus(tr("Looking for available text models…","Kullanılabilir metin modelleri aranıyor…"));
  try{
-  const result=await api("catalog",providerArgs());
+  const result=(await api("catalog",providerArgs())).filter(m=>!m.embedding&&!m.nonText);
   if(rev!==maker.serial)return;
   populateModelPicker("makeChoices","makeModel",result);
   $("catalog").replaceChildren(...result.map(m=>new Option(m.label,m.id)));
-  if(!result.some(m=>m.id===val("makeModel")))$("makeModel").value="";
-  if(result.length===1)$("makeModel").value=result[0].id;
-  makeStatus(result.length+tr(" models. Choose a text model in the model field."," model bulundu. Model alanından bir metin modeli seç."));
-  $("makeChoices").value=val("makeModel");syncResearch();$("makeChoices").focus();
-  if($("makeModel").showPicker)try{$("makeModel").showPicker()}catch{}
- }finally{if(rev===maker.serial)$("modelScan").disabled=false}
+  // A manually entered model can be valid even when omitted from a catalog.
+  const selected=result.find(m=>m.id===val("makeModel"))||(!val("makeModel").trim()?preferredTextModel(result):null);
+  if(selected)$("makeModel").value=selected.id;
+  else if(prior&&!val("makeModel").trim())$("makeModel").value=prior;
+  $("makeChoices").value=result.some(m=>m.id===val("makeModel"))?val("makeModel"):"";
+  syncResearch();
+  makeStatus(result.length?result.length+tr(" text models available. Choose a model, then add it to the workspace."," metin modeli kullanılabilir. Modeli seç ve çalışma alanına ekle."):
+   tr("No text models returned. Enter a supported model ID or use another connection.","Metin modeli bulunamadı. Desteklenen model kimliğini gir veya başka bağlantı kullan."),!result.length);
+  if(automatic!==true&&result.length)$("makeChoices").focus();
+  return result
+ }finally{if(rev===maker.serial){$("modelScan").disabled=false;syncWorkspaceConnection()}}
 }
 async function connectAccount(){
  const p=modelKind();
@@ -194,6 +222,24 @@ function lockMaker(value){
  for(const id of ["searchWeb","researchQuery","researchSuggest","makeIntent","docSource","docTitle","instructions","useRows","appendNote","useDemo","loadDoc","redact"])$(id).disabled=value;
  $("researchChoices").disabled=value;$("enhancementChoices").disabled=value;paintSources();syncResearch();refreshCount()
 }
+async function draftFromProduction(state,src,lang){
+ if(state.draft)return state.draft;
+ if(!state.unstructured)throw Error(tr("No usable draft returned.","Kullanılabilir taslak dönmedi."));
+ const raw=Array.from(state.unstructured);
+ const chunks=[];for(let i=0;i<raw.length&&chunks.length<14;i+=3600)chunks.push(raw.slice(i,i+3600).join("").trim());
+ const sections=chunks.filter(Boolean).map((body,i)=>({title:tr("Section ","Bölüm ")+(i+1),body,points:[],notes:"",refs:[]}));
+ // Preserve selected sources, but never invent references for unstructured text.
+ return api("draft",{draft:{title:src.title||tr("Model notes","Model notları"),summary:raw.slice(0,800).join(""),sections,web:src.web||[],lang,actions:[],sources:src.source.split("\n")}})
+}
+function canUseNativeSearch(model){
+ return !!model?.model&&(model.provider==="chatgpt"&&!!model.profile||model.provider==="openai"&&!!model.key)
+}
+function researchRequest(model,query,engines,lang){
+ return {...(engines.includes("openai")?model:{}),query:query.trim(),engines,lang:lang==="auto"?language:lang,allowSearch:true}
+}
+async function suggestSearch(model,query){
+ return api("research-plan",{...model,query:query.trim(),allowCloud:model.provider in remoteHosts})
+}
 async function generate(){
  if(maker.busy||maker.researchBusy)return;
  if(maker.tab!=="source"){showPanel("source");makeStatus(tr("Review the source and generate again.","Kaynağı kontrol et, sonra yeniden oluştur."));return}
@@ -228,10 +274,7 @@ async function generate(){
    if(state.state==="ready"){
     maker.previous=maker.draft;
     if(state.unstructured){
-      maker.draft={title:src.title||tr("Model notes","Model notları"),summary:state.unstructured.slice(0,800),
-        sections:[],web:src.web||[],lang:val("makeLang"),actions:[],sources:src.source.split("\n")};
-      const chunks=state.unstructured.match(/[\s\S]{1,3600}/g)||[];
-      maker.draft.sections=chunks.slice(0,14).map((t,i)=>({title:tr("Section ","Bölüm ")+(i+1),body:t,points:[],notes:"",refs:[]}));
+      maker.draft=await draftFromProduction(state,src,val("makeLang"));
       maker.raw=state.unstructured;
       makeStatus(tr("The model returned plain text. Review and edit the sections. The full response is available below.",
         "Model düz metin döndürdü. Bölümleri gözden geçir ve düzenle. Tam yanıt aşağıda."),true)
@@ -544,8 +587,20 @@ async function openMaker(){
  if(!$("creator").open)$("creator").showModal();
  showPanel(maker.tab);refreshCount();await loadAccess()
 }
+async function openMakerFromAssistant(){
+ await openMaker();
+ const chosen=workspaceCloudModels.find(x=>"cloud:"+x.id===val("assistantModel"));
+ if(!chosen||maker.busy)return;
+ const args=chosen.args;
+ if(modelKind()!==args.provider){$("makeProvider").value=args.provider;setProvider()}
+ $("makeModel").value=args.model;
+ $("makeKey").value=args.key||"";
+ if(args.profile)$("profile").value=args.profile;
+ if(args.project)$("googleProject").value=args.project;
+ await loadAccess();syncResearch()
+}
 function makeBind(){
- for(const id of ["openAI","actionOpenAI"])action(id,()=>openCloudConnector());
+ for(const id of ["openAI","actionOpenAI"])action(id,()=>openCloudConnector(id=>{if(id)refreshAssistantModels("cloud:"+id)}));
  hook("saveWorkspaceModel",saveWorkspaceCloud);
  hook("apiSwitch",async()=>{if(maker.busy)return;$("makeProvider").value=modelKind()==="openai"?"chatgpt":"openai";setProvider();await loadAccess();focusConnector()});
  for(const [id,kind] of [["actionSummary","brief"],["actionSlides","slides"],["actionReport","report"],["actionWeb","web"]])action(id,()=>fromAction(kind));
@@ -560,12 +615,12 @@ function makeBind(){
  $("makeIntent").onchange=()=>{maker.intent=maker.output=val("makeIntent");if(maker.intent==="slides")$("enhanceSlides").checked=true;if(maker.intent==="web"){$("enhanceWeb").checked=true;$("researchBox").open=true}syncResearch()};
  syncResearch();
  $("researchQuery").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();$("searchWeb").click()}};
- hook("make",openMaker);hook("makeFromAI",openMaker);hook("closeMaker",()=>{leaveCloudConnector();$("creator").close();$("makeKey").value=""});
+ hook("make",openMaker);hook("makeFromAI",openMakerFromAssistant);hook("closeMaker",()=>{leaveCloudConnector();$("creator").close();$("makeKey").value=""});
  $("creator").addEventListener("close",()=>{clearTimeout(maker.pollTimer);$("makeKey").value="";leaveCloudConnector();document.body.append($("toast"))});
  for(const tab of ["source","brief","report","slides","web","edit","save"])hook(tab+"Tab",()=>showPanel(tab));
  $("makeProvider").onchange=protect(async()=>{makeStatus();setProvider();syncResearch();await loadAccess()});
  $("makePort").oninput=()=>{$("makeKey").value="";resetModel()};
- $("profile").onchange=()=>{resetModel();showAccess()};
+ $("profile").onchange=protect(async()=>{resetModel();showAccess();await discoverConnectedModel()});
  $("runner").onchange=showAccess;
  $("docSource").oninput=refreshCount;
  hook("modelScan",scanCatalog);hook("connectAccount",connectAccount);hook("disconnectAccount",endAccount);
@@ -587,7 +642,7 @@ function makeBind(){
 }
 
 function focusConnector(){
- const id=loginTypes.includes(modelKind())?"connectAccount":"makeKey";
+ const id=canDiscoverConnectedModel()?($("makeChoices").hidden?"makeModel":"makeChoices"):loginTypes.includes(modelKind())?"connectAccount":"makeKey";
  $(id).scrollIntoView({block:"center"});$(id).focus()
 }
 function leaveCloudConnector(selectedId=null){
@@ -616,7 +671,7 @@ async function openCloudConnector(onReturn){
 function syncWorkspaceConnection(){
  const remote=modelKind() in remoteHosts;
  $("workspaceConnection").hidden=!remote;
- $("saveWorkspaceModel").disabled=maker.busy||maker.researchBusy||!remote;
+ $("saveWorkspaceModel").disabled=maker.busy||maker.researchBusy||$("modelScan").disabled||!remote;
  const list=$("workspaceModelList");list.replaceChildren();
  for(const entry of workspaceCloudModels){
   const row=el("div",null,"registeredModel");
@@ -633,9 +688,9 @@ function syncWorkspaceConnection(){
   list.append(row)
  }
 }
-function saveWorkspaceCloud(){
- const args=providerArgs(),p=args.provider;
- if(!(p in remoteHosts)||!args.model)throw Error(tr("Choose a cloud provider and text model.","Bulut sağlayıcısı ve metin modeli seç."));
+async function saveWorkspaceCloud(){
+ let args=providerArgs(),p=args.provider;
+ if(!(p in remoteHosts))throw Error(tr("Choose a cloud provider.","Bulut sağlayıcısı seç."));
  if(!loginTypes.includes(p)&&!args.key)throw Error(tr("Enter the API key first.","Önce API anahtarını gir."));
  const acc=maker.hub?.accounts;
  if(p==="chatgpt"&&!acc?.profiles.some(x=>x.id===args.profile&&x.active&&x.plan))
@@ -643,6 +698,19 @@ function saveWorkspaceCloud(){
  if(p==="router-account"&&!acc?.router)throw Error(tr("Connect the OpenRouter account first.","Önce OpenRouter hesabını bağla."));
  if(["google-account","claude-account"].includes(p)&&!acc?.cli.includes(p))throw Error(tr("Connect the account first.","Önce hesabı bağla."));
  if(p==="google-account"&&!args.project)throw Error(tr("Enter the Google Cloud project ID.","Google Cloud proje kimliğini gir."));
+ if(!args.model){
+  if(p==="google-account")throw Error(tr("Enter the Vertex AI model ID for your project.","Projen için Vertex AI model kimliğini gir."));
+  const before=JSON.stringify(args);
+  await scanCatalog(true);
+  const discovered=providerArgs();
+  if(p!==discovered.provider||JSON.stringify({...discovered,model:args.model})!==before)return;
+  args=discovered;
+  if(!args.model)throw Error(tr("No model selected. Choose an available model ID.","Model seçilmedi. Kullanılabilir bir model kimliği seç."));
+  // Show the actual result for explicit confirmation rather than silently
+  // selecting an unknown, potentially expensive model.
+  makeStatus(tr("Model selected. Review the ID and click Add model to workspace.","Model seçildi. Kimliği kontrol edip Modeli çalışma alanına ekle düğmesine bas."));
+  return
+ }
  const added=registerWorkspaceCloud(args);
  syncWorkspaceConnection();
  if(maker.connecting){leaveCloudConnector(added);$("creator").close();$("makeKey").value="";notify(tr("Cloud model added to workspace","Bulut modeli çalışma alanına eklendi"))}
@@ -660,9 +728,9 @@ function sourceLink(item,i){
 const researchOptions=[["researchWiki","wiki","Wikipedia"],["researchCrossref","crossref","Crossref"],["researchOpenAI","openai","OpenAI Web Search"]];
 const enhancementOptions=[["enhanceEvidence","evidence"],["enhanceExamples","examples"],["enhanceCompare","compare"],["enhanceSlides","slides"],["enhanceWeb","interactive"]];
 function syncResearch(){
- const available=modelKind()==="openai"&&!!val("makeKey").trim()&&!!val("makeModel").trim();
+ const available=canUseNativeSearch(providerArgs());
  $("researchOpenAI").disabled=!available;if(!available)$("researchOpenAI").checked=false;
- set("researchOpenAIHint",available?tr("Paid API search","Ücretli API araması"):tr("Connect an OpenAI API model and key","OpenAI API modeli ve anahtarı bağla"));
+ set("researchOpenAIHint",available?tr("If supported by selected model · plan or API usage","Seçili model destekliyorsa · plan veya API kullanımı"):tr("Connect an OpenAI model (account or API key)","OpenAI modeli bağla (hesap veya API anahtarı)"));
  const opts=researchOptions.filter(([id])=>!$(id).disabled),n=opts.filter(([id])=>$(id).checked).length;
  $("researchAll").checked=n===opts.length;$("researchAll").indeterminate=n>0&&n<opts.length;
  $("searchWeb").disabled=maker.busy||maker.researchBusy||!n;
@@ -709,16 +777,15 @@ async function suggestResearch(){
  if(!query||!args.model)throw Error(tr("Enter a topic and choose a model.","Bir konu ve model seç."));
  if(!confirm(tr("Send only this topic to the selected model for query suggestions?","Sorgu önerisi için yalnız bu konu seçilen modele gönderilsin mi?")+"\n\n"+query))return;
  maker.researchBusy=true;syncResearch();refreshCount();
- try{const r=await api("research-plan",{...args,query,allowCloud:modelKind() in remoteHosts});$("researchQuery").value=r.query;makeStatus(tr("Review the suggested terms before searching.","Aramadan önce önerilen sorguyu denetle."))}
+ try{const r=await suggestSearch(args,query);$("researchQuery").value=r.query;makeStatus(tr("Review the suggested terms before searching.","Aramadan önce önerilen sorguyu denetle."))}
  finally{maker.researchBusy=false;syncResearch();refreshCount()}
 }
 async function researchWeb(){
  const query=val("researchQuery").trim(),choices=researchOptions.filter(([id])=>$(id).checked&&!$(id).disabled);
  if(maker.busy||maker.researchBusy)return;
  if(!query||!choices.length)throw Error(tr("Enter search terms and choose sources.","Sorgu yaz ve kaynak seç."));
- const params={query,engines:choices.map(([,e])=>e),allowSearch:true,lang:val("makeLang")==="auto"?language:val("makeLang")};
- if(params.engines.includes("openai"))Object.assign(params,providerArgs());
- if(!confirm(tr("Send only this search query to ","Yalnız bu sorgu şuraya gönderilsin mi?\n")+choices.map(([, ,name])=>name).join(", ")+"\n\n"+query+(params.engines.includes("openai")?"\n"+tr("OpenAI API may incur charges.","OpenAI API ücretli olabilir."):"")))return;
+ const params=researchRequest(providerArgs(),query,choices.map(([,e])=>e),val("makeLang"));
+ if(!confirm(tr("Send only this search query to ","Yalnız bu sorgu şuraya gönderilsin mi?\n")+choices.map(([, ,name])=>name).join(", ")+"\n\n"+query+(params.engines.includes("openai")?"\n"+tr("OpenAI web search may consume plan credits or incur API charges.","OpenAI web araması plan kredisi kullanabilir veya API ücreti doğurabilir."):"")))return;
  const initial=maker.sources;
  maker.researchBusy=true;syncResearch();refreshCount();
  try{
@@ -732,7 +799,7 @@ async function researchWeb(){
 }
 async function fromAction(kind,scoped=false){
  if(maker.busy)return notify(tr("Generation in progress","Üretim sürüyor"));
- await openMaker();if(maker.busy||maker.bound!==view)return;
+ await openMakerFromAssistant();if(maker.busy||maker.bound!==view)return;
  let source=visibleRows();
  if(scoped&&val("scope")==="recent")source=source.slice(-15);
  if(scoped&&val("scope")==="marks"){

@@ -146,6 +146,16 @@ async function openMarket(){
    }
    pane.append(el("p",tr("First-time Argos setup also installs a private Python runtime for translation. German and Turkish can translate via English when both pairs are available.","İlk Argos kurulumunda çeviri için özel Python ortamı da hazırlanır. Gerekli iki çift kuruluysa Türkçe ve Almanca arasında İngilizce üzerinden çeviri yapılır.")))
   }else if(page==="chat"){
+   section(tr("Connected cloud models","Bağlı bulut modelleri"));
+   if(!workspaceCloudModels.length)pane.append(el("p",tr("Connect an account or API key. Available models can be selected in Assistant, File Queue, Translation and Creation Studio.","Hesap veya API anahtarı bağla. Kullanılabilir modeller Asistan, Dosya kuyruğu, Çeviri ve Üretim stüdyosunda seçilebilir.")));
+   for(const model of workspaceCloudModels){
+    const r=row(pane,model.label,tr("Available this desktop session","Bu masaüstü oturumunda kullanılabilir"));
+    button(r,tr("Use in Assistant","Asistanda kullan"),()=>{refreshAssistantModels("cloud:"+model.id);message(model.label)});
+    button(r,tr("Remove","Kaldır"),()=>{removeWorkspaceCloud(model.id);renderMarket()})
+   }
+   button(pane,tr("Connect cloud model","Bulut modeli bağla"),()=>openCloudConnector(id=>{
+    if(id)refreshAssistantModels("cloud:"+id);renderMarket()
+   }),"outline");
    section(tr("Local model server","Yerel model sunucusu"));
    const port=field(pane,tr("Port","Port"),val("port"));
    const key=field(pane,tr("API key (optional)","API anahtarı (isteğe bağlı)"),val("key"));key.type="password";
@@ -158,7 +168,7 @@ async function openMarket(){
      button(r,m.embedding?tr("Embedding model","Embedding modeli"):tr("Use","Kullan"),async()=>{
       if(m.embedding){$("embedding").value=m.id;return message(tr("Embedding model selected.","Embedding modeli seçildi."))}
       $("port").value=port.value;$("key").value=key.value;$("model").value=m.id;
-      populateModelPicker("modelChoices","model",models);await persist();message(m.id)
+      populateModelPicker("modelChoices","model",models);refreshAssistantModels("local");await persist();message(m.id)
      })
     }
    },"primary");

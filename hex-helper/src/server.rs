@@ -233,6 +233,18 @@ impl Service {
                 Ok(json!({"query":plain(&text,350)}))
             },
             "assist" => memory::assist(h, &a),
+            "assist-text" => memory::assist_text(h, &a),
+            "save-workspace-text" => {
+                let text=a.req("text")?;
+                let kind=a.req("kind")?;
+                ensure!(matches!(kind,"tasks"|"clean"|"ask"),"Invalid assistant output");
+                ensure!((1..=24000).contains(&text.chars().count()),"Assistant output exceeds save limit");
+                let dir=folder(a.req("folder")?,true)?;
+                let title=format!("{} · {kind}",plain(a.req("title")?,100));
+                let (mut out,path)=new_file(&dir,&title,"txt")?;
+                out.write_all(text.as_bytes())?;out.sync_data()?;
+                Ok(json!({"path":path}))
+            },
             "live" => memory::live(h, &a),
             "index" => memory::index(&a),
             "unindex" => {
@@ -247,7 +259,7 @@ impl Service {
             "catalog" => h.catalog(&a),
             "runtime-start" => h.runtime.lock().unwrap().start(&a),
             "runtime-stop" => Ok(h.runtime.lock().unwrap().stop()),
-            "research" => providers::research(&a),
+            "research" => providers::research_with_hub(&a, Some(h)),
             "prepare" => studio::prepare(&a),
             "compose" => self.queue.start(h.clone(), a),
             "production" => self.queue.poll(&a),
