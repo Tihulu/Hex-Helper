@@ -36,6 +36,32 @@ if (( ${#packages[@]} )); then
  brew install "${packages[@]}"
 fi
 echo 'Building Hex Helper 0.12.9 with Metal and Core ML…'
+# Patch verified 0.12.9 sources before building the macOS app.
+python3.12 - <<'PY'
+from pathlib import Path
+p = Path("hex-helper/macos/build-app.sh")
+s = p.read_text()
+old = 'cp -R "$out/." "$app/Contents/MacOS/"'
+new = '''cp -R "$out/." "$app/Contents/Resources/"
+mv "$app/Contents/Resources/hex-helper" "$app/Contents/MacOS/"
+mv "$app/Contents/Resources/runtimes" "$app/Contents/MacOS/"
+for runtime in "$app/Contents/MacOS/runtimes/"*; do
+ codesign --force --sign - "$runtime"
+done'''
+assert s.count(old) == 1
+p.write_text(s.replace(old, new))
+p = Path("hex-helper/src/accelerator.rs")
+s = p.read_text()
+old = '        dirs.push(bin.join("models"));'
+new = '''        if cfg!(target_os = "macos") && bin.file_name().and_then(|n| n.to_str()) == Some("MacOS") {
+            if let Some(contents) = bin.parent() {
+                dirs.push(contents.join("Resources/models"));
+            }
+        }
+        dirs.push(bin.join("models"));'''
+assert s.count(old) == 1
+p.write_text(s.replace(old, new))
+PY
 CI=1 bash Build.command </dev/null
 apps=(hex-helper/target/Mac.*/"Hex Helper.app")
 [[ ${#apps[@]} == 1 && -d "${apps[0]}" ]] || die 'Expected a single application bundle.'
