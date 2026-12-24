@@ -1,17 +1,17 @@
 # Hex Helper · Apple Silicon
 
-**0.12.11** · M-series Macs · macOS 13.3 or later · [Türkçe kurulum](#türkçe-kurulum)
+**0.12.12** · M-series Macs · macOS 13.3 or later · [Türkçe kurulum](#türkçe-kurulum)
 
 Transcribe a microphone or recording, caption computer audio and turn a transcript into a document or slide deck. The native Mac app includes Whisper Tiny, Core ML, Metal, FFmpeg and a local **llama.cpp** server. **Already downloaded a GGUF?** [Open it directly in AI Market](#local-text-models).
 
-[Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.11-macos/Hex-Helper-0.12.11-arm64.dmg) · [Release and checksum](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.11-macos) · [Mac guide](hex-helper/macos/README.md) · [Desktop manual](hex-helper/README.md) · [Linux and Windows](https://github.com/Tihulu/Hex-Helper/tree/main)
+[Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.12-macos/Hex-Helper-0.12.12-arm64.dmg) · [Release and checksum](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.12-macos) · [Mac guide](hex-helper/macos/README.md) · [Desktop manual](hex-helper/README.md) · [Linux and Windows](https://github.com/Tihulu/Hex-Helper/tree/main)
 
 ## Apple Silicon · One-line install or update
 
-Save drafts, end recordings and caption sessions, then quit Hex Helper. Run this in Terminal as your regular user. The same command installs the current Mac release and updates an existing copy.
+Save drafts, end recordings and caption sessions, then quit Hex Helper. Run this in Terminal as your regular user. The same command installs the 0.12.12 Mac release and updates an existing copy.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.sh | /bin/bash
+curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/mac-0.12.12/install-mac.sh | /bin/bash
 ```
 
 - **New installation** goes to `~/Applications/Hex Helper.app`. A writable copy you own in `/Applications` is updated in place.
@@ -20,7 +20,23 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.
 
 To install manually, open the DMG, drag **Hex Helper** into **Applications**, eject the image and launch the installed copy. Use the Terminal installer for automatic cleanup. The preview has an ad-hoc signature and no Apple notarization. Local speech works without a Hex account, Homebrew or Xcode.
 
-[Inspect the 0.12.11 installer](install-mac.sh) · [Upgrade tests from 0.12.6 and 0.12.10](https://github.com/Tihulu/Hex-Helper/actions/runs/51503839396)
+[Inspect the 0.12.12 installer](install-mac.sh) · [Upgrade tests from 0.12.6 and 0.12.11](https://github.com/Tihulu/Hex-Helper/actions/runs/51508033401)
+
+## Whisper on Apple Silicon
+
+Open **AI Market → Get models → Search Whisper**. Type a name like `large-v3` or `medium q5` to search 33 catalog entries offline. The default filter shows the 21 multilingual options. Select **All models** to include the 12 English-only files.
+
+For Turkish audio, select a multilingual model and set **Spoken language** to **Türkçe** or **Auto-detect**.
+
+| Goal | Model | Download |
+| --- | --- | --- |
+| Start offline | Tiny Q5 | Included |
+| Transcribe Turkish or another supported language | Large v3 Turbo Q5 | 574 MB |
+| Translate speech directly into English | Large v3 Q5 or Medium Q5 | 1.08 GB or 539 MB |
+
+**Download & use** checks the size, SHA-256 and GGML header before selecting the model for the next session. **Download** saves it without changing settings. For a file already on disk, select **Use model**. An active recording keeps its current model.
+
+For community models, enter a public name or `owner/repository` and click **Search Hugging Face**. Check the publisher and license. Use compatible whisper.cpp GGML files. Turbo transcribes speech. For direct translation into English, choose a multilingual model without Turbo.
 
 ## Local text models
 
@@ -32,7 +48,9 @@ Whisper turns audio into text. A separate GGUF chat model can answer questions a
 
 For a new model, select **Find online · Hugging Face → Search & recommend**. Review the publisher, file size and license. **Install & use** downloads the file, checks its SHA-256 and starts it. **Install separately** downloads and verifies the file for later. Keep the app open until the download finishes.
 
-The [Apple Silicon test](https://github.com/Tihulu/Hex-Helper/actions/runs/51502484713) used `Qwen3VL-8B-Instruct-Q4_K_M.gguf` for a local question and answer. This integration handles **text only**. Large models need memory beyond their file size. If loading fails, close other models or choose a smaller GGUF.
+**GGUF patch · Needs a base model** means the file contains only part of a model. Choose **Find a complete model** to look for a standalone GGUF. The original patch stays on disk.
+
+The [Apple Silicon test](https://github.com/Tihulu/Hex-Helper/actions/runs/51506681709) used `Qwen3VL-8B-Instruct-Q4_K_M.gguf` for a local question and answer. This integration handles **text only**. Large models need memory beyond their file size. If loading fails, close other models or choose a smaller GGUF.
 
 The bundled server listens on `127.0.0.1` with a temporary key. Local inference works offline after download. Hugging Face search, cloud providers and web research use the network. [Runtime details](hex-helper/macos/README.md#run-a-gguf-text-model)
 
@@ -54,13 +72,16 @@ Use **⌥⌘B** for the browser view. Get permission before recording other peop
 M serisi Mac’te macOS 13.3 veya üzeri gerekir. Taslaklarını kaydet, açık kayıtları ve altyazı oturumlarını bitir, ardından Hex Helper’ı kapat. İlk kurulum ve güncelleme için Terminal’de aynı komutu çalıştır.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.sh | /bin/bash
+curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/mac-0.12.12/install-mac.sh | /bin/bash
 ```
 
-Kurucu yeni uygulamayı doğruladıktan sonra sana ait eski Hex Helper kopyalarını ve tarihli uygulama yedeklerini kaldırır. **Kayıtların, ayarların ve indirdiğin modeller korunur.** Yeni kurulumun konumu `~/Applications/Hex Helper.app`. Sana ait ve yazılabilir bir `/Applications/Hex Helper.app` varsa onu yerinde günceller. Elle kurmak için [DMG’yi indir](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.11-macos/Hex-Helper-0.12.11-arm64.dmg) ve uygulamayı **Uygulamalar** klasörüne sürükle.
+Kurucu yeni uygulamayı doğruladıktan sonra sana ait eski Hex Helper kopyalarını ve tarihli uygulama yedeklerini kaldırır. **Kayıtların, ayarların ve indirdiğin modeller korunur.** Yeni kurulumun konumu `~/Applications/Hex Helper.app`. Sana ait ve yazılabilir bir `/Applications/Hex Helper.app` varsa onu yerinde günceller. Elle kurmak için [DMG’yi indir](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.12-macos/Hex-Helper-0.12.12-arm64.dmg) ve uygulamayı **Uygulamalar** klasörüne sürükle.
 
 Uygulamayı açıp dil menüsünden **TR** seç.
 
+- **Türkçe konuşmalar için** AI Market → Model ekle → Çok dilli yolunu izle. **Large v3 Turbo Q5** için **İndir ve kullan**, ardından **Konuşma dili → Türkçe** veya **Otomatik algıla** seç.
+- **Whisper ara** kutusu 33 modeli çevrimdışı süzer. **Hugging Face’te ara** ile çevrimiçi arama yapabilirsin. Doğrudan İngilizceye çeviri için **Large v3 Q5** veya **Medium Q5** seç.
+- **GGUF yaması · Ana model gerekli** uyarısı alırsan **Tam model bul** seçeneğini kullan. `patch-all-5.gguf` gibi bir yama tek başına çalışmaz. Hex Helper yamayı diskte bırakır.
 - **Mevcut GGUF dosyan için** AI Market → Model bul → Bu bilgisayarda → **Yerinde kullan** seçeneğine bas. Onay verdiğinde Hex Helper dosyayı tekrar indirmeden açar ve Asistan ile Üret için seçer. Dosya başka bir klasördeyse **GGUF dosyalarını tara** seçeneğini kullan.
 - **Yeni model için** AI Market → Model bul → İnternette ara · Hugging Face → **Ara ve öner** yolunu izle. Yayıncıyı ve lisansı kontrol et. **Kur ve kullan** modeli indirir, doğrular ve başlatır. Jan veya LM Studio gerekmez. Qwen3-VL bu akışta yalnızca metin işler.
 - **İlk kayıt için** Altyazı motoru → **Yerel Whisper** ve İşlemci → **Otomatik** seç. Bir kayıt dosyasını içe aktarmak için **Dosya aç → Dosyalara göz at** yolunu izle. Diğer uygulamaların sesini almak için **Ses kaynağı → Bilgisayar sesi** seç. Mikrofon ve sistem sesi izinleri ayrıdır.
