@@ -1,7 +1,7 @@
 name: Verify Mac installer
 on:
   push:
-    branches: [mac-0.12.11]
+    branches: [mac-0.12.13]
     paths: ['install-mac.sh', '.github/workflows/test-mac-install.yml']
   workflow_dispatch:
 permissions:
@@ -32,10 +32,10 @@ jobs:
           app="$HOME/Applications/Hex Helper.app"
           exe="$app/Contents/MacOS/hex-helper"
           cat "$RUNNER_TEMP/installer.sh" | /bin/bash
-          bash hex-helper/macos/verify-app.sh "$app" 0.12.11
+          bash hex-helper/macos/verify-app.sh "$app" 0.12.13
           "$exe" mac-window >/dev/null
           trap '"$exe" shutdown >/dev/null || true' EXIT
-          "$exe" status | python3 -c 'import json,sys; assert json.load(sys.stdin)["version"]=="0.12.11"'
+          "$exe" status | python3 -c 'import json,sys; assert json.load(sys.stdin)["version"]=="0.12.13"'
           "$app/Contents/MacOS/HexHelper" --smoke-test
       - name: Check that repeat installation keeps the verified app
         env:
@@ -80,7 +80,7 @@ jobs:
           shasum -a 256 "$other/Contents/Info.plist" "$old/Contents/MacOS/hex-helper" \
             "$prefs/test-settings" "$prefs/models/test-model.bin" "$HOME/Hex-Notlar/Örnek kayıt.txt" > preserved.sha256
           cat "$RUNNER_TEMP/installer.sh" | /bin/bash
-          bash "$GITHUB_WORKSPACE/hex-helper/macos/verify-app.sh" "$dest" 0.12.11
+          bash "$GITHUB_WORKSPACE/hex-helper/macos/verify-app.sh" "$dest" 0.12.13
           [[ ! -e "$versioned" && ! -L "$versioned" ]]
           [[ ! -e "$backup" && ! -L "$backup" ]]
           test -z "$(find "$base" -maxdepth 1 -name 'Hex Helper Backup*.app' -print)"
@@ -90,7 +90,7 @@ jobs:
           shasum -a 256 -c preserved.sha256
           echo 'Verified preservation of unrelated app, symlink, linked app, settings, model and journal.'
 
-      - name: Replace a 0.12.10 installation and retain its downloaded GGUF
+      - name: Replace a 0.12.12 installation while retaining GGUF and Whisper files
         env:
           HEX_HELPER_NO_LAUNCH: '1'
         run: |
@@ -101,8 +101,8 @@ jobs:
           mkdir -p "$base" "$models"
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 4 --retry-all-errors --max-time 240 \
-            https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.10-macos/Hex-Helper-0.12.10-arm64.dmg -o previous.dmg
-          echo '0628998dc2cfd48cc4c08c5b665fdc5989c965a09c59111b6b5d57e51d903ea7  previous.dmg' | shasum -a 256 -c -
+            https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.12-macos/Hex-Helper-0.12.12-arm64.dmg -o previous.dmg
+          echo '618084ba9c4152426cd36160334c1b5ff035dfb56f70b19b9438e11d3db76b91  previous.dmg' | shasum -a 256 -c -
           mount="$RUNNER_TEMP/prev-mount"
           mkdir "$mount"
           hdiutil attach -nobrowse -readonly -mountpoint "$mount" previous.dmg >/dev/null
@@ -111,13 +111,16 @@ jobs:
           ditto "$mount/Hex Helper.app" "$dest"
           hdiutil detach "$mount" >/dev/null
           trap - EXIT
-          test "$("$dest/Contents/MacOS/hex-helper" --version)" = 0.12.10
-          test ! -f "$dest/Contents/Helpers/llama-server"
+          test "$("$dest/Contents/MacOS/hex-helper" --version)" = 0.12.12
+          test -x "$dest/Contents/Helpers/llama-server"
           fixture="$models/67d1659bfe71b89d-Qwen3VL-8B-Instruct-Q4_K_M.gguf"
           printf 'GGUF fixture for the installer test' > "$fixture"
-          shasum -a 256 "$fixture" > retained.sha256
+          speech="$HOME/Library/Application Support/jarvis/hex-helper/models"
+          mkdir -p "$speech"
+          printf 'Whisper model fixture for the installer test' > "$speech/ggml-medium.bin"
+          shasum -a 256 "$fixture" "$speech/ggml-medium.bin" > retained.sha256
           cat "$RUNNER_TEMP/installer.sh" | /bin/bash
-          bash "$GITHUB_WORKSPACE/hex-helper/macos/verify-app.sh" "$dest" 0.12.11
+          bash "$GITHUB_WORKSPACE/hex-helper/macos/verify-app.sh" "$dest" 0.12.13
           shasum -a 256 -c retained.sha256
           test -z "$(find "$base" -maxdepth 1 -name 'Hex Helper Backup*.app' -print)"
-          echo 'Verified the in-place upgrade from 0.12.10 including the new runtime and retained GGUF.'
+          echo 'Verified the in-place upgrade from 0.12.12 with both local model files preserved.'
