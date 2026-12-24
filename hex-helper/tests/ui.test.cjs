@@ -698,6 +698,90 @@ const evaluate=s=>vm.runInContext(s,context);
  assert.equal(evaluate("maker.draft.sections[0].points[4]"),"5");
  evaluate('showPanel("web")');
  assert.equal(evaluate("maker.draft.theme"),"ocean");
+ // Whisper filters never reach the network. Only a verified requested transfer may select a model.
+ {
+  const priorTimeout=context.setTimeout,priorConfirm=context.confirm,confirmations=[],transfers=[];
+  const files=JSON.parse(source("../src/whisper-models.json")).map(item=>{
+   const turbo=item.file.includes("turbo"),englishOnly=item.file.includes(".en");
+   return {...item,speech:true,repo:"ggerganov/whisper.cpp",turbo,englishOnly,translate:!turbo&&!englishOnly}
+  });
+  const whisperMedia={models:[],translation:{},market:{items:[...files,{id:"tr-en",title:"Argos · TR → EN",mb:121}],neural:[]}};
+  const publicFile={...files.find(f=>f.id==="medium-q5"),repo:"fixture/turkish",id:"hf-id",title:"ggml-turkish-q5.bin",file:"ggml-turkish-q5.bin"};
+  let nextPoll,download,fail=false;
+  handlers.media=()=>({media:whisperMedia});
+  handlers["whisper-market"]=a=>{
+   transfers.push(a);
+   if(a.action==="search"){
+    assert.equal(a.query,"fixture/turkish");assert.equal(a.allowSearch,true);return {items:[publicFile]}
+   }
+   if(a.action==="install"){
+    assert.equal(a.allowInstall,true);
+    const item=[...files,publicFile].find(f=>f.id===a.id);assert.ok(item);
+    return download={...item,transferId:"token-"+transfers.length,running:true,stage:"downloading",received:1000}
+   }
+   if(a.action==="cancel"){
+    assert.equal(a.transferId,download.transferId);download={...download,running:false,stage:"cancelled"};return download
+   }
+   assert.equal(a.action,"status");
+   if(!download.running)return download;
+   if(fail)return {...download,running:false,stage:"failed",error:"Checksum mismatch"};
+   const key=download.id+"-key",path="/models/"+download.file;
+   const reused=whisperMedia.models.some(m=>m.id===path);
+   if(!reused)whisperMedia.models.push({id:path,key,kind:"ggml",cpu:true,gpu:true,name:download.file,english:download.translate});
+   const local=files.find(f=>f.id===download.id);if(local)Object.assign(local,{installed:true,key});
+   return {...download,running:false,stage:"done",result:{key,path,reused}}
+  };
+  context.confirm=q=>{confirmations.push(q);return true};
+  context.setTimeout=(fn,delay)=>{if(delay===950)nextPoll=fn;else priorTimeout(fn,delay)};
+  evaluate('language="en";job={state:"idle"};workspaceBusy=false;setup.media={translation:{},market:{items:[],neural:[]}}');
+  fields.language.value="tr";fields.mediaModel.value="";fields.appleEncoder.value="coreml";fields.compute.value="gpu";
+  await evaluate("openMarket()");
+  const market=descendants(fields.content).find(x=>x.className==="aiMarket");market.isConnected=true;
+  await buttonNamed(market,"Rescan").click();
+  await buttonNamed(market,"Get models").click();
+  const panel=descendants(market).find(x=>x.className==="whisperCatalog");
+  const input=fieldNamed(panel,"Search Whisper"),selector=fieldNamed(panel,"Filter");
+  const type=q=>{input.value=q;input.oninput()};
+  const textIn=(root,q)=>descendants(root).some(n=>n.textContent?.includes(q));
+  const run=async(name,cancel=false)=>{
+   nextPoll=null;
+   const task=buttonNamed(panel,name).click();
+   await new Promise(resolve=>setImmediate(resolve));assert.ok(nextPoll);
+   assert.ok(descendants(market).find(n=>n.nodeName==="progress"&&n.value===1000));
+   if(cancel)await buttonNamed(market,"Cancel").click();
+   nextPoll();await task
+  };
+  assert.equal(selector.value,"multi");assert.ok(textIn(panel,"Large v3 Turbo"));
+  assert.ok(textIn(market,"Argos · TR → EN"));
+  type("large-v3");assert.ok(textIn(panel,"3.10 GB"));assert.ok(textIn(panel,"No direct English translation"));
+  type("large-v3-q5");assert.ok(textIn(panel,"Whisper Large v3 · Q5"));assert(!textIn(panel,"Whisper Large v3 Turbo"));
+  type("large-v3");
+  selector.value="translate";selector.onchange();assert(!textIn(panel,"Whisper Large v3 Turbo"));
+  await buttonNamed(panel,"Medium").click();type("medium q5");assert.equal(transfers.length,0);
+  assert.ok(textIn(panel,"Whisper Medium · Q5"));assert(!textIn(panel,"Whisper Tiny"));
+  await run("Download & use",true);assert.ok(textIn(market,"Download cancelled"));assert.equal(fields.mediaModel.value,"");
+  fail=true;await run("Download & use");fail=false;assert.ok(textIn(market,"Checksum mismatch"));assert.equal(fields.mediaModel.value,"");
+  await run("Download");assert.equal(fields.mediaModel.value,"");
+  await run("Use model");assert.equal(fields.mediaModel.value,"/models/ggml-medium-q5_0.bin");
+  assert.equal(transfers.filter(t=>t.action==="install").at(-1).reuseOnly,true);
+  assert.equal(fields.compute.value,"gpu");assert.equal(fields.appleEncoder.value,"auto");assert.equal(fields.speechEngine.value,"media");
+  assert.deepEqual(sent.filter(([op])=>op==="preferences").at(-1)[1].settings,{speech:"media",mediaModel:fields.mediaModel.value,appleEncoder:"auto"});
+  assert(confirmations.some(c=>c.includes("SHA-256")));
+  const selected=fields.mediaModel.value;
+  type("small.en q5");assert.ok(textIn(panel,"English only"));
+  const attempt=transfers.length;
+  await buttonNamed(panel,"Download & use").click();
+  assert.equal(transfers.length,attempt);assert.equal(fields.mediaModel.value,selected);assert.ok(textIn(market,"Select English"));
+  type("fixture/turkish");assert(!transfers.some(a=>a.action==="search"));
+  await buttonNamed(panel,"Search Hugging Face").click();assert.ok(textIn(panel,"fixture/turkish"));
+  evaluate('job.state="recording"');await run("Download & use");assert.equal(fields.mediaModel.value,selected);
+  evaluate('job.state="idle"');await run("Use model");assert.equal(fields.mediaModel.value,"/models/ggml-turkish-q5.bin");
+  await buttonNamed(panel,"Back to catalog").click();await buttonNamed(panel,"Turbo").click();
+  await run("Download & use");assert.equal(fields.mediaModel.value,"/models/ggml-large-v3-turbo-q5_0.bin");
+  await buttonNamed(market,"GPU & runtime").click();assert.equal(buttonNamed(market,"Test EN").disabled,false);
+  context.setTimeout=priorTimeout;context.confirm=priorConfirm;
+  delete handlers.media
+ }
  // Mac GGUF downloads are reusable after upgrading, without another search or download.
  evaluate('language="en";maker.busy=maker.researchBusy=workspaceBusy=false;setup.home="/Users/fixture"');
  const gguf="Qwen3VL-8B-Instruct-Q4_K_M.gguf",prefix="/Users/fixture/Library/Application Support/jarvis/hex-helper/text-models/";
@@ -706,7 +790,7 @@ const evaluate=s=>vm.runInContext(s,context);
  let runtime={installed:{gguf:true},bundled:true,running:false,port:0};
  let transfer={},starts=[],checks=0,warnings=[],polls=0;
  handlers["model-market"]=a=>{
-  if(a.action==="scan"){assert(a.managedOnly);return {runtime:true,bundled:true,items:[installedFile]}}
+  if(a.action==="scan"){assert(a.managedOnly);return {runtime:true,bundled:true,items:[installedFile],patches:["weights-patch-all-5.gguf"]}}
   if(a.action==="search")return {groups:[[offer]],folder:prefix,budget:10000000,basis:"unified"};
   if(a.action==="install"){
    assert(a.allowInstall);assert.equal(a.id,offer.id);
@@ -734,6 +818,8 @@ const evaluate=s=>vm.runInContext(s,context);
  const panel=descendants(fields.content).find(x=>x.className==="ggufCatalog");panel.isConnected=true;
  await new Promise(resolve=>setImmediate(resolve));
  const useLocal=buttonNamed(panel,"Use in place");
+ assert.ok(buttonNamed(panel,"Find a complete model"));
+ assert.equal(descendants(panel).filter(x=>x.textContent==="Use in place").length,1);
  assert.ok(useLocal);
  assert.equal(starts.length,0);
  await useLocal.click();

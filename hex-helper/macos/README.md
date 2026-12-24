@@ -1,4 +1,4 @@
-# Hex Helper 0.12.11 for Apple Silicon
+# Hex Helper 0.12.12 for Apple Silicon
 
 Use macOS 13.3 or later on an Apple Silicon Mac. For captions, project editing, slides, research and model settings see the [desktop manual](../README.md).
 
@@ -17,7 +17,7 @@ Browser extensions live under `~/Library/Application Support/jarvis/hex-helper/b
 3. For a new model, use **Find online · Hugging Face**. Check the publisher and license. **Install & use** downloads and verifies the file before starting it. Keep Hex Helper open until the download finishes. **Install separately** downloads only.
 4. To free memory, use **Stop managed server** in Create. Switching to another model prompts before replacing the current one. The GGUF stays on disk.
 
-Use a single-file chat or instruction GGUF. For example, Qwen3-VL 8B Q4_K_M can answer questions about text. This integration does not load a separate vision projector or accept image inputs. The app includes the server and Metal support. You choose the text model separately. Use Automatic first. A model needs memory for both its weights and its context. If memory is tight, close other models or choose a smaller one.
+Use a single-file chat or instruction GGUF. A GGUF patch only contains changes for a base model and cannot run independently. Choose **Find a complete model** if a patch appears in your local scan. For example, Qwen3-VL 8B Q4_K_M can answer questions about text. This integration does not load a separate vision projector or accept image inputs. The app includes the server and Metal support. You choose the text model separately. Use Automatic first. A model needs memory for both its weights and its context. If memory is tight, close other models or choose a smaller one.
 
 The bundled server listens only on 127.0.0.1 and uses a temporary key managed by Hex Helper. Loading an existing file and generating text work offline. Searching and downloading from Hugging Face require internet access. Cloud providers and web research are separate choices.
 
@@ -35,6 +35,17 @@ The build needs internet access and Apple's Command Line Tools. If macOS prompts
 The build verifies the pinned [llama.cpp v1.2.0 source](https://github.com/ggml-org/llama.cpp/tree/7b923e60af99239b876f33c192b736623ab573cf) and builds a standalone arm64 server with embedded Metal kernels. Notices are in Contents/Resources/llama.cpp. The release workflow tests the app on a separate copy of the Qwen3-VL 8B Instruct Q4_K_M GGUF, then removes that fixture.
 
 Homebrew, a Hex account, external FFmpeg and Python are unnecessary for ordinary local speech once installed. Optional Argos, NLLB and MADLAD translation engines use a compatible Python 3.10–3.12 environment. The optional HTTPS full-control server needs OpenSSL with support for req -addext or a configured certificate and key. Installing openssl@3 is one way to enable it. Core speech and captions do not depend on that server.
+
+## Search for a Whisper model
+
+Open **AI Market → Get models → Search Whisper**. The built-in catalog contains 21 multilingual and 12 English-only GGML files, including smaller Q5 and Q8 versions. Typing filters the catalog on this Mac. Choose **Search Hugging Face** to send a search query or a public publisher/repository name. Check the publisher and license before choosing a community model.
+
+- **Download & use** checks the size, SHA-256 and Whisper header before installing. The app selects the model for the next session when idle. If you have an active session, finish it and choose **Use model**. **Download** saves the model without changing your selection.
+- **Large v3 Turbo Q5** is a 574 MB multilingual transcription option. For direct speech-to-English translation, choose **Large v3 Q5** (1.08 GB) or **Medium Q5** (539 MB). English-only files are marked with `.en`.
+- **Local models → Whisper → English** sets the direct translation model independently. With automatic selection, the app looks for a compatible multilingual model when the transcription model is Turbo or English-only.
+- Downloads live in the app's `models` directory under Application Support. If the file already exists, verification can reuse it without another download. Stop an in-progress transfer with **Cancel**. The app leaves the previous selection in place if verification fails.
+
+The Mac release test downloads Large v3 Turbo Q5 through the app and runs it against a short [whisper.cpp speech fixture](https://github.com/ggml-org/whisper.cpp/tree/v1.9.5/samples). A successful check confirms compatibility with this recording. Recognition quality depends on language and audio.
 
 ## Choose a speech engine
 

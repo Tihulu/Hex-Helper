@@ -29,9 +29,31 @@ pub(crate) fn gguf(source: &Path) -> bool {
         } && matches!(u32::from_le_bytes(h[4..8].try_into().unwrap()), 2|3)
 }
 
+// A patch can have a valid GGUF header and thousands of tensors, but only
+// covers part of a base model. Exclude these before offering a large download.
+fn patch_name(name: &str) -> bool {
+    name.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|token| token.eq_ignore_ascii_case("patch"))
+}
+
+pub(crate) fn patch_file(path: &Path) -> bool {
+    if path.file_name().and_then(|s| s.to_str()).is_some_and(patch_name) {
+        return true;
+    }
+    // Detect a renamed patch by its length-prefixed metadata keys. Inspect
+    // only the prefix, never stream multi-gigabyte weights during discovery.
+    let mut prefix = [0; 4096];
+    let Ok(n) = File::open(path).and_then(|mut f| f.read(&mut prefix)) else { return false };
+    ["general.abliterated_patch", "general.patch_layers"].iter().any(|key| {
+        prefix[24.min(n)..n].windows(8 + key.len()).any(|field| {
+            field[..8] == (key.len() as u64).to_le_bytes() && &field[8..] == key.as_bytes()
+        })
+    })
+}
+
 fn single_model(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    lower.ends_with(".gguf") && !["-of-","mmproj","projector","adapter","embedding","reranker","vocab"]
+    lower.ends_with(".gguf") && !patch_name(name) && !["-of-","mmproj","projector","adapter","embedding","reranker","vocab"]
         .iter().any(|tag| lower.contains(tag))
 }
 
@@ -61,6 +83,7 @@ fn roots() -> Vec<PathBuf> {
 fn inventory(dirs: Vec<PathBuf>) -> V {
     let mut seen=HashSet::new();
     let mut items=vec![];
+    let mut patches=vec![];
     let mut count=0;
     let mut walked=0;
     'roots: for dir in dirs {
@@ -79,9 +102,14 @@ fn inventory(dirs: Vec<PathBuf>) -> V {
                     continue;
                 }
                 let Some(name)=path.file_name().and_then(|x|x.to_str()) else {continue};
-                if !single_model(name) || !(kind.is_file()||kind.is_symlink()) {continue}
+                if !name.to_ascii_lowercase().ends_with(".gguf") || !(kind.is_file()||kind.is_symlink()) {continue}
                 let Ok(real)=path.canonicalize() else {continue};
-                if !real.starts_with(&root) || !seen.insert(real.clone()) || !gguf(&real) {continue}
+                if !real.starts_with(&root) || !gguf(&real) {continue}
+                if patch_name(name) || patch_file(&real) {
+                    if patches.len() < 24 { patches.push(name.to_owned()); }
+                    continue;
+                }
+                if !single_model(name) || !seen.insert(real.clone()) {continue}
                 let Ok(meta)=real.metadata() else {continue};
                 let managed=path.starts_with(destination().canonicalize().unwrap_or_else(|_|destination()));
                 items.push(json!({"path":path,"name":name,"size":meta.len(),"managed":managed}));
@@ -90,18 +118,18 @@ fn inventory(dirs: Vec<PathBuf>) -> V {
     }
     items.sort_by_key(|r|( !r.yes("managed"),r.n("size") ));
     let llama=crate::providers::llama_server();
-    json!({"items":items,"roots":count,"limited":walked>=30_000||items.len()>=256,
+    json!({"items":items,"patches":patches,"roots":count,"limited":walked>=30_000||items.len()>=256,
         "runtime":llama.is_some(),"bundled":llama.is_some_and(|(_, bundled)| bundled),"folder":destination()})
 }
 
-fn slug(part:&str) -> bool {
+pub(crate) fn slug(part:&str) -> bool {
     (1..=128).contains(&part.len()) && !part.starts_with('.') && !part.ends_with('.')
         && !part.contains("..") && part.bytes().all(|c|c.is_ascii_alphanumeric() || b"._-".contains(&c))
 }
-fn repo_id(id:&str) -> bool {
+pub(crate) fn repo_id(id:&str) -> bool {
     id.split_once('/').is_some_and(|(owner,name)|slug(owner)&&slug(name))
 }
-fn hex(s:&str,n:usize) -> bool { s.len()==n && s.bytes().all(|c|c.is_ascii_hexdigit()) }
+pub(crate) fn hex(s:&str,n:usize) -> bool { s.len()==n && s.bytes().all(|c|c.is_ascii_hexdigit()) }
 
 fn request(client:&ureq::Agent,url:&str) -> Result<ureq::Response> {
     client.get(url).set("User-Agent",concat!("HexHelper/",env!("CARGO_PKG_VERSION")))
@@ -111,7 +139,7 @@ fn request(client:&ureq::Agent,url:&str) -> Result<ureq::Response> {
             _=>anyhow!("Cannot reach Hugging Face. Check your internet connection."),
         })
 }
-fn metadata(route:&str) -> Result<V> {
+pub(crate) fn metadata(route:&str) -> Result<V> {
     let r=request(&agent(14),&format!("https://huggingface.co/api/models{route}"))?;
     ensure!(r.status()==200,"Unexpected Hub metadata response");
     Ok(serde_json::from_slice(&body(r,4<<20)?)?)
@@ -219,11 +247,11 @@ fn trusted_cdn(url:&str)->bool{
     host.split('.').all(|label|!label.is_empty()&&label.bytes().all(|c|c.is_ascii_alphanumeric()||c==b'-'))
         && (host=="huggingface.co"||host.ends_with(".huggingface.co")||host.ends_with(".hf.co"))
 }
-fn download(item:&V)->Result<ureq::Response>{
+pub(crate) fn download(item:&V, cancel:&AtomicBool)->Result<ureq::Response>{
     let mut url=format!("https://huggingface.co/{}/resolve/{}/{}",item.s("repo"),item.s("rev"),item.s("file"));
     let client=agent(40);
     for _ in 0..5{
-        ensure!(!CANCEL.load(SeqCst),"Cancelled");
+        ensure!(!cancel.load(SeqCst),"Cancelled");
         ensure!(trusted_cdn(&url),"Unexpected download host");
         let r=request(&client,&url)?;
         match r.status(){
@@ -244,13 +272,20 @@ fn download(item:&V)->Result<ureq::Response>{
 struct Temp(PathBuf);
 impl Drop for Temp {fn drop(&mut self){let _=fs::remove_file(&self.0);}}
 
-fn verified_copy(mut stream:impl Read, mut writer:impl Write, size:u64, digest:&str)->Result<()> {
+fn verified_copy(stream:impl Read, writer:impl Write, size:u64, digest:&str)->Result<()> {
+    verified_copy_for(stream, writer, size, digest, &CANCEL, &RECEIVED)
+}
+
+// GGUF and Whisper use the same restricted Hub redirects and bounded stream.
+// Each transfer owns independent cancellation and progress counters.
+pub(crate) fn verified_copy_for(mut stream:impl Read, mut writer:impl Write, size:u64,
+    digest:&str, cancel:&AtomicBool, received:&AtomicU64)->Result<()> {
     let mut remaining=size;
     let mut hash=Hash::new(&SHA256);
     let mut buf=vec![0;256*1024];
     let begin=Instant::now();
     loop {
-        ensure!(!CANCEL.load(SeqCst),"Cancelled");
+        ensure!(!cancel.load(SeqCst),"Cancelled");
         ensure!(begin.elapsed()<Duration::from_secs(7200),"Download timed out");
         let n=stream.read(&mut buf)?;
         if n==0{break}
@@ -258,7 +293,7 @@ fn verified_copy(mut stream:impl Read, mut writer:impl Write, size:u64, digest:&
         hash.update(&buf[..n]);
         writer.write_all(&buf[..n])?;
         remaining-=n as u64;
-        RECEIVED.store(size-remaining,SeqCst);
+        received.store(size-remaining,SeqCst);
     }
     let actual=hash.finish().as_ref().iter().map(|b|format!("{b:02x}")).collect::<String>();
     ensure!(remaining==0 && actual==digest,"Model size or SHA-256 mismatch. File discarded.");
@@ -274,16 +309,18 @@ fn install(item:&V)->Result<V>{
     let path=dir.join(format!("{}-{name}",&hash[..16]));
     if path.try_exists()? || path.is_symlink(){
         ensure!(!path.is_symlink()&&gguf(&path),"Review the existing model file first.");
+        ensure!(!patch_file(&path), "GGUF patch detected. Choose a full single-file chat model.");
         verified_copy(File::open(&path)?,io::sink(),size,hash)?;
         return Ok(json!({"path":path,"reused":true}));
     }
     let tmp=Temp(dir.join(format!(".{}.partial",hex_id(12))));
     let mut out=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp.0)?;
-    let response=download(item)?;
+    let response=download(item,&CANCEL)?;
     verified_copy(response.into_reader(),&mut out,size,hash)?;
     out.sync_all()?;
     drop(out);
     ensure!(gguf(&tmp.0),"Unsupported GGUF header");
+    ensure!(!patch_file(&tmp.0), "GGUF patch detected. Choose a full single-file chat model.");
     ensure!(!CANCEL.load(SeqCst),"Cancelled");
     fs::hard_link(&tmp.0,&path)?;
     Ok(json!({"path":path,"reused":false}))
@@ -339,6 +376,26 @@ pub fn handle(a:&V)->Result<V>{
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gguf_patches_are_never_offered_as_chat_models() {
+        let name = "Huihui-Qwen4-35B-A3B-patch-all-5.gguf";
+        assert!(!single_model(name));
+        assert!(!single_model("patch-unsloth/weights.gguf"));
+        assert!(single_model("Dispatch-Instruct-Q4_K_M.gguf"));
+        let dir = env::temp_dir().join(hex_id(16));
+        fs::create_dir(&dir).unwrap();
+        let key = b"general.abliterated_patch";
+        let data = [b"GGUF\x03\0\0\0".as_slice(), &1u64.to_le_bytes(), &1u64.to_le_bytes(),
+            &(key.len() as u64).to_le_bytes(), key, &[0;96]].concat();
+        for file in [name, "renamed.gguf"] {
+            fs::write(dir.join(file), &data).unwrap();
+            assert!(patch_file(&dir.join(file)));
+        }
+        let scan = inventory(vec![dir.clone()]);
+        assert!(scan["items"].rows().is_empty());
+        assert_eq!(scan["patches"].rows().len(), 2);
+        fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn hub_selection_is_single_file_pinned_and_ranked() {
         let file=|name:&str,n:u64|json!({"rfilename":name,"size":n,"lfs":{"size":n,"sha256":"a".repeat(64)}});

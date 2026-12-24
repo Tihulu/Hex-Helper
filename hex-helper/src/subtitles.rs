@@ -174,6 +174,7 @@ pub fn capabilities(cfg: &V) -> V {
     // Only advertise direct translation for the model the decoder would select.
     let mut prefer = cfg.clone();
     prefer["preferEnglish"] = json!(true);
+    prefer["directEnglish"] = json!(true);
     prefer["compute"] = json!("auto");
     if !cfg.s("englishModel").is_empty() {
         prefer["mediaModel"] = cfg["englishModel"].clone();

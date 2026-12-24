@@ -1,4 +1,4 @@
-Hex Helper 0.12.11 • Apple Silicon • macOS 13.3 ve üzeri
+Hex Helper 0.12.12 • Apple Silicon • macOS 13.3 ve üzeri
 
 Kurulum
 Disk imajındaki Hex Helper uygulamasını Uygulamalar klasörüne sürükle.
@@ -10,15 +10,22 @@ eski Hex Helper sürümlerini kaldırır. Ayarların ve modellerin korunur.
 1. Uygulamayı Finder’dan aç. Türkçe için dil düğmesinden TR’yi seç.
 2. AI Market’te Yerel Whisper ve Otomatik seç. Çok dilli Tiny model pakete dahildir.
 3. Mikrofondan kayıt için Mikrofon iznini ver. Dosya aktarmak için bu izin gerekmez.
-4. Bilgisayar sesini dinlemek için Ses kaynağı → Sistem sesi ve macOS · System audio
+4. Bilgisayar sesini dinlemek için Ses kaynağı → Bilgisayar sesi ve macOS · System audio
    seç. İstendiğinde Sistem Ayarları → Gizlilik ve Güvenlik altında ekran ve sistem
    sesi kaydına izin ver. Gerekirse uygulamayı kapatıp tekrar aç. Tüm uygulamaların
    sesi alınabilir. Sistem sesi modunda ekran görüntüsü kaydedilmez.
-5. AI Market → GPU ve motorlar bölümünde GPU testini çalıştır.
+5. AI Market → GPU ve motor bölümünde GPU testini çalıştır.
    Metal + Core ML görünürse iki işlem aşaması da başarılıdır. Neural Engine ve CPU
    arasındaki iş bölümünü macOS seçer.
 6. Alternatif tarayıcı görünümü için ⌥⌘B tuşlarını kullan.
 7. Uzantı kullanıyorsan tarayıcıda eklentiyi yeniden yükle ve video sekmesini yenile.
+
+Whisper modeli seçme
+AI Market → Model ekle → Whisper ara bölümünü aç. Türkçe konuşmalar için
+Çok dilli filtresini kullan. Yazıya dökmek için Large v3 Turbo Q5, konuşmayı
+doğrudan İngilizceye çevirmek için Large v3 Q5 seçeneklerini deneyebilirsin.
+İndir ve kullan dosyayı doğrulayıp sonraki oturum için seçer. İndir ile yalnızca
+kaydedebilirsin. Hugging Face’te ara düğmesi çevrimiçi aramayı başlatır.
 
 Yerel metin modeli
 AI Market → Model bul → Bu bilgisayarda bölümünde mevcut GGUF dosyan için

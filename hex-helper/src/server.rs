@@ -183,7 +183,7 @@ impl Service {
             "start" => { a["ui"]=json!(true); a["controller"]=json!(true); }
             "meeting-start" => { a["controller"]=json!(true); }
             "status"|"setup"|"media"|"devices"|"preferences"|"test-gpu"|"model-market"|
-            "market-install"|"neural-check"|"meeting-devices"|"meeting-status"|"meeting-stop"|
+            "market-install"|"whisper-market"|"neural-check"|"meeting-devices"|"meeting-status"|"meeting-stop"|
             "meeting-camera-start"|"meeting-camera-frame"|"meeting-camera-stop"|
             "clip"|"pause"|"resume"|"mark"|"stop"|"desktop-caption-start"|
             "desktop-caption-translate"|"desktop-caption-heartbeat"|"desktop-caption-stop"|
@@ -223,6 +223,7 @@ impl Service {
             "model-market" => crate::catalog::handle(&a),
             "neural-check" => crate::neural::diagnose(&a),
             "market-install" => crate::market::install(&a),
+            "whisper-market" => crate::market::whisper::handle(&a),
             "test-gpu" => media::test_gpu(&store::prefs(&a["settings"], false)?, a.yes("english")),
             "devices" => Ok(audio::devices()),
             "preferences" => store::prefs(&a["settings"], true),

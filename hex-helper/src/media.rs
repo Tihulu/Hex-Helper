@@ -300,6 +300,21 @@ fn ggml(path: &Path) -> bool {
         .is_ok()
         && h == *b"lmgg"
 }
+// Use the encoded vocabulary and decoder depth even if a cached model has
+// been renamed. Fall back to the filename for older or custom model layouts.
+fn speech_capabilities(path: &Path, name: &str) -> (bool, bool) {
+    let mut bytes = [0; 44];
+    if File::open(path).and_then(|mut file| file.read_exact(&mut bytes)).is_ok()
+        && &bytes[..4] == b"lmgg" {
+        let word = |i: usize| u32::from_le_bytes(bytes[i*4..i*4+4].try_into().unwrap());
+        match word(1) {
+            51864 => return (true, false),
+            51865 | 51866 => return (false, word(5) == 32 && word(9) == 4 || name.contains("turbo")),
+            _ => {}
+        }
+    }
+    (name.contains(".en.") || name.contains(".en-"), name.contains("turbo"))
+}
 fn scan(p: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize) {
     if !p.is_dir() || depth == 0 {
         return;
@@ -391,10 +406,12 @@ pub fn inventory() -> V {
     }
     for path in files {
         let name = path.file_name().unwrap().to_string_lossy().to_lowercase();
-        let english = !(name.contains(".en.") || name.contains(".en-") || name.contains("turbo"));
+        let (english_only, turbo) = speech_capabilities(&path, &name);
+        let english = !english_only && !turbo;
         let coreml = options.contains(&"Core ML")
             && accelerator::encoder_path(&path).is_some_and(|p| p.is_dir());
-        models.push(json!({"id":path,"coreml":coreml,"english":english,"name":path.file_name().unwrap().to_string_lossy(),"cpu":cpu,"gpu":gpu||coreml,"kind":"ggml"}))
+        models.push(json!({"id":path,"coreml":coreml,"english":english,"englishOnly":english_only,
+            "turbo":turbo,"name":path.file_name().unwrap().to_string_lossy(),"cpu":cpu,"gpu":gpu||coreml,"kind":"ggml"}))
     }
     for m in &mut models {
         m["key"] = json!(model_key(m.s("id")));
@@ -488,8 +505,20 @@ fn apple_compute_modes() {
 pub(crate) fn selected_model<'a>(cfg: &V, inv: &'a V) -> Option<&'a V> {
     let pick = cfg.s("mediaModel");
     let pref = cfg.s("compute");
+    let ms = inv["models"].rows();
+    // Keep an explicit transcription model for normal sessions. Direct
+    // speech-to-English needs a different model when that choice is Turbo
+    // or English-only. Never overwrite the saved selection.
+    let translate = cfg.yes("directEnglish");
+    let pick = if translate && cfg.s("englishModel").is_empty()
+        && ms.iter().any(|m| m["id"] == pick && !m.yes("english")) {
+        ""
+    } else { pick };
     let allowed = |m: &&V| {
         (pick.is_empty() || m["id"] == pick)
+            && (!translate || m.yes("english"))
+            && (!m.yes("englishOnly") || cfg.s("language") == "en"
+                || !pick.is_empty() && matches!(cfg.s("language"), "" | "auto"))
             && (!require_coreml(cfg) || m.yes("coreml"))
             && match pref {
                 "cpu" => m.yes("cpu"),
@@ -497,8 +526,7 @@ pub(crate) fn selected_model<'a>(cfg: &V, inv: &'a V) -> Option<&'a V> {
                 _ => m.yes("cpu") || m.yes("gpu"),
             }
     };
-    let ms = inv["models"].rows();
-    // Explicit model IDs always win. Profiles choose among compatible installed
+    // Explicit compatible IDs win. Profiles choose among compatible installed
     // models; they never trigger downloads or claim a GPU has been verified.
     if pick.is_empty() && matches!(cfg.s("performance"), "light" | "medium" | "performance") {
         let rank = |m: &V| {
@@ -531,6 +559,28 @@ pub(crate) fn selected_model<'a>(cfg: &V, inv: &'a V) -> Option<&'a V> {
         .filter(allowed)
         .find(|m| m.yes("gpu") && pref != "cpu")
         .or_else(|| ms.iter().find(allowed))
+}
+#[test]
+fn turbo_and_english_only_do_not_replace_translation_models() {
+    let inv = json!({"models":[
+        {"id":"en","englishOnly":true,"cpu":true,"name":"small.en"},
+        {"id":"turbo","english":false,"cpu":true,"name":"large-v3-turbo"},
+        {"id":"large","english":true,"cpu":true,"name":"large-v3"}
+    ]});
+    let mut cfg = json!({"mediaModel":"turbo","language":"tr","compute":"cpu"});
+    assert_eq!(selected_model(&cfg,&inv).unwrap()["id"], "turbo");
+    cfg["directEnglish"] = json!(true);
+    assert_eq!(selected_model(&cfg,&inv).unwrap()["id"], "large");
+    assert_eq!(cfg["mediaModel"], "turbo");
+    cfg["mediaModel"] = json!("en");
+    assert_eq!(selected_model(&cfg,&inv).unwrap()["id"], "large");
+    cfg["directEnglish"] = json!(false);
+    assert!(selected_model(&cfg,&inv).is_none());
+    cfg["language"] = json!("en");
+    assert_eq!(selected_model(&cfg,&inv).unwrap()["id"], "en");
+    cfg["language"] = json!("auto");
+    cfg["mediaModel"] = json!("");
+    assert_ne!(selected_model(&cfg,&inv).unwrap()["id"], "en");
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Options {
@@ -879,9 +929,11 @@ impl Decoder {
             ensure!(selected_model(cfg, &inv).is_some(),
                 "Core ML requires a paired encoder. Select bundled Tiny or switch Apple encoder to Auto.");
         }
-        let m = selected_model(cfg, &inv).context(
-            "No compatible speech runtime and model. Check AI Market, GPU/CPU choice and model folders.",
-        )?;
+        let m = selected_model(cfg, &inv).context(if cfg.yes("directEnglish") {
+            "Speech translation to English needs a multilingual Whisper model such as Small, Medium or Large v3. Check AI Market."
+        } else {
+            "No compatible speech model. Check the spoken language, device and installed models in AI Market."
+        })?;
 
         let path = PathBuf::from(m.req("id")?);
         let runner = if m["kind"] == "ct2" {
@@ -1002,7 +1054,7 @@ pub fn test_gpu(cfg: &V, english: bool) -> Result<V> {
         }
         let inv = inventory();
         let m = selected_model(&cfg, &inv).context(
-            "No GPU candidate for English captions. Install CUDA or Vulkan in AI Market.",
+            "Select a multilingual Whisper model other than Turbo and check GPU support in AI Market.",
         )?;
         ensure!(
             m.yes("english"),

@@ -450,3 +450,22 @@ kbd{background:#12171c;padding:3px 8px;border:1px solid #344148;border-radius:5p
 .aiMarket .modelRow>div:first-child{flex:1 1 235px}
 .aiMarket .modelRow>button{margin:0}
 @media(max-width:670px){.aiMarket .checkControls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Searchable speech models in AI Market */
+.whisperTools{display:grid;grid-template-columns:1.55fr 1fr auto;align-items:end;gap:12px}
+.whisperTools input[type=search]{display:block;width:100%;margin-top:5px;height:36px;font-size:13px}
+#content .whisperTools .outline{margin:0;min-height:36px;color:var(--teal)}
+.whisperCatalog>small{margin-top:8px}
+.whisperShortcuts{display:flex;flex-wrap:wrap;gap:6px;margin:9px 0}
+#content .whisperShortcuts button{margin:0;font-size:12px;min-height:30px;padding:5px 11px;border-radius:20px}
+.whisperCatalog a,.whisperCatalog .whisperMore{color:var(--teal)}
+.whisperCatalog .whisperUse{background:var(--dim);color:var(--teal);font-weight:600;white-space:nowrap;min-height:38px;padding:8px 13px}
+.whisperCatalog .whisperMore{margin-top:8px}
+.whisperTransfer{display:flex;align-items:center;gap:16px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;font-variant-numeric:tabular-nums}
+.whisperTransfer>div{flex:1;min-width:0;overflow-wrap:anywhere;font-size:13px}
+.whisperTransfer progress{display:block;width:100%;accent-color:var(--teal);height:12px;margin:5px 0}
+@media(max-width:680px){
+ .whisperTools{grid-template-columns:1.3fr 1fr}
+ .whisperTools .outline{grid-column:1/-1}
+ .whisperCatalog .modelRow>div:first-child{flex-basis:100%}
+}

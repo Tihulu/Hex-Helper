@@ -128,6 +128,14 @@ function modelDiscoveryPanel(row,chip){
    if(item.managed)chip(r,"Hex Helper");
    if(v.runtime)useButton(r,item)
   }
+  if(v.patches?.length){
+   const note=el("div",null,"modelIssue");
+   note.append(el("strong",tr("GGUF patch · Needs a base model","GGUF yaması · Ana model gerekli")),
+    el("p",tr("These files contain partial weights. Choose a complete, single-file chat model instead.","Bu dosyalar modelin yalnızca bazı ağırlıklarını içeriyor. Tek dosyalık tam bir sohbet modeli seç.")),
+    el("small",v.patches.map(modelName).join(", ")));
+   task(note,tr("Find a complete model","Tam model bul"),async()=>{show(true);query.focus()});
+   disk.append(note)
+  }
  }
  task(localActions,tr("Scan GGUF files","GGUF dosyalarını tara"),()=>scan(),"primary");
  task(localActions,tr("Scan local servers","Yerel sunucuları tara"),async()=>{

@@ -34,6 +34,8 @@ fn gguf_path(selected: &Path) -> Result<PathBuf> {
             && crate::catalog::gguf(&path),
         "Choose a complete GGUF model file (version 2 or 3)."
     );
+    ensure!(!crate::catalog::patch_file(selected),
+        "This GGUF is a patch. Select a complete single-file chat model in AI Market.");
     Ok(path)
 }
 
