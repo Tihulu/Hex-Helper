@@ -14,8 +14,8 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 IFS=. read -r major minor patch <<<"$(sw_vers -productVersion)"
 (( major > 13 || (major == 13 && minor >= 3) )) || fail 'macOS 13.3 or later is required.'
 
-version=0.12.11
-sha=103723a51390a46c0624e697edfba2e9dbe2188f9df249ed2a16a551a05a92d6
+version=0.12.12
+sha=618084ba9c4152426cd36160334c1b5ff035dfb56f70b19b9438e11d3db76b91
 [[ $sha =~ ^[0-9a-f]{64}$ ]] || fail 'The release checksum is missing.'
 url="https://github.com/Tihulu/Hex-Helper/releases/download/v$version-macos/Hex-Helper-$version-arm64.dmg"
 bundle_id=com.tihulu.hex-helper
