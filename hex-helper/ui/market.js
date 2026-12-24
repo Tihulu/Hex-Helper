@@ -31,7 +31,7 @@ function hardwareAdvice(gpu,media,direction,results){
  const turbo=models.find(m=>m.kind==="ct2"&&m.gpu);
  const small=models.filter(m=>m.cpu&&/tiny|base|small/i.test(m.name))
   .sort((a,b)=>Number(/tiny/i.test(b.name))-Number(/tiny/i.test(a.name)))[0];
- const speech=constrained?small:(free>=6144&&turbo)||models.find(m=>m.gpu&&/small|base/i.test(m.name))||small;
+ const speech=(memory.unified&&models.find(m=>m.coreml&&m.gpu))||(constrained?small:(free>=6144&&turbo)||models.find(m=>m.gpu&&/small|base/i.test(m.name))||small);
  const usable=(id)=>{
   if(startupFailures.has(id))return false;
 
@@ -51,7 +51,7 @@ function hardwareAdvice(gpu,media,direction,results){
  const provider=proven?.[0]||candidates[0]?.[0]||"offline";
  const profile=constrained?"light":speech===turbo&&turbo?"performance":"auto";
  const compute=constrained&&speech?.cpu?"cpu":"auto";
- const chat=free>=12288?"7–8B Q4":free>=6144?"3–4B Q4":ram>=8192?"1–3B Q4 · CPU":null;
+ const chat=memory.unified?(memory.ram>=24576?"7–8B Q4":memory.ram>=16384?"3–4B Q4":memory.ram>=8192?"1–3B Q4":null):free>=12288?"7–8B Q4":free>=6144?"3–4B Q4":ram>=8192?"1–3B Q4 · CPU":null;
  return {card,memory,constrained,speech,compute,profile,provider,chat}
 }
 
@@ -173,7 +173,7 @@ async function openMarket(){
   try{
    const r=await api("neural-check",{kind:name});
    const result=(r.private?tr("Private runtime","Özel motor"):tr("Shared runtime","Paylaşılan motor"))+
-    (r.cuda?" · CUDA":" · CPU")+" · "+tr("Imports and tokenizer passed. Use Test to check the weights.","Kitaplıklar ve tokenizer çalışıyor. Ağırlıklar için Dene’ye bas.");
+    (r.cuda?" · CUDA":r.mps?" · Apple MPS":" · CPU")+" · "+tr("Imports and tokenizer passed. Use Test to check the weights.","Kitaplıklar ve tokenizer çalışıyor. Ağırlıklar için Dene’ye bas.");
    startupFailures.delete(name);issue={id:name,text:result,diagnosed:true};message(result)
   }catch(e){
    const repair=/model folder|files missing|tokenizer files/i.test(e.message)?null:"repair-neural";
@@ -299,12 +299,12 @@ async function openMarket(){
    const specs=[];
    if(plan.card)specs.push(plan.card.name+" · "+mib(plan.card.free)+" / "+mib(plan.card.total)+" VRAM");
    else specs.push(setup.gpu?.description||tr("VRAM unknown","VRAM bilinmiyor"));
-   if(plan.memory.ram)specs.push((plan.memory.available!=null?mib(plan.memory.available)+" / ":"")+mib(plan.memory.ram)+" RAM");
+   if(plan.memory.ram)specs.push((plan.memory.available!=null?mib(plan.memory.available)+" / ":"")+mib(plan.memory.ram)+(plan.memory.unified?tr(" unified memory"," birleşik bellek"):" RAM"));
    if(plan.memory.threads)specs.push(plan.memory.threads+tr(" threads"," iş parçacığı"));
    const pairName=direction.toUpperCase().replace("-"," → ");
    const status=plan.constrained?tr("Low free memory","Boş bellek az"):tr("Hardware suggestions","Donanım önerileri");
-   card.append(el("strong",status),el("small",tr("Free / total · ","Boş / toplam · ")+specs.join(" · ")));
-   const speechName=plan.speech?.name||tr("Auto","Otomatik");
+   card.append(el("strong",status),el("small",(plan.memory.unified?"":tr("Free / total · ","Boş / toplam · "))+specs.join(" · ")));
+   const speechName=(plan.speech?.name||tr("Auto","Otomatik"))+(plan.speech?.coreml?" · Core ML + Metal":"");
    const transName=({argos:"Argos",nllb:"NLLB 600M",madlad:"MADLAD 400"})[plan.provider];
    card.append(el("div",tr("Speech · ","Konuşma · ")+speechName+"  /  "+pairName+" · "+(transName||tr("Test an offline model","Çevrimdışı bir modeli dene"))));
    const why=checked?tr("Three lines completed on ","Üç satır çevrildi · ")+checked.device.toUpperCase()+".":
@@ -320,7 +320,7 @@ async function openMarket(){
     const entries=[["",auto]];
     for(const model of ready.filter(m=>!english||m.english)){
      const same=list.filter(x=>x.name===model.name).length>1;
-     entries.push([model.id,model.name+(same?" · "+model.id.split(/[\\/]/).slice(-3,-1).join("/"):"")])
+     entries.push([model.id,model.name+(model.coreml?" · Core ML":"")+(same?" · "+model.id.split(/[\\/]/).slice(-3,-1).join("/"):"")])
     }
     if(preferred&&!entries.some(([v])=>v===preferred))entries.push([preferred,tr("Unavailable · reselect","Bulunamadı · tekrar seç")]);
     return entries
@@ -340,11 +340,14 @@ async function openMarket(){
    }
    explain();provider.onchange=explain;
    const preset=field(grid,tr("Model profile","Model profili"),cfg.performance||"auto",profiles);
-   currentFields=[engine,compute,provider,english,preset];
+   const apple=plan.memory.unified?field(grid,tr("Apple speech encoder","Apple ses kodlayıcı"),val("appleEncoder"),
+    [["auto",auto],["coreml","Core ML + Metal"],["metal",tr("Metal only","Yalnız Metal")]]):null;
+   currentFields=[engine,compute,provider,english,preset,...(apple?[apple]:[])];
    currentFields.forEach((f,i)=>{if(pending[i]!=null&&Array.from(f.options||[]).some(x=>x.value===pending[i]))f.value=pending[i];f.disabled=lock});
    explain();
    preset.onchange=()=>{engine.value="";english.value=""};
    button(card,tr("Fill suggested settings","Önerilen ayarları doldur"),()=>{
+    if(apple)apple.value="auto";
     engine.value=plan.speech?.id||"";compute.value=plan.compute;
     provider.value=plan.provider;preset.value=plan.profile;english.value="";
     explain();
@@ -357,6 +360,9 @@ async function openMarket(){
     if(english.value&&!ready.some(m=>m.english&&m.id===english.value))return message(tr("Select multilingual Whisper.","Çok dilli Whisper seç."),true);
     if(["argos","nllb","madlad"].includes(provider.value)&&!a[provider.value])return message(tr("Translation model unavailable.","Çeviri modeli kullanılamıyor."),true);
     if(provider.value==="local"&&!val("model").trim())return message(tr("Choose a model in your local server settings first.","Önce yerel sunucu ayarlarından bir model seç."),true);
+    if(apple?.value==="coreml"&&compute.value!=="cpu"&&(!ready.some(m=>m.coreml)||chosen&&!chosen.coreml||english.value&&!ready.some(m=>m.id===english.value&&m.coreml)))
+     return message(tr("Select a model marked Core ML or use Auto.","Core ML işaretli model veya Otomatik seç."),true);
+    if(apple)$("appleEncoder").value=apple.value;
     $("mediaModel").value=engine.value;$("compute").value=compute.value;$("performance").value=preset.value;
     if(ready.length)$("speechEngine").value="media";
     await saveQueue.catch(()=>{});
@@ -484,6 +490,11 @@ async function openMarket(){
    const kinds=[...new Set([...(m.cudaWorker?["CUDA · Faster Whisper"]:[]),...(m.accelerators||[]).map(k=>k==="Auto"?"Whisper CLI":k)])];
    row(pane,setup.gpu?.description||tr("No GPU identified","GPU algılanmadı"),tr("Device scan","Donanım taraması"));
    row(pane,kinds.join(" / ")||tr("No GPU runtime found","GPU motoru bulunamadı"),tr("Installed speech backends","Kurulu konuşma motorları"));
+   if(setup.gpu?.memory?.unified){
+    const paired=ready.filter(model=>model.coreml).map(model=>model.name);
+    row(pane,"Core ML + Metal",paired.length?paired.join(" · ")+" — "+tr("macOS chooses Neural Engine or CPU for encoding. Metal handles decoding. First use may take longer.","Ses kodlamada Neural Engine veya CPU seçimini macOS yapar. Çözümleme Metal ile yapılır. İlk başlatma uzun sürebilir."):tr("No matching encoder. Auto will try Metal.","Eşleşen kodlayıcı yok. Otomatik mod Metal’i dener."));
+    row(pane,"NLLB · MADLAD",tr("Use GPU only in translation tests to verify PyTorch MPS on this Mac.","Bu Mac’te PyTorch MPS desteğini doğrulamak için çeviri testlerinde Sadece GPU seç."));
+   }
    section(tr("Verify speech acceleration","Konuşma hızlandırmasını doğrula"));
    const pick=val("mediaModel");
    const verify=(english)=>{

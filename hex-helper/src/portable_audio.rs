@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Enumerate FFmpeg inputs. A loopback device must be explicitly present.
+//! Enumerating sources never starts a ScreenCaptureKit stream.
+#[cfg(target_os = "macos")]
+fn system_helper() -> Option<std::path::PathBuf> {
+    let path = crate::common::mac_contents()?.join("Helpers/hex-system-audio");
+    crate::common::executable(&path).then_some(path)
+}
 use crate::common::*;
 fn parse(raw: &str, mac: bool) -> (Vec<V>, Vec<V>) {
     let mut mics = vec![];
@@ -23,7 +28,7 @@ fn parse(raw: &str, mac: bool) -> (Vec<V>, Vec<V>) {
             let Some(cap) = av.captures(line) else {
                 continue;
             };
-            (format!("av:{}", &cap[1]), cap[2].trim().to_owned())
+            (format!("av:{}", &cap[1]), cap[2].split("  [uid:").next().unwrap_or_default().trim().to_owned())
         } else {
             let Some(cap) = ds.captures(line) else {
                 continue;
@@ -74,6 +79,14 @@ pub fn devices() -> V {
         })
         .unwrap_or_default();
     let (mics, monitors) = parse(&log, mac);
+    #[cfg(target_os = "macos")]
+    let monitors = {
+        let mut available = monitors;
+        if system_helper().is_some() {
+            available.insert(0, json!({"id":"mac:system","name":"macOS · System audio (ScreenCaptureKit)"}));
+        }
+        available
+    };
     let default = mics.first().map(|v| v.s("id")).unwrap_or_default();
     let monitor = monitors.first().map(|v| v.s("id")).unwrap_or_default();
     let error = if mics.is_empty() && monitors.is_empty() {
@@ -85,6 +98,12 @@ pub fn devices() -> V {
 }
 #[cfg(not(target_os = "linux"))]
 pub fn input(id: &str) -> Result<Command> {
+    #[cfg(target_os = "macos")]
+    if id == "mac:system" {
+        let mut command = Command::new(system_helper().context("System audio helper unavailable")?);
+        command.arg("--capture");
+        return Ok(command);
+    }
     let mut c = Command::new(exe("ffmpeg").context("Install FFmpeg")?);
     c.args(["-nostdin", "-hide_banner", "-loglevel", "error"]);
     if let Some(index) = id.strip_prefix("av:") {
@@ -101,9 +120,10 @@ mod tests {
     use super::*;
     #[test]
     fn capture_sources() {
-        let (audio,mix)=parse("AVFoundation video devices:\n[0] Camera\nAVFoundation audio devices:\n[1] USB mic\n[2] BlackHole 2ch",true);
+        let (audio,mix)=parse("AVFoundation video devices:\n[0] Camera\nAVFoundation audio devices:\n[1] USB mic  [uid:123] [serial:456]\n[2] BlackHole 2ch",true);
         assert_eq!(audio.len(), 1);
         assert_eq!(audio[0]["id"], "av:1");
+        assert_eq!(audio[0]["name"], "USB mic");
         assert_eq!(mix.len(), 1);
         let (audio,mix)=parse("[dshow] \"HD video\" (video)\n[dshow] \"Capture\" (audio)\n[dshow] \"Stereo Mix\" (audio)",false);
         assert_eq!(audio.len(), 1);

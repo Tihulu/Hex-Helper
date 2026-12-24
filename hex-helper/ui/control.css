@@ -1,0 +1,44 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+body.controlLogin{display:block;overflow:auto}
+.controlLogin #rail,.controlLogin>main{display:none!important}
+#pairing{width:min(440px,94vw);margin:8dvh auto;padding:24px;border:1px solid var(--line);border-radius:16px;background:var(--surface)}
+#pairing h1{font-size:22px;margin-top:24px}
+#pairing p,#pairing small{color:var(--muted);margin:10px 0}
+#pairing #pairHost,#pairing #pairStatus{color:var(--teal);overflow-wrap:anywhere}
+#pairing #pairStatus{font-size:17px;font-weight:650;letter-spacing:.03em}
+#pairing input{margin:6px 0 16px;width:100%;font-size:16px}
+.controlBar{display:flex;align-items:center;justify-content:space-between;background:#15332e;color:var(--teal);padding:4px 14px;gap:6px;min-height:40px;font-size:12px}
+.controlBar.lost{background:#382a18;color:#ffd69d}
+.controlBar strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.controlBar button{padding:5px 10px;color:inherit;white-space:nowrap}
+.controlling .files button{overflow-wrap:anywhere}
+.controlling #rail{max-width:92vw}
+@media(max-width:1040px){
+ .controlling #rail{top:102px}
+ .controlling #rail .routes button,.controlling #history button{min-height:40px}
+}
+@media(max-width:680px){
+ .controlling header{height:52px;gap:4px;padding:4px 9px;overflow-x:auto}
+ .controlling header button{flex:none;padding:9px}
+ .controlling #rail{top:92px}
+ .controlling #creator[open]{width:100%;max-width:100%;height:100dvh;max-height:100dvh;inset:0;border:0;border-radius:0}
+ .controlling #creator .makeHeader{flex-wrap:wrap}
+ .controlling .deckControls{flex-wrap:wrap}
+ .controlling #panel{width:min(390px,96vw)}
+ .controlling #content{padding:12px}
+ .controlling .aiMarket .marketTabs{position:static}
+ .controlling input:not([type=checkbox]),.controlling textarea,.controlling select{font-size:16px}
+ .controlling #makeFields{padding:12px}
+ .controlling dialog{overflow-wrap:anywhere}
+ .controlling #center .controls{flex-wrap:wrap}
+ .controlling #center .controls button{min-height:38px}
+ .controlling #center .paperHead{flex-wrap:wrap;gap:3px}
+ .controlling #modeInfo{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+@media(max-width:480px){
+ .controlling .crumb,.controlling #lang span{display:none}
+ .controlling #makeTabs button{min-height:36px}
+ .controlling #center .controls{gap:4px}
+ .controlling #center .controls #timer{font-size:17px}
+ .controlling #center .controls .primary.stop span{display:none}
+}

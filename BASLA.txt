@@ -1,0 +1,29 @@
+Hex Helper 0.12.10 • Apple Silicon • macOS 13.3 ve üzeri
+
+Kurulum
+Disk imajındaki Hex Helper uygulamasını Uygulamalar klasörüne sürükle.
+Önceki oturumları kapat. Eski kayıtların ve modellerin kullanıcı klasöründe kalır.
+Tek dosyalık kurucuyu kullanıyorsan yeni uygulama ~/Applications/Hex Helper.app
+konumunda açılır. Önceki sürüm aynı klasörde tarihli bir adla yedeklenir.
+
+İlk kullanım
+1. Uygulamayı Finder’dan aç. Türkçe için dil düğmesinden TR’yi seç.
+2. AI Market’te Yerel Whisper ve Otomatik seç. Çok dilli Tiny model pakete dahildir.
+3. Mikrofondan kayıt için Mikrofon iznini ver. Dosya aktarmak için bu izin gerekmez.
+4. Bilgisayar sesini dinlemek için Ses kaynağı → Sistem sesi ve macOS · System audio
+   seç. İstendiğinde Sistem Ayarları → Gizlilik ve Güvenlik altında ekran ve sistem
+   sesi kaydına izin ver. Gerekirse uygulamayı kapatıp tekrar aç. Tüm uygulamaların
+   sesi alınabilir. Sistem sesi modunda ekran görüntüsü kaydedilmez.
+5. AI Market → GPU ve motorlar bölümünde GPU testini çalıştır.
+   Metal + Core ML görünürse iki işlem aşaması da başarılıdır. Neural Engine ve CPU
+   arasındaki iş bölümünü macOS seçer.
+6. Alternatif tarayıcı görünümü için ⌥⌘B tuşlarını kullan.
+7. Uzantı kullanıyorsan tarayıcıda eklentiyi yeniden yükle ve video sekmesini yenile.
+
+Kaynak paketi için
+İnternet bağlantısı ve Apple Command Line Tools gerekir. Kurulum penceresi
+açılırsa işlemi tamamlayıp komutu yeniden çalıştır. Homebrew gerekmez.
+Terminal’de kaynak klasöründen bash Build.command --install çalıştır.
+Yalnızca uygulamayı ve DMG'yi üretmek için bash Build.command çalıştır.
+
+Bu sürüm yerel olarak imzalanır. Apple noter onayı yoktur.

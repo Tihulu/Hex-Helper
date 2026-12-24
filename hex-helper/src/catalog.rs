@@ -148,6 +148,9 @@ fn candidates(id:&str,info:&V,budget:u64) -> Vec<V> {
 }
 
 fn memory_budget() -> (u64,&'static str) {
+    if let Some(bytes) = crate::accelerator::unified_bytes() {
+        return ((bytes / 3).min(MAX_SIZE), "unified");
+    }
     // Limit weight size conservatively. KV cache, runtime buffers and other apps need headroom.
     if let Some(smi)=exe("nvidia-smi"){
         if let Ok((0,stdout,_))=command(Command::new(smi).args([

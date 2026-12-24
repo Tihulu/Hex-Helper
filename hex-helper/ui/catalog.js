@@ -140,7 +140,7 @@ function modelDiscoveryPanel(row,chip){
   hits.replaceChildren();
   status(tr("Checking file sizes and checksums…","Dosya boyutları ve sağlama toplamları denetleniyor…"));
   const result=await market("search",{query:query.value.trim(),gib:Number(budget.value),allowSearch:true});
-  const basis={vram:tr("65% of free NVIDIA VRAM","Boş NVIDIA VRAM’in %65’i"),ram:tr("50% of available RAM","Kullanılabilir RAM’in %50’si"),default:tr("Default","Varsayılan"),custom:tr("Your limit","Seçimin")};
+  const basis={unified:tr("One third of total unified memory","Toplam birleşik belleğin üçte biri"),vram:tr("65% of free NVIDIA VRAM","Boş NVIDIA VRAM’in %65’i"),ram:tr("50% of available RAM","Kullanılabilir RAM’in %50’si"),default:tr("Default","Varsayılan"),custom:tr("Your limit","Seçimin")};
   status(basis[result.basis]+" · "+size(result.budget)+(result.failed?" · "+result.failed+tr(" unavailable repositories"," erişilemeyen depo"):""));
   if(!result.groups.length){
    hits.append(el("p",tr("No public single-file GGUF with a verified size and SHA-256 was found. Try a different model name.","Boyut ve SHA-256 bilgisi olan tek dosyalı, herkese açık GGUF bulunamadı. Başka model adı dene.")));return

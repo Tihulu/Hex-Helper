@@ -25,3 +25,17 @@
  .connectionGrid{grid-template-columns:1fr;gap:0}
  .connectionHead{gap:4px}
 }
+.lanChoices{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.lanChoices button{font-size:12px;padding:5px 8px;white-space:normal}
+.lanEndpoint{padding:12px;border:1px solid var(--line);border-radius:11px;margin:10px 0;background:var(--bg)}
+.lanEndpoint strong{color:var(--teal)}
+.lanEndpoint small{color:var(--muted)}
+.lanEndpoint pre{white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.lanEndpoint summary{margin-top:10px}
+.lanChoices button[aria-pressed=true]{color:var(--teal);background:var(--dim);border-color:#447a73}
+.controlInfo{border:1px solid #437f76;border-radius:10px;padding:13px;margin:12px 0;background:#112526}
+.controlInfo strong{color:var(--teal)}
+.controlInfo code{display:block;font:600 24px/1.6 monospace;letter-spacing:.15em;text-align:center;margin:10px 0}
+.controlInfo pre{font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+.controlInfo small{margin-top:12px;display:block;color:var(--muted)}
+#controlNotice{color:#ffd69d;background:#382d20;white-space:nowrap;flex-shrink:0}

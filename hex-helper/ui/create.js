@@ -370,7 +370,7 @@ async function generate(refine=false,forceResearch=false,request=""){
     JSON.stringify(opts)!==JSON.stringify(providerArgs())||maker.busy||!$("creator").open)return;
  const remote=kind in remoteHosts;
  const total=src.source.length+(src.web||[]).reduce((n,x)=>n+x.title.length+x.text.length,0);
- const target=remote?remoteHosts[kind]:"127.0.0.1:"+opts.port;
+ const target=globalThis.HexRemote?location.host:remote?remoteHosts[kind]:"127.0.0.1:"+opts.port;
  if(kind!=="offline"&&!confirm((refine?tr("Send the current draft and cited excerpts for enhancement to ","Mevcut taslak ve alıntılar geliştirilmek üzere şuraya gönderilsin mi?\n"):tr("Send the reviewed text to ","İncelenen metin şuraya gönderilsin mi?\n"))+
    target+" · "+opts.model+"\n"+total+tr(" source characters · "," kaynak karakteri · ")+
    (src.calls+(during?(refine?2:3):0)+(illustrate?1:0)+(visualDesign?Math.ceil((previous?.sections.length||Number(val("makeSize"))||5)/4)+(refine?0:1):0))+tr(" model requests (estimate)\n"," model isteği (tahmini)\n")+saveSourceComments()))return;
@@ -434,6 +434,7 @@ async function stopGeneration(){
 }
 
 function showPanel(name){
+ if(globalThis.HexRemote)$("creator").scrollTop=0;
  if(name!==maker.tab){maker.slideOnly=false;if(["slides","web","brief","report"].includes(name)){maker.scope=null;maker.scopeLost=false}}
  switchEdition(name);
  const d=maker.draft;
@@ -453,7 +454,7 @@ function showPanel(name){
   const bar=el("div",null,"enhanceToolbar");
   controlButton(bar,tr("Refine with cited excerpts","Atıflarla düzenle"),async()=>{maker.intent=maker.output=name; $("makeIntent").value=name;if(name==="slides"||name==="web")$("enhanceVisuals").checked=true;showPanel("source");syncResearch();await generate(true)},"outline");
   controlButton(bar,tr("Research & enhance","Araştır ve zenginleştir"),async()=>{maker.intent=maker.output=name;$("makeIntent").value=name;if(name==="slides"||name==="web")$("enhanceVisuals").checked=true;showPanel("source");$("researchBox").open=true;syncResearch();await generate(true,true)},"outline");
-  body.append(bar);
+  if(!globalThis.HexRemote)body.append(bar);
   if(maker.designReceipt)body.append(el("small",maker.designReceipt,"designReceipt"));
   if(maker.reviewIds?.length){
    const review=el("details",null,"researchReceipt");
@@ -650,7 +651,8 @@ function savePanel(body,d){
  const name=field(box,tr("File name","Dosya adı"),memo.name??d.title);
  const folder=field(box,tr("Destination","Hedef klasör"),memo.folder??(maker.folder||folderOfSession()));
  name.oninput=()=>memo.name=name.value;folder.oninput=()=>memo.folder=folder.value;cb.checked=!!memo.append;cb.onchange=()=>memo.append=cb.checked;
- controlButton(box,tr("Browse folders","Klasör seç"),()=>choose("directory",folder.value,p=>memo.folder=folder.value=p),"outline");
+ if(globalThis.HexRemote)folder.parentElement.hidden=true;
+ else controlButton(box,tr("Browse folders","Klasör seç"),()=>choose("directory",folder.value,p=>memo.folder=folder.value=p),"outline");
  const hint=el("p",null,"fineprint");box.append(hint);
  const update=()=>{
   maker.output=kind.value;
@@ -676,14 +678,23 @@ function savePanel(body,d){
   try{
    const r=await api("publish-file",{draft:d,format:kind.value,theme:theme.value,name:name.value,
                 folder:folder.value,evidence:!append.hidden&&cb.checked});
-   maker.folder=folder.value;maker.files.unshift(r.path);makeStatus(tr("Saved · ","Kaydedildi · ")+r.path);renderFiles()
+   maker.folder=folder.value;maker.files.unshift(r.path);makeStatus((globalThis.HexRemote?tr("Download requested · ","İndirme istendi · "):tr("Saved · ","Kaydedildi · "))+r.path);renderFiles()
   }finally{save.disabled=false}
  },"primary full");
+ if(globalThis.HexControl){
+  save.textContent=tr("Save on computer","Bilgisayara kaydet");
+  const download=controlButton(box,tr("Download here","Bu cihaza indir"),async()=>{
+   download.disabled=true;
+   try{await HexControl.download({draft:d,format:kind.value,theme:theme.value,name:name.value,evidence:!append.hidden&&cb.checked})}
+   finally{download.disabled=false}
+  },"outline full")
+ }
  const files=el("div",null,"savedFiles");box.append(files);
  function renderFiles(){
   files.replaceChildren();
   for(const path of maker.files){
-   controlButton(files,"↗   "+path,()=>api("open",{folder:path.slice(0,path.lastIndexOf("/"))||"/"}),"")
+   if(globalThis.HexRemote)files.append(el("small",path));
+   else controlButton(files,"↗   "+path,()=>api("open",{folder:path.slice(0,path.lastIndexOf("/"))||"/"}),"")
   }
  }
  renderFiles();body.append(box)

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-//! Opt-in text studio for a trusted private network. This listener never
-//! routes to the desktop dispatcher. HTTP is not encrypted. Stop the listener
-//! to revoke the session and discard its in-memory job.
+//! Two exclusive modes. HTTP studio requests stay in the document sandbox.
+//! HTTPS control requires a fresh pairing authorized by the local desktop.
 use crate::{common::*, documents, providers::Hub, studio};
 use std::net::{IpAddr, Ipv4Addr, SocketAddrV4, TcpListener, TcpStream, UdpSocket};
 
@@ -10,7 +9,48 @@ const MAX_CONNECTIONS: usize = 8;
 const TIMEOUT: Duration = Duration::from_secs(12);
 
 fn private_ip(ip: Ipv4Addr) -> bool {
-    ip.is_private() || ip.is_loopback()
+    ip.is_private() || ip.is_loopback() || shared(ip)
+}
+
+// RFC 6598 includes Tailscale IPv4. An address alone does not establish
+// tailnet membership. Require an explicit bind and the same bearer as LAN.
+fn shared(ip: Ipv4Addr) -> bool {
+    matches!(ip.octets(), [100, 64..=127, _, _])
+}
+
+fn addresses() -> Vec<String> {
+    let mut list = vec![suggested_address()];
+    #[cfg(unix)]
+    unsafe {
+        // getifaddrs owns the linked list until freeifaddrs. Only inspect
+        // live IPv4 entries and copy out the network-order bytes.
+        let mut first = std::ptr::null_mut();
+        if libc::getifaddrs(&mut first) == 0 && !first.is_null() {
+            let mut cursor = first;
+            while let Some(ifa) = cursor.as_ref() {
+                cursor = ifa.ifa_next;
+                if ifa.ifa_flags & libc::IFF_UP as u32 == 0 || ifa.ifa_addr.is_null()
+                    || (*ifa.ifa_addr).sa_family as i32 != libc::AF_INET { continue }
+                let addr = &*ifa.ifa_addr.cast::<libc::sockaddr_in>();
+                let ip = Ipv4Addr::from(addr.sin_addr.s_addr.to_ne_bytes());
+                if private_ip(ip) && !ip.is_loopback() { list.push(ip.to_string()) }
+            }
+            libc::freeifaddrs(first);
+        }
+    }
+    // A route lookup also works on hosts without getifaddrs.
+    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+        if let Ok(addr) = sock.connect("100.100.100.100:9").and_then(|_| sock.local_addr()) {
+            if let IpAddr::V4(ip) = addr.ip() {
+                if shared(ip) { list.push(ip.to_string()) }
+            }
+        }
+    }
+    list.push("127.0.0.1".into());
+    let mut seen = std::collections::HashSet::new();
+    list.retain(|ip| seen.insert(ip.clone()));
+    list.sort_by_key(|s| s.starts_with("127."));
+    list
 }
 
 // Select the source address the OS would use. UDP connect sets the destination
@@ -22,7 +62,7 @@ pub fn suggested_address() -> String {
     });
     if let Ok(addr) = candidate {
         if let IpAddr::V4(ip) = addr.ip() {
-            if private_ip(ip) { return ip.to_string() }
+            if ip.is_private() { return ip.to_string() }
         }
     }
     Ipv4Addr::LOCALHOST.to_string()
@@ -30,6 +70,7 @@ pub fn suggested_address() -> String {
 
 struct Config {
     addr: SocketAddrV4,
+    also: Option<SocketAddrV4>,
     model: String,
     model_port: u16,
 }
@@ -37,16 +78,24 @@ struct Config {
 impl Config {
     fn parse(a: &V) -> Result<Self> {
         let ip: Ipv4Addr = a.req("address")?.parse().context("Enter a private IPv4 address")?;
-        ensure!(private_ip(ip), "Choose a private LAN or loopback address");
+        ensure!(private_ip(ip), "Choose a LAN, Tailscale or loopback IPv4 address");
         let p = port(a)?;
         ensure!(p >= 1024, "Choose a port from 1024 to 65535");
+        let also = match a.s("also").trim() {
+            "" => None,
+            value => {
+                let other: Ipv4Addr = value.parse().context("Enter a second private IPv4 address")?;
+                ensure!(private_ip(other) && other != ip, "Choose two different private addresses");
+                Some(SocketAddrV4::new(other, p))
+            }
+        };
         let model = a.s("model").trim();
         let mp = a.n("modelPort");
         ensure!(model.len() < 300 && !model.chars().any(char::is_control), "Invalid local model ID");
         ensure!((model.is_empty() && mp == 0) ||
             (!model.is_empty() && (1024..=65535).contains(&mp) && mp != p as i64),
             "Set a local model and a different model port, or leave both empty");
-        Ok(Self { addr: SocketAddrV4::new(ip,p), model: model.to_owned(), model_port: mp as u16 })
+        Ok(Self { addr: SocketAddrV4::new(ip,p), also, model: model.to_owned(), model_port: mp as u16 })
     }
 
     fn job_args(&self, mut a: V) -> Result<V> {
@@ -56,7 +105,7 @@ impl Config {
         fields.retain(|name,_| matches!(name.as_str(),
             "provider" | "source" | "title" | "lang" | "size" | "mode" | "output" |
             "theme" | "guidance" | "editRequest" | "enhancements" | "visualDesign" |
-            "designSlides" | "designWeb" | "finishDeck" | "allowFullScript" | "refine" | "mask" | "targetSection" | "lockTheme"));
+            "designSlides" | "designWeb" | "finishDeck" | "allowFullScript" | "refine" | "mask" | "targetSection" | "lockTheme" | "slideScope" | "pointOffset" | "pointCount" | "web"));
         let local = match a.s("provider") {
             "offline" => false,
             "local" if !self.model.is_empty() => true,
@@ -89,6 +138,8 @@ struct Running {
 
 struct Session {
     config: Config,
+    control: Option<crate::control::Control>,
+    service: std::sync::Weak<crate::server::Service>,
     secret: String,
     hub: Arc<Hub>,
     queue: Arc<studio::Queue>,
@@ -96,6 +147,7 @@ struct Session {
     // it until collected. Abandoned jobs time out without writing any files.
     ticket: Mutex<Option<(String, Instant)>>,
     stopped: AtomicBool,
+    visits: Mutex<[(Option<Instant>, Option<Instant>); 2]>,
 }
 
 impl Running {
@@ -115,18 +167,42 @@ impl Drop for Lan {
 impl Lan {
     pub fn running(&self) -> bool { self.0.lock().unwrap().is_some() }
 
-    pub fn start(&self, a: &V, hub: Arc<Hub>) -> Result<V> {
+    pub fn control_state(&self) -> V {
+        self.0.lock().unwrap().as_ref().and_then(|r|r.session.control.as_ref())
+            .map(|c|c.status()["state"].clone()).unwrap_or(V::Null)
+    }
+
+    pub fn controller_live(&self) -> bool {
+        self.0.lock().unwrap().as_ref().and_then(|r|r.session.control.as_ref()).is_some_and(|c|c.live())
+    }
+
+    pub fn approve(&self,code:&str) -> Result<V> {
+        self.0.lock().unwrap().as_ref().and_then(|r|r.session.control.as_ref())
+            .context("Start full control first")?.approve(code)?;
+        Ok(self.status())
+    }
+
+    pub fn start(&self, a: &V, hub: Arc<Hub>, service: std::sync::Weak<crate::server::Service>) -> Result<V> {
         let mut lock = self.0.lock().unwrap();
         ensure!(lock.is_none(), "Stop the LAN studio before changing its settings");
         let config = Config::parse(a)?;
-        let tcp = TcpListener::bind(config.addr).context("Cannot listen on this address and port")?;
-        tcp.set_nonblocking(true)?;
+        let mut sockets = Vec::new();
+        for addr in std::iter::once(config.addr).chain(config.also) {
+            let tcp = TcpListener::bind(addr).map_err(|e| anyhow!("Cannot listen on {addr} ({e})"))?;
+            tcp.set_nonblocking(true)?;
+            sockets.push(tcp);
+        }
+        let control=if a.yes("fullControl") {
+            ensure!(config.model.is_empty(),"Choose models inside full control");
+            let ips=std::iter::once(config.addr).chain(config.also).map(|a|a.ip().to_string()).collect::<Vec<_>>();
+            Some(crate::control::Control::new(&ips)?)
+        } else { None };
         let session = Arc::new(Session {
-            config, secret: token(), hub, queue: Arc::new(studio::Queue::default()),
+            config, control, service, visits: Mutex::default(), secret: token(), hub, queue: Arc::new(studio::Queue::default()),
             ticket: Mutex::default(), stopped: AtomicBool::new(false),
         });
         let worker = session.clone();
-        let listener = thread::Builder::new().name("hex-lan".into()).spawn(move || worker.listen(tcp))?;
+        let listener = thread::Builder::new().name("hex-lan".into()).spawn(move || worker.listen(sockets))?;
         *lock = Some(Running { session, listener });
         drop(lock);
         Ok(self.status())
@@ -134,13 +210,25 @@ impl Lan {
 
     pub fn status(&self) -> V {
         let lock = self.0.lock().unwrap();
-        let mut addresses = vec![suggested_address()];
-        if addresses[0] != "127.0.0.1" { addresses.push("127.0.0.1".into()) }
+        let mut addresses = addresses();
         let Some(r) = lock.as_ref() else { return json!({"running":false, "addresses":addresses}) };
         let s = &r.session;
         let c = &s.config;
-        if !addresses.contains(&c.addr.ip().to_string()) { addresses.push(c.addr.ip().to_string()); }
-        json!({"running":true, "url":format!("http://{}/#{}",c.addr,s.secret),
+        let control=s.control.as_ref().map(|c|c.status()).unwrap_or(V::Null);
+        let visits = s.visits.lock().unwrap();
+        let links: Vec<_> = std::iter::once(c.addr).chain(c.also).enumerate().map(|(i,addr)| {
+            let ip = addr.ip().to_string();
+            if !addresses.contains(&ip) { addresses.push(ip.clone()) }
+            let url=match &s.control {
+                Some(tls) if control["state"]=="inviting" => format!("https://{addr}/#{}",tls.invite()),
+                Some(_) => String::new(),
+                None => format!("http://{addr}/#{}",s.secret),
+            };
+            json!({"address":ip,"url":url,
+                "opened":visits[i].0.map(|t|t.elapsed().as_secs()),
+                "authorized":visits[i].1.map(|t|t.elapsed().as_secs())})
+        }).collect();
+        json!({"running":true, "control":control, "url":links[0]["url"], "links":links,
             "address":c.addr.ip().to_string(), "addresses":addresses, "port":c.addr.port(),
             "model":c.model, "modelPort":c.model_port, "busy":s.queue.active()})
     }
@@ -168,6 +256,7 @@ impl Session {
         ensure!(!self.stopped.load(SeqCst), "Session closed");
         match path {
             "/api/status" => Ok(json!({"version":VERSION, "model":self.config.model, "busy":self.ticket.lock().unwrap().is_some()})),
+            "/api/prepare" => studio::prepare(&a),
             "/api/draft" => crate::studio::validate(&a["draft"]),
             "/api/compose" => {
                 let args = self.config.job_args(a)?;
@@ -195,48 +284,104 @@ impl Session {
         }
     }
 
-    fn listen(self: Arc<Self>, tcp: TcpListener) {
+    fn listen(self: Arc<Self>, sockets: Vec<TcpListener>) {
         let mut workers = Vec::<thread::JoinHandle<()>>::new();
         while !self.stopped.load(SeqCst) {
             self.clear_job(false);
             workers.retain(|w| !w.is_finished());
-            match tcp.accept() {
-                Ok((stream,peer)) => {
-                    if !matches!(peer.ip(),IpAddr::V4(ip) if private_ip(ip))
-                        || workers.len() >= MAX_CONNECTIONS { continue }
-                    let session = self.clone();
-                    if let Ok(handle) = thread::Builder::new().spawn(move || {
-                        let _ = session.handle(stream);
-                    }) { workers.push(handle) }
-                }
-                Err(_) => thread::sleep(Duration::from_millis(25)),
+            let mut idle = true;
+            for (index,tcp) in sockets.iter().enumerate() {
+                let Ok((stream,peer)) = tcp.accept() else { continue };
+                if !matches!(peer.ip(),IpAddr::V4(ip) if private_ip(ip))
+                    || workers.len() >= MAX_CONNECTIONS { continue }
+                idle = false;
+                let session = self.clone();
+                if let Ok(handle) = thread::Builder::new().spawn(move || {
+                    let _ = session.handle(index, stream);
+                }) { workers.push(handle) }
             }
+            if idle { thread::sleep(Duration::from_millis(15)) }
         }
     }
 
-    fn handle(&self, mut stream: TcpStream) -> io::Result<()> {
+    fn handle(&self, index: usize, stream: TcpStream) -> io::Result<()> {
         stream.set_read_timeout(Some(Duration::from_secs(4)))?;
         stream.set_write_timeout(Some(Duration::from_secs(4)))?;
-        let nonce = hex_id(16);
-        let mut kind = "application/json";
-        let (code, body) = match read_request(&stream, &self.config.addr.to_string(), &self.secret) {
-            Ok((_,None)) => {
-                kind = "text/html";
-                (200, include_str!("../ui/lan.html")
-                    .replace("@@VISUAL_CSS@@", include_str!("../ui/visual.css"))
-                    .replace("@@VISUAL_JS@@", include_str!("../ui/visual.js"))
-                    .replace("HEX_NONCE",&nonce))
+        let host=stream.local_addr()?.to_string();
+        let peer=stream.peer_addr()?.ip();
+        if let Some(ctrl)=&self.control {
+            let conn=rustls::ServerConnection::new(ctrl.tls.clone()).map_err(io::Error::other)?;
+            let mut socket=rustls::StreamOwned::new(conn,stream);
+            self.respond(index, &mut socket, host, peer)?;
+            socket.conn.send_close_notify();
+            socket.flush()?;
+            // A denied POST can have unread TLS records in flight. Finish the
+            // write side before draining them so close cannot reset the reply.
+            let _=socket.sock.shutdown(std::net::Shutdown::Write);
+            let _=socket.sock.set_read_timeout(Some(Duration::from_millis(150)));
+            let _=socket.sock.read(&mut [0u8;16384]);
+            Ok(())
+        } else {
+            self.respond(index, stream, host, peer)
+        }
+    }
+
+    fn respond(&self,index:usize,mut stream:impl Read+Write,host:String,peer:IpAddr)->io::Result<()> {
+        let mut kind="application/json";
+        let full=self.control.is_some();
+        // Browser pre-connect sockets may predate the invitation exchange.
+        let mut secret=String::new();
+        let request=read_request(&mut stream,&host,full,|auth|{
+            secret=self.control.as_ref().map(|c|c.credential()).unwrap_or_else(||self.secret.clone());
+            matches_secret(&secret,auth)
+        });
+        let (code,body)=match request {
+            Ok((path,None)) => {
+                let (asset, mime) = crate::server::static_file(&path).unwrap();
+                kind = mime;
+                let content = match path.as_str() {
+                    "/" => {
+                        self.visits.lock().unwrap()[index].0 = Some(Instant::now());
+                        let page=asset.replace("<body>",include_str!("../ui/lan.html"));
+                        if full { page.replace("<body class=\"remote\">","<body class=\"controlLogin\">") } else { page }
+                    }
+                    "/desktop.js" if full => format!("{}\n;\n{asset}",include_str!("../ui/control.js")),
+                    "/desktop.css" if full => format!("{asset}\n{}",include_str!("../ui/control.css")),
+                    "/desktop.js" => format!("{}\n;\n{asset}",include_str!("../ui/remote.js")),
+                    "/desktop.css" => format!("{asset}\n{}",include_str!("../ui/remote.css")),
+                    _ => asset.to_owned(),
+                };
+                (200,content)
             }
-            Ok((path,Some(a))) => match self.dispatch(&path, a) {
-                Ok(v) => (200,v.to_string()),
-                Err(e) => (400,json!({"error":plain(&e.to_string(),350)}).to_string()),
+            Ok((path,Some(a))) => {
+                let result = if let Some(ctrl)=&self.control {
+                    let op=&path[5..];
+                    match ctrl.authorize(op,&secret,peer) {
+                        Ok(Some(v))=>Ok(v),
+                        Ok(None) if !self.stopped.load(SeqCst)=>{
+                            self.visits.lock().unwrap()[index].1=Some(Instant::now());
+                            self.service.upgrade().context("Engine closed").and_then(|s|s.controller(op,a))
+                        }
+                        _=>Err(anyhow!("Pairing expired or not approved")),
+                    }
+                } else {
+                    self.visits.lock().unwrap()[index].1=Some(Instant::now());
+                    self.dispatch(&path,a)
+                };
+                match result {
+                    Ok(v) => (200,v.to_string()),
+                    Err(e) => (400,json!({"error":plain(&e.to_string(),350)}).to_string()),
+                }
             },
             Err((code, message)) => (code,json!({"error":message}).to_string()),
         };
         if self.stopped.load(SeqCst) { return Ok(()) }
         let reason = match code { 200=>"OK",403=>"Forbidden",413=>"Payload Too Large",_=>"Bad Request" };
-        write!(stream, "HTTP/1.1 {code} {reason}\r\nConnection: close\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\nContent-Security-Policy: default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n", body.len())?;
-        stream.write_all(body.as_bytes())
+        let message=format!("HTTP/1.1 {code} {reason}\r\nConnection: close\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nReferrer-Policy: same-origin\r\nX-Content-Type-Options: nosniff\r\nCross-Origin-Resource-Policy: same-origin\r\nContent-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n\r\n", body.len());
+        let mut bytes=message.into_bytes();
+        bytes.extend_from_slice(body.as_bytes());
+        stream.write_all(&bytes)?;
+        stream.flush()
     }
 }
 
@@ -248,7 +393,11 @@ const BAD: Invalid = (400,"Malformed request");
 const DENIED: Invalid = (403,"Open the current private link from the host");
 const LARGE: Invalid = (413,"Request too large");
 
-fn read_request(mut input: impl Read, host: &str, secret: &str)
+fn matches_secret(secret:&str,auth:&str)->bool {
+    secret.len()==auth.len() && secret.bytes().zip(auth.bytes()).fold(0u8, |d,(a,b)| d|(a^b))==0
+}
+
+fn read_request(mut input: impl Read, host: &str, full: bool, check:impl FnOnce(&str)->bool)
     -> std::result::Result<(String, Option<V>), Invalid>
 {
     let start = Instant::now();
@@ -281,15 +430,20 @@ fn read_request(mut input: impl Read, host: &str, secret: &str)
         }
     }
     let get = |name:&str| headers.get(name).copied();
-    let origin = format!("http://{host}");
+    let origin = format!("{}://{host}",if full {"https"} else {"http"});
     if get("host") != Some(host) || get("origin").is_some_and(|o|o!=origin)
         || get("transfer-encoding").is_some() || get("expect").is_some() { return Err(DENIED) }
-    if method=="GET" && path=="/" { return Ok((path,None)) }
+    if method=="GET" && (matches!(path.as_str(), "/"|"/desktop.js"|"/desktop.css"|"/icon.svg")
+        || full && matches!(path.as_str(),"/style.css"|"/appearance.css")) { return Ok((path,None)) }
     let auth = get("authorization").and_then(|a|a.strip_prefix("Bearer ")).ok_or(DENIED)?;
-    if method!="POST" || !matches!(path.as_str(),"/api/status"|"/api/draft"|"/api/compose"|"/api/production"|"/api/download")
+    let allowed=if full {
+        path.starts_with("/api/") && path.len()<=50 && path[5..].bytes().all(|b|b.is_ascii_lowercase()||b==b'-')
+            && !path.starts_with("/api/lan-") && !matches!(path.as_str(),"/api/window"|"/api/toggle")
+    } else { matches!(path.as_str(),"/api/status"|"/api/prepare"|"/api/draft"|"/api/compose"|"/api/production"|"/api/download") };
+    if method!="POST" || !allowed
         || get("origin")!=Some(origin.as_str())
         || get("content-type").and_then(|s|s.split(';').next())!=Some("application/json")
-        || secret.len()!=auth.len() || secret.bytes().zip(auth.bytes()).fold(0u8, |d,(a,b)| d|(a^b))!=0
+        || !check(auth)
     { return Err(DENIED) }
     let len = get("content-length").and_then(|s|s.parse::<usize>().ok()).ok_or(BAD)?;
     if len > MAX_BODY { return Err(LARGE) }
@@ -300,7 +454,9 @@ fn read_request(mut input: impl Read, host: &str, secret: &str)
         buf.extend_from_slice(&chunk[..n]);
     }
     if buf.len() != end+len { return Err(BAD) }
-    Ok((path,Some(serde_json::from_slice(&buf[end..]).map_err(|_|BAD)?)))
+    let request:V=serde_json::from_slice(&buf[end..]).map_err(|_|BAD)?;
+    if full && !request.is_object() { return Err(BAD) }
+    Ok((path,Some(request)))
 }
 
 #[cfg(test)]
@@ -311,12 +467,14 @@ mod tests {
 
     #[test]
     fn only_a_specific_nonpublic_address_and_valid_ports() {
+        let multi = json!({"address":"192.168.10.10","also":"100.80.1.2","port":8123});
+        assert_eq!(Config::parse(&multi).unwrap().also.unwrap().to_string(),"100.80.1.2:8123");
         let mut a = json!({"port":8123});
-        for ip in ["127.0.0.1","10.0.0.1","172.16.0.1","192.168.10.10"] {
+        for ip in ["127.0.0.1","10.0.0.1","172.16.0.1","192.168.10.10","100.64.0.1","100.127.255.254"] {
             a["address"] = json!(ip);
             assert!(Config::parse(&a).is_ok());
         }
-        for ip in ["0.0.0.0","localhost","172.32.0.1","8.8.8.8","169.254.1.1","::1"] {
+        for ip in ["0.0.0.0","localhost","172.32.0.1","8.8.8.8","169.254.1.1","::1","100.63.255.255","100.128.0.1"] {
             a["address"] = json!(ip);
             assert!(Config::parse(&a).is_err());
         }
@@ -356,7 +514,7 @@ mod tests {
     #[test]
     fn require_exact_browser_origin_and_token_for_all_lan_operations() {
         let post = format!("POST /api/status HTTP/1.1\r\nHost: {HOST}\r\nOrigin: http://{HOST}\r\nAuthorization: Bearer {KEY}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}");
-        let parse = |s: &str| read_request(s.as_bytes(),HOST,KEY);
+        let parse = |s: &str| read_request(s.as_bytes(),HOST,false,|auth|matches_secret(KEY,auth));
         assert_eq!(parse(&post).unwrap().1,Some(json!({})));
         assert_eq!(parse(&format!("GET / HTTP/1.1\r\nHost: {HOST}\r\n\r\n")).unwrap().1,None);
         for malformed in [

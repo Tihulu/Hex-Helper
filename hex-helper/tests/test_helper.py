@@ -180,6 +180,170 @@ class Suite(unittest.TestCase):
         finally:
             c.close()
 
+    def test_remote_studio_binds_two_addresses_and_isolates_desktop(self):
+        import socket, base64, io, zipfile
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port=sock.getsockname()[1]
+        args=dict(address="127.0.0.1",also="127.0.0.2",port=port)
+        self.api("lan-start",expected=400,**dict(args,also="0.0.0.0"))
+        self.api("lan-start",expected=400,**dict(args,also=args["address"]))
+        with socket.socket() as occupied:
+            occupied.bind((args["also"],port))
+            occupied.listen()
+            self.api("lan-start",expected=400,**args)
+            self.assertFalse(self.api("lan-status")["running"])
+        links=self.cli_run("serve","--address",args["address"],"--also",args["also"],"--port",str(port)).splitlines()
+        self.assertEqual(len(links),2)
+        self.assertEqual(self.cli_run("serve","--status").splitlines(),links)
+        key=links[0].split("#")[1]
+        self.assertNotEqual(key,self.conn["token"])
+        def send(i,path,data=None,status=200,**override):
+            host=links[i].split("/")[2]
+            client=http.client.HTTPConnection(host,timeout=5)
+            headers={"Authorization":"Bearer "+key,"Origin":"http://"+host,"Content-Type":"application/json"} if data is not None else {}
+            headers.update(override)
+            try:
+                client.request("GET" if data is None else "POST",path,None if data is None else json.dumps(data),headers)
+                r=client.getresponse()
+                payload=r.read().decode()
+                self.assertEqual(r.status,status,payload[:120])
+                if data is None:
+                    self.assertNotIn(key,payload)
+                    self.assertIn("no-store",r.getheader("Cache-Control"))
+                    return payload
+                return json.loads(payload)
+            finally:
+                client.close()
+        self.assertIn('id="creator"',send(0,"/"))
+        self.assertIn("HexRemote.init",send(1,"/desktop.js"))
+        self.assertIn(".remote #creator",send(0,"/desktop.css"))
+        self.assertIn("svg",send(1,"/icon.svg"))
+        send(0,"/app.js",status=403)
+        send(1,"/api/setup",{},403)
+        send(1,"/api/status",{},403,Authorization="Bearer "+self.conn["token"])
+        send(1,"/api/status",{},403,Origin=links[0].split("/#")[0])
+        send(1,"/api/status",{},403,Host=links[0].split("/")[2])
+        self.assertIn("version",send(1,"/api/status",{}))
+        stats=self.api("lan-status")["links"]
+        self.assertIsNotNone(stats[0]["opened"])
+        self.assertIsNone(stats[0]["authorized"])
+        self.assertIsNotNone(stats[1]["authorized"])
+        draft=send(0,"/api/prepare",dict(source="Measure the echo. Compare results. Repeat the test.",output="slides"))
+        ticket=send(0,"/api/compose",dict(draft,provider="offline",size=5,mode="general",lang="en"))
+        for _ in range(60):
+            result=send(1,"/api/production",dict(ticket,retain=True))
+            if result["state"]!="running":break
+            time.sleep(.025)
+        self.assertEqual(result["state"],"ready",result)
+        self.assertEqual(result,send(0,"/api/production",ticket))
+        ppt=send(1,"/api/download",dict(draft=result["draft"],format="slides",theme="ink"))
+        with zipfile.ZipFile(io.BytesIO(base64.b64decode(ppt["data"]))) as f:
+            self.assertIsNone(f.testzip())
+            self.assertIn("ppt/slides/slide2.xml",f.namelist())
+        self.api("lan-stop")
+        for ip in [args["address"],args["also"]]:
+            with socket.socket() as sock:
+                sock.settimeout(1)
+                self.assertNotEqual(sock.connect_ex((ip,port)),0)
+        self.api("lan-start",**args)
+        send(0,"/api/status",{},403)
+        self.api("lan-stop")
+
+    @unittest.skipUnless(shutil.which("openssl"),"OpenSSL needed for an ephemeral certificate")
+    def test_https_control_needs_local_approval_and_revokes(self):
+        import hashlib,socket,ssl
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port=sock.getsockname()[1]
+        args=dict(address="127.0.0.1",port=port,fullControl=True)
+        state=self.api("lan-start",**args)
+        authority=f"127.0.0.1:{port}"
+        origin="https://"+authority
+        self.assertTrue(state["url"].startswith(origin+"/#"))
+        invite=state["url"].split("#")[1]
+        def send(path,key="",expected=200,data=None,**extra):
+            # The pinned fingerprint comes from the independent local engine.
+            context=ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.check_hostname=False
+            context.verify_mode=ssl.CERT_NONE
+            client=http.client.HTTPSConnection(authority,context=context,timeout=8)
+            try:
+                client.connect()
+                cert=client.sock.getpeercert(binary_form=True)
+                self.assertEqual(hashlib.sha256(cert).digest().hex(":").upper(),state["control"]["fingerprint"])
+                if key:
+                    client.request("POST","/api/"+path,json.dumps(data or {}),{
+                        "Authorization":"Bearer "+key,"Content-Type":"application/json","Origin":origin,**extra})
+                else:
+                    client.request("GET",path)
+                response=client.getresponse()
+                result=response.read().decode()
+                self.assertEqual(response.status,expected,(path,result[:120]))
+                return json.loads(result) if key else result
+            finally:
+                client.close()
+        self.assertIn("controlLogin",send("/"))
+        self.assertIn("globalThis.HexControl=",send("/desktop.js"))
+        self.assertNotIn(invite,send("/desktop.js"))
+        self.assertNotIn("globalThis.HexRemote=",send("/desktop.js"))
+        send("setup",invite,400)
+        send("pair",invite,403,Origin="http://"+authority)
+        send("pair",self.conn["token"],403)
+        pair=send("pair",invite)
+        key=pair["key"]
+        self.assertNotEqual(key,invite)
+        send("pair",invite,403)
+        send("setup",key,400)
+        send("start",key,400)
+        send("lan-approve",key,403,dict(code=pair["code"]))
+        self.assertFalse(send("paired",key)["approved"])
+        self.api("lan-approve",400,code="wrong")
+        pending=self.api("lan-status")
+        self.assertEqual(pending["control"]["code"],pair["code"])
+        self.assertNotIn(key,json.dumps(pending))
+        self.assertNotIn(invite,json.dumps(pending))
+        self.cli_run("serve","--approve",pair["code"])
+        self.assertTrue(send("paired",key)["approved"])
+        self.assertEqual(send("setup",key)["home"],str(self.root))
+        send("lan-status",key,403)
+        send("lan-stop",key,403)
+        send("lan-start",key,403)
+        send("window",key,403)
+        send("setup",key,403,Host="wrong.example")
+        self.assertTrue(send("choose",key)["fallback"])
+        self.assertIn("items",send("browse",key))
+        self.assertIn("devices",send("devices",key))
+        self.assertIn("settings",send("setup",key))
+        self.assertIn("accounts",send("connections",key))
+        self.assertIn("media",send("media",key))
+        self.assertIn("cameras",send("meeting-devices",key))
+        self.assertIn("text",send("ai-guide",key))
+        self.assertEqual(send("preferences",key,data={"settings":{"ui":"tr"}})["ui"],"tr")
+        self.assertEqual(self.api("setup")["settings"]["ui"],"tr")
+        sid=send("start",key)["id"]
+        self.assertEqual(self.await_state("recording")["owner"],"controller")
+        self.wait_for_audio()
+        send("mark",key,data={"label":"Phone"})
+        send("pause",key)
+        self.await_state("paused")
+        send("resume",key)
+        self.await_state("recording")
+        send("stop",key)
+        self.await_state("done")
+        self.assertEqual(send("list",key)[0]["id"],sid)
+        self.assertTrue(any(row["kind"]=="mark" for row in send("read",key,data={"id":sid})["rows"]))
+        send("start",key)
+        self.await_state("recording")
+        send("disconnect",key)
+        self.await_state("done")
+        send("setup",key,403)
+        send("pair",invite,403)
+        self.api("lan-stop")
+        state=self.api("lan-start",**args)
+        send("setup",key,403)
+        self.api("lan-stop")
+
     def await_state(self,*values,draft=False):
         for _ in range(150):
             state=self.api("status")
@@ -547,7 +711,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.12.6")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.12.10")
         current=self.root/"data/jarvis/hex-helper/current"
         self.assertIn(str(app),(current/"Hex-Helper-MCP.md").read_text())
         self.assertEqual(json.loads((current/"opencode-v2.json").read_text())["mcp"]["servers"]["hex-helper"]["command"],[str(app),"mcp"])
@@ -949,7 +1113,7 @@ for line in sys.stdin:
                    input="Never send",env=self.env,text=True,check=True,capture_output=True,timeout=20)
 
     def test_ui_contract(self):
-        html=(ROOT/"ui/index.html").read_text()
+        html=(ROOT/"ui/index.html").read_text().replace("<body>",(ROOT/"ui/lan.html").read_text())
         js="\n".join(f.read_text() for f in (ROOT/"ui").glob("*.js"))
         ids=re.findall(' id="([^"]+)"',html)
         self.assertEqual(len(set(ids)),len(ids))
@@ -1075,7 +1239,7 @@ with wave.open(sys.argv[2]) as w:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.12.6")
+        self.assertEqual(hello["version"],"0.12.10")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)
@@ -1565,7 +1729,7 @@ Path(a[a.index("-of")+1]+".txt").write_text("Good morning" if "--translate" in a
         cli.write_text("""#!/usr/bin/env python3
 import sys,pathlib
 assert "-ng" not in sys.argv
-print("whisper_backend_init_gpu: using Metal backend",file=sys.stderr)
+print("whisper_backend_init_gpu: using MTL0 backend",file=sys.stderr)
 pathlib.Path(sys.argv[sys.argv.index("-of")+1]+".txt").write_text("test")
 """)
         cli.chmod(0o700)

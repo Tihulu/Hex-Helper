@@ -76,7 +76,11 @@ pub fn repair(root: &Path, packages: &[&str], imports: &str, timeout: u64) -> Re
 }
 
 fn create_private(root: &Path, packages: &[&str], imports: &str, timeout: u64) -> Result<()> {
-    let initial=exe("python3").or_else(||exe("python")).context("Install Python 3 (with venv) first")?;
+    let initial = exe("python3").or_else(|| exe("python")).context(if cfg!(target_os = "macos") {
+        "This optional translation engine needs Python 3.12 with venv from python.org or Homebrew."
+    } else {
+        "Install Python 3 (with venv) first"
+    })?;
     let version=command(Command::new(&initial).args(["-I","-c","import sys;print(sys.version_info.minor)"]),10,None).ok().and_then(|(_,out,_)|out.trim().parse::<u32>().ok());
     let system=if version.is_some_and(|v|!(10..=12).contains(&v)) {
         ["python3.12","python3.11","python3.10"].into_iter().find_map(exe).or_else(||["/usr/bin/python3.12","/usr/bin/python3.11","/usr/bin/python3.10"].into_iter().map(PathBuf::from).find(|p|executable(p))).unwrap_or(initial)

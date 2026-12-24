@@ -55,9 +55,46 @@ pub fn rows(c: &Connection, sql: &str, p: impl rusqlite::Params) -> Result<Vec<V
     }
     Ok(result)
 }
+// A selection from an earlier bundle points into the old app (or the disk
+// image). Migrate just the shipped model. User-selected files stay untouched.
+fn mac_starter_model(old: &Path, contents: &Path) -> Option<PathBuf> {
+    let tail = Path::new("models/ggml-tiny-q5_1.bin");
+    if !old.is_absolute()
+        || !(old.ends_with(Path::new("Contents/MacOS").join(tail))
+            || old.ends_with(Path::new("Contents/Resources").join(tail)))
+    {
+        return None;
+    }
+    let app = old.ancestors().nth(4)?;
+    if app.extension()? != "app" || !app.file_stem()?.to_str()?.starts_with("Hex Helper") {
+        return None;
+    }
+    let current = contents.join("Resources").join(tail);
+    (current != old).then_some(current)
+}
+#[test]
+#[cfg(unix)]
+fn only_relocate_packaged_whisper() {
+    let contents = Path::new("/Applications/Hex Helper.app/Contents");
+    let model = contents.join("Resources/models/ggml-tiny-q5_1.bin");
+    for sub in ["MacOS", "Resources"] {
+        let old = PathBuf::from("/Volumes/Installer/Hex Helper.app/Contents")
+            .join(sub)
+            .join("models/ggml-tiny-q5_1.bin");
+        assert_eq!(mac_starter_model(&old, contents), Some(model.clone()));
+    }
+    for old in [
+        model.as_path(),
+        Path::new("/Users/test/models/ggml-tiny-q5_1.bin"),
+        Path::new("/Applications/Other.app/Contents/Resources/models/ggml-tiny-q5_1.bin"),
+        Path::new("/Applications/Hex Helper.app/Contents/Resources/models/ggml-base.bin"),
+    ] {
+        assert!(mac_starter_model(old, contents).is_none());
+    }
+}
 pub fn prefs(changes: &V, save: bool) -> Result<V> {
     let mut cfg = json!({"folder":home().join("Hex-Notlar"),"title":"","fmt":"txt","timestamps":true,"device":"","mode":"auto","language":"","stt":"","port":1337,"model":"","ui":"en","documentLanguage":"en","liveLanguage":"en",
- "input":"mic","monitor":"","speech":"hex","chunk":4,"delay":0,"mediaModel":"","englishModel":"","captionTranslator":"offline","captionPreset":"","performance":"auto","compute":"auto","captionStyle":{},"desktopCaptionMode":"original","desktopCaptionTarget":"en","desktopCaptionSource":"auto","desktopCaptionEngine":"offline"});
+ "input":"mic","monitor":"","speech":"hex","chunk":4,"delay":0,"mediaModel":"","englishModel":"","captionTranslator":"offline","captionPreset":"","performance":"auto","compute":"auto","appleEncoder":"auto","captionStyle":{},"desktopCaptionMode":"original","desktopCaptionTarget":"en","desktopCaptionSource":"auto","desktopCaptionEngine":"offline"});
     if crate::media::hex().is_none() && !crate::media::api().is_file() {
         cfg["speech"] = json!("media");
     }
@@ -100,6 +137,7 @@ pub fn prefs(changes: &V, save: bool) -> Result<V> {
                 "offline" | "whisper" | "argos" | "nllb" | "madlad" | "local"
             )
             && crate::subtitles::valid_caption_preset(cfg.s("captionPreset"))
+            && matches!(cfg.s("appleEncoder"), "auto" | "metal" | "coreml")
             && matches!(cfg.s("compute"), "auto" | "cpu" | "gpu")
             && matches!(cfg.s("desktopCaptionMode"),"original"|"translated"|"both")
             && (cfg.s("desktopCaptionSource")=="auto" || crate::subtitles::SOURCES.split_whitespace().any(|v|v==cfg.s("desktopCaptionSource")))
@@ -126,8 +164,16 @@ pub fn prefs(changes: &V, save: bool) -> Result<V> {
     );
     // 0.8.x exposed canonical version directories as model IDs. An upgrade
     // preserves bundled weights under current/ so future selections stay valid.
+    let contents = mac_contents();
     for field in ["mediaModel", "englishModel"] {
         let old = Path::new(cfg.s(field));
+        if let Some(selected) = contents.as_deref()
+            .and_then(|root| mac_starter_model(old, root))
+            .filter(|p| p.is_file())
+        {
+            cfg[field] = json!(selected);
+            continue;
+        }
         if let Ok(rel) = old.strip_prefix(data().join("versions")) {
             let mut pieces = rel.components();
             if let Some(std::path::Component::Normal(version)) = pieces.next() {

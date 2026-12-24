@@ -44,12 +44,27 @@ const clock=ms=>[3600,60,1].map((n,i)=>String(Math.floor((ms||0)/1000/n)%(i?60:1
 let language="en",cfg={},audio={},setup={},job={state:"idle"},view=null,session=null,rows=[],seq=0,
     marking=false,following=true,format="txt",sessionList=[],page=0,busy=false,historyRequest=0,
     connected=false,sending=false,report="",level=0,peaks=[],edit=0;
-const token=location.hash.slice(1)||sessionStorage.getItem("access");
+const token=globalThis.HexRemote||globalThis.HexControl?null:location.hash.slice(1)||sessionStorage.getItem("access");
 if(token){sessionStorage.setItem("access",token);window.history.replaceState(null,"","/")}
 const auth={"Content-Type":"application/json","Authorization":"Bearer "+token};
+// AppKit provides these operations only to the local, top-level desktop page.
+function macBridge(){
+ if(globalThis.HexRemote||globalThis.HexControl)return null;
+ return globalThis.webkit?.messageHandlers?.hexDesktop
+}
+let macWarn=false;
 async function api(name,data={},signal){
+ if(globalThis.HexRemote)return HexRemote.api(name,data,signal);
+ if(globalThis.HexControl)return HexControl.api(name,data,signal);
+ const mac=macBridge();
+ if(mac&&name==="choose")return mac.postMessage({action:"choose",kind:data.kind,path:data.path||""});
+ if(mac&&((name==="start"&&!data.file&&data.settings?.input!=="system")||name==="meeting-start")){
+  const allowed=await mac.postMessage({action:"microphone"});
+  if(!allowed)throw Error(tr("Allow Hex Helper in System Settings → Privacy & Security → Microphone, then retry.","Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon bölümünden Hex Helper’a izin verip yeniden dene."))
+ }
  const r=await fetch("/api/"+name,{method:"POST",headers:auth,body:JSON.stringify(data),signal});
  const value=await r.json();if(!r.ok)throw Error(value.error||"Connection error");
+ if(mac&&name==="shutdown")await mac.postMessage({action:"close"});
  return value
 }
 async function windowConnection(){
@@ -95,6 +110,8 @@ function translate(){
  $$("[data-tr]").forEach(n=>{n.dataset.en??=n.textContent;n.textContent=tr(n.dataset.en,n.dataset.tr)});
  $$("[data-ph]").forEach(n=>{n.placeholder=any(n.dataset.ph);n.setAttribute("aria-label",n.placeholder)});
  $$("[data-tip]").forEach(n=>{n.title=any(n.dataset.tip);n.setAttribute("aria-label",n.title)});
+ if(globalThis.HexRemote||globalThis.HexControl&&!HexControl.ready)return;
+ if(globalThis.HexControl)HexControl.label();
  $("lang").querySelector("span").textContent=language.toUpperCase();
  populateSpeechLanguages();updateInputs();paintDevices();formatUI();renderHistory();renderRows();render();modelTarget()
 }
@@ -116,7 +133,7 @@ function updateInputs(){
 }
 function preferences(){
  return {folder:val("folder").trim(),fmt:format,timestamps:$("timestamps").checked,
-         input:val("captureSource")||"mic",speech:val("speechEngine")||"hex",compute:val("compute")||"auto",performance:val("performance")||"auto",mediaModel:val("mediaModel"),chunk:Number(val("chunk")),delay:Number(val("captionDelay")),
+         input:val("captureSource")||"mic",speech:val("speechEngine")||"hex",compute:val("compute")||"auto",appleEncoder:val("appleEncoder")||"auto",performance:val("performance")||"auto",mediaModel:val("mediaModel"),chunk:Number(val("chunk")),delay:Number(val("captionDelay")),
          device:val("device"),monitor:val("monitor"),mode:val("mode"),language:val("language"),stt:val("stt").trim(),
          model:val("model").trim(),port:Number(val("port")),ui:language,liveLanguage:val("liveLang")||"en",documentLanguage:val("makeLang")||"en"}
 }
@@ -254,10 +271,21 @@ function renderMeta(){
  $("forget").hidden=$("again").hidden=ongoing()
 }
 function render(){
+ const mac=macBridge();
+ if(mac){
+  const warn=!!(active()&&job.owner==="ui"||job.meetingActive||maker.busy||maker.draft);
+  if(warn!==macWarn){
+   macWarn=warn;
+   mac.postMessage({action:"warn",active:warn}).catch(()=>{})
+  }
+ }
  const live=ongoing(),selected=Boolean(view),historyView=selected&&!live;
  const state=view&&view===job.id?job.state:session?.state||"idle";
  $("lamp").classList.toggle("off",!connected);
  if(typeof job.lanRunning==="boolean")showLanIndicator(job.lanRunning);
+ const pending=job.controlState==="pending";
+ $("controlNotice").hidden=!!globalThis.HexControl||!pending&&job.controlState!=="connected";
+ if(!$("controlNotice").hidden)set("controlNotice",pending?tr("Pair device","Cihaz onayı"):tr("Remote access","Uzak erişim"));
  $("liveLink").hidden=!active()||live;
  $("title").disabled=selected;
  $("setup").hidden=selected;$("detail").hidden=!selected;
@@ -299,7 +327,10 @@ function render(){
  const error=!connected?tr("Connection lost. Reopen Hex Helper.","Bağlantı kesildi. Hex Helper'ı tekrar aç."):
     session?.error||(!selected?(audio.error||(val("speechEngine")!=="media"&&!audio.cli&&!audio.api?tr("Open Hex and load a speech model.","Hex'i aç ve bir konuşma modeli yükle."):"")):"");
  $("fixInputs").hidden=!connected||selected||!audio.error;
- $("issue").hidden=!error;set("issue",error===audio.error&&error?tr(error,"Ses girişi bulunamadı. PipeWire ve ses aygıtlarını kontrol et. Dosyadan deşifre kullanılabilir."):error);
+ const noInput=mac||setup.gpu?.memory?.platform==="macos"
+   ?tr("Check the selected audio device and Microphone access in System Settings → Privacy & Security. You can still transcribe files.","Ses aygıtını ve Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon iznini kontrol et. Dosyadan deşifre kullanılabilir.")
+   :tr(error,"Ses girişi bulunamadı. PipeWire ve ses aygıtlarını kontrol et. Dosyadan deşifre kullanılabilir.");
+ $("issue").hidden=!error;set("issue",error===audio.error&&error?noInput:error);
  const path=session?.path||val("folder")+"  /  "+format.toUpperCase();
  set("path",path);$("path").title=path;
  $("run").disabled=sending||!rows.length;
@@ -465,21 +496,41 @@ function showLanIndicator(on){
  button.title=on?tr("Local network server is on","Yerel ağ sunucusu açık"):""
 }
 function lanPanel(panel){
+ if(globalThis.HexControl){
+  panel.append(el("h2",tr("Full control","Tam kontrol")),el("p",location.host),
+   el("p",tr("Recordings and local paths belong to the computer. Manage the server and approvals there.","Kayıtlar ve yerel dosya yolları bilgisayara ait. Sunucuyu ve onayları bilgisayardan yönet.")));
+  button(panel,tr("Disconnect","Bağlantıyı kes"),HexControl.leave,"outline full");return
+ }
  const head=el("div",null,"connectionHead"),status=el("span"),controls=el("section");
  status.setAttribute("role","status");
  head.append(el("h2",tr("Web server","Web sunucusu")),status);
  const refresh=button(head,tr("Refresh","Yenile"),()=>load(),"");
  panel.append(head,el("p",tr(
-  "Create documents from another device on the same trusted network. The remote workspace has no access to this computer’s files, history, microphone or accounts.",
-  "Aynı güvenilir ağdaki başka bir cihazdan belge oluştur. Uzak çalışma alanı bu bilgisayarın dosyalarına, geçmişine, mikrofonuna veya hesaplarına erişemez.")),controls);
+  "Connect over Wi-Fi or Tailscale. Studio only keeps recordings, files and accounts private. Full control requires approval on this computer.",
+  "Wi-Fi veya Tailscale üzerinden bağlan. Sadece stüdyo modunda kayıtlar, dosyalar ve hesaplar gizli kalır. Tam kontrol için bu bilgisayardan onay gerekir.")),controls);
  const notice=el("p",tr(
   "HTTP is unencrypted. Anyone with the private link and network access can submit jobs. Never forward the port to the internet.",
   "HTTP şifresizdir. Özel bağlantıya ve ağa erişebilen herkes iş gönderebilir. Portu internete yönlendirme."),"connectionWarning");
  panel.append(notice);
- let pending=false;
+ const studioNotice=notice.textContent,controlNotice=tr(
+  "Full control can record this computer’s audio, read or delete history, use accounts and models, access files, install models and change settings. Only approve your own device. HTTPS uses a temporary certificate unless configured. Never forward the port.",
+  "Tam kontrol bu bilgisayarda ses kaydedebilir, geçmişi okuyup silebilir, hesapları ve modelleri kullanabilir, dosyalara erişebilir, model kurabilir ve ayarları değiştirebilir. Yalnız kendi cihazını onayla. Özel sertifika yoksa HTTPS geçici sertifika kullanır. Portu internete yönlendirme.");
+ let pending=false,watch=0;
+ function monitor(current){
+  clearTimeout(watch);
+  if(!current.control||current.control.state==="expired")return;
+  watch=setTimeout(async()=>{
+   if(!panel.isConnected||pending)return;
+   try{
+    const next=await api("lan-status");
+    if(next.control?.state!==current.control.state||next.control?.code!==current.control.code){await load();return}
+   }catch{}
+   if(panel.isConnected&&!pending)monitor(current)
+  },1800)
+ }
  async function load(op="lan-status",args={}){
   if(pending)return;
-  pending=refresh.disabled=true;controls.inert=true;
+  clearTimeout(watch);pending=refresh.disabled=true;controls.inert=true;
   status.textContent=tr("Checking…","Kontrol ediliyor…");
   try{
    const state=await api(op,args);
@@ -488,38 +539,92 @@ function lanPanel(panel){
    status.classList.toggle("lanOn",state.running);
    status.textContent=state.running?(state.busy?tr("Busy","Meşgul"):tr("On","Açık")):tr("Off","Kapalı");
    controls.replaceChildren();
-   if(state.running)running(state);else setupLan(state)
+   notice.textContent=state.control?controlNotice:studioNotice;
+   if(state.running){running(state);monitor(state)}else setupLan(state)
   }catch(e){
    status.textContent=tr("Check server","Sunucuyu kontrol et");
    if(panel.isConnected)failure(e)
   }finally{pending=refresh.disabled=false;controls.inert=false}
  }
+ function networkName(ip){
+  const [a,b]=ip.split(".").map(Number);
+  return a===127?tr("This computer only","Yalnız bu bilgisayar"):a===100&&b>=64&&b<=127?"Tailscale / CGNAT":tr("Local network","Yerel ağ")
+ }
  function running(state){
-  const local=state.address.startsWith("127.");
-  controls.append(el("pre","http://"+state.address+":"+state.port+"\n"+(state.model?state.model+" · 127.0.0.1:"+state.modelPort:tr("Offline","Çevrimdışı"))),
-   el("p",local?tr("Loopback is accessible on this computer only.","Bu adres yalnızca bu bilgisayardan açılabilir."):tr(
-    "Open the full private link on your other device. Stopping the server revokes the link.",
-    "Özel bağlantının tamamını diğer cihazda aç. Sunucuyu durdurunca bağlantı geçersiz olur.")));
-  const actions=el("div",null,"connectionActions"),reveal=el("details"),secret=el("pre");
-  controls.append(actions,reveal);
-  reveal.append(el("summary",tr("Show private link","Özel bağlantıyı göster")),secret);
-  reveal.ontoggle=()=>secret.textContent=reveal.open?state.url:"";
-  button(actions,tr("Copy private link","Özel bağlantıyı kopyala"),async()=>{
-   try{await navigator.clipboard.writeText(state.url);notify(tr("Private link copied","Özel bağlantı kopyalandı"))}
-   catch{reveal.open=true;notify(tr("Select and copy the link.","Bağlantıyı seçip kopyala."))}
-  },"primary");
-  button(actions,tr("Stop server","Sunucuyu durdur"),()=>load("lan-stop"),"outline lanStop")
+  const control=state.control;
+  if(control){
+   const info=el("section",null,"controlInfo");
+   controls.append(info);
+   info.append(el("strong",tr("Full control · HTTPS","Tam kontrol · HTTPS")));
+   if(control.state==="pending"){
+    info.append(el("p",tr("Check the code on your phone before approving ","Onaylamadan önce telefonundaki kodla karşılaştır · ")+control.peer),el("code",control.code));
+    button(info,tr("Approve device","Cihazı onayla"),()=>load("lan-approve",{code:control.code}),"primary full")
+   }else if(control.state==="connected"){
+    info.append(el("p",tr("Approved device · ","Onaylanmış cihaz · ")+control.peer));
+   }else if(control.state==="expired"){
+    info.append(el("p",tr("Access ended. Stop and restart for a new invitation.","Erişim sona erdi. Yeni davet için durdurup yeniden başlat.")))
+   }else{
+    info.append(el("p",tr("Scan within 10 minutes. Compare the certificate fingerprint on your phone if a warning appears. Approve only the matching code below.",
+      "10 dakika içinde okut. Sertifika uyarısı çıkarsa telefondaki parmak izini karşılaştır. Yalnız eşleşen kodu onayla.")))
+   }
+   info.append(el("small","SHA-256"),el("pre",control.fingerprint));
+   if(control.state!=="inviting"){
+    button(controls,tr("Stop server and revoke access","Sunucuyu durdur ve erişimi iptal et"),()=>load("lan-stop"),"outline lanStop full");return
+   }
+  }else controls.append(el("p",state.model?tr("Host model · ","Sunucu modeli · ")+state.model:tr("Processing · Extract text without AI","İşlem · Yapay zekâ olmadan metin seçkisi")));
+  for(const link of state.links||[state]){
+   const card=el("section",null,"lanEndpoint"),actions=el("div",null,"connectionActions"),reveal=el("details"),secret=el("pre"),qr=el("div");
+   controls.append(card);
+   const elapsed=n=>n<60?tr("under a minute ago","bir dakikadan kısa süre önce"):Math.floor(n/60)+tr(" min ago"," dk önce");
+   card.append(el("strong",networkName(link.address)),el("pre",(control?"https://":"http://")+link.address+":"+state.port),
+    el("small",link.authorized!=null?tr("Last verified request · ","Son doğrulanan istek · ")+elapsed(link.authorized):
+     link.opened!=null?tr("Page reached. Waiting for the private link.","Sayfa açıldı. Özel bağlantı bekleniyor."):
+     tr("Listening · No page requests yet","Dinleniyor · Henüz sayfa isteği yok")),actions,reveal);
+   reveal.append(el("summary",tr("Show private link and QR","Özel bağlantıyı ve QR kodunu göster")),qr,secret);
+   reveal.ontoggle=()=>{
+    secret.textContent=reveal.open?link.url:"";qr.replaceChildren();
+    if(reveal.open)qr.append(privateLinkCode(link.url))
+   };
+   button(actions,tr("Copy private link","Özel bağlantıyı kopyala"),async()=>{
+    try{await navigator.clipboard.writeText(link.url);notify(tr("Private link copied","Özel bağlantı kopyalandı"))}
+    catch{reveal.open=true;notify(tr("Select and copy the link.","Bağlantıyı seçip kopyala."))}
+   },"primary");
+  }
+  controls.append(el("p",state.address.startsWith("127.")&&!state.links?.[1]?tr("Loopback is accessible on this computer only. Stop and choose a LAN or Tailscale address for a phone.","Bu adrese yalnızca bu bilgisayar erişebilir. Telefon için durdurup yerel ağ veya Tailscale adresini seç."):tr(
+   "Scan the QR or open the full link including #. Refresh to check requests. If none arrive, check Wi-Fi isolation, firewall and Tailscale access to TCP port ","QR kodunu okut veya # dahil tam bağlantıyı aç. İstekleri Yenile ile kontrol et. Hiç istek yoksa Wi-Fi izolasyonunu, güvenlik duvarını ve Tailscale erişimini kontrol et. TCP portu ")+state.port));
+  button(controls,tr("Stop server","Sunucuyu durdur"),()=>load("lan-stop"),"outline lanStop")
  }
  function setupLan(state){
+  const access=field(controls,tr("Access on the other device","Diğer cihazın erişimi"),"studio",[
+   ["studio",tr("Studio only · HTTP","Sadece stüdyo · HTTP")],
+   ["full",tr("Full control · HTTPS","Tam kontrol · HTTPS")]]);
+  access.id="lanAccess";
   const form=el("div",null,"connectionGrid");controls.append(form);
   const choices=state.addresses||[];
   const address=field(form,tr("This computer’s private IPv4","Bu bilgisayarın özel IPv4 adresi"),
    choices.find(ip=>ip!=="127.0.0.1")||state.suggestedAddress||choices[0]||"");
   address.autocomplete="off";address.placeholder="192.168.1.23";address.maxLength=15;address.inputMode="decimal";
   const list=el("datalist");list.id="lanAddresses";
-  for(const ip of choices)list.append(new Option(ip,ip));
+  for(const ip of choices)list.append(new Option(networkName(ip),ip));
   address.setAttribute("list",list.id);controls.append(list);
   const port=field(form,tr("Web port","Web portu"),"8765");
+  const routes=el("div",null,"lanChoices");controls.append(routes);
+  const also=field(controls,tr("Second IPv4 · optional","İkinci IPv4 · isteğe bağlı"),"");
+  also.setAttribute("list",list.id);also.placeholder=tr("e.g. Tailscale 100.x.x.x","Örn. Tailscale 100.x.x.x");also.maxLength=15;also.autocomplete="off";
+  const pickers=choices.map(ip=>{
+   const pick=button(routes,networkName(ip)+" · "+ip,()=>{
+    if(!address.value||address.value.startsWith("127.")||ip.startsWith("127.")){address.value=ip;also.value=""}
+    else if(ip===address.value){address.value=also.value||ip;also.value=""}
+    else also.value=also.value===ip?"":ip;
+    highlight()
+   });
+   return {ip,pick}
+  });
+  function highlight(){
+   for(const {ip,pick} of pickers)pick.setAttribute("aria-pressed",String([address.value,also.value].includes(ip)))
+  }
+  address.oninput=also.oninput=highlight;highlight();
+  controls.append(el("p",tr("Choose the computer’s Wi-Fi address. Add its Tailscale IPv4 to use both, or enter it alone in the first field.","Bilgisayarın Wi-Fi adresini seç. İkisini birlikte kullanmak için Tailscale IPv4 adresini ekle. Yalnız Tailscale için ilk alana bu adresi yaz.")));
   const mode=field(controls,tr("Remote processing","Uzak işlem"),"offline",[
    ["offline",tr("Offline · extract source text","Çevrimdışı · metinden alıntı yap")],
    ["local",tr("Local AI · one fixed model","Yerel AI · tek sabit model")]]);
@@ -548,18 +653,24 @@ function lanPanel(panel){
   extra.append(models,el("p",tr(
    "Use a trusted OpenAI-compatible server on 127.0.0.1 that accepts requests without an API key. It may forward text.",
    "127.0.0.1 üzerinde API anahtarı istemeyen, OpenAI uyumlu ve güvendiğin bir sunucu seç. Metni başka bir servise iletebilir.")));
-  mode.onchange=()=>extra.hidden=mode.value!=="local";mode.onchange();
+  access.onchange=mode.onchange=()=>{
+   const full=access.value==="full";
+   mode.parentElement.hidden=full;extra.hidden=full||mode.value!=="local";
+   notice.textContent=full?controlNotice:studioNotice
+  };mode.onchange();
   button(controls,tr("Start server","Sunucuyu başlat"),()=>{
-   const local=mode.value==="local";
+   const full=access.value==="full",local=!full&&mode.value==="local";
    if(!address.value.trim())throw Error(tr("Enter this computer’s private IPv4 address.","Bu bilgisayarın özel IPv4 adresini gir."));
    if(!port.reportValidity()||local&&!modelPort.reportValidity())return;
    const args={address:address.value.trim(),port:Number(port.value)};
+   if(full)args.fullControl=true;
+   if(also.value.trim())args.also=also.value.trim();
    if(local){
     if(!model.value.trim())throw Error(tr("Choose a local text model.","Yerel bir metin modeli seç."));
     args.model=model.value.trim();args.modelPort=Number(modelPort.value);
     if(args.port===args.modelPort)throw Error(tr("Choose different web and model ports.","Web ve model için farklı portlar seç."))
    }
-   if(confirm(tr("Start the web server on ","Web sunucusu bu adreste başlatılsın mı? ")+args.address+":"+args.port+"\n\n"+notice.textContent))return load("lan-start",args)
+   if(confirm(tr("Start the web server on ","Web sunucusu bu adreste başlatılsın mı? ")+[args.address,args.also].filter(Boolean).map(ip=>ip+":"+args.port).join(" + ")+"\n\n"+notice.textContent))return load("lan-start",args)
   },"primary")
  }
  load()
@@ -581,6 +692,7 @@ async function diagnostics(){
  if(!active())button(box,tr("Quit engine","Motoru kapat"),async()=>{await api("shutdown");closeDialog();window.close()},"outline full")
 }
 function bind(){
+ action("controlNotice",()=>connections());
  action("studioDesk",()=>openMaker());
  action("researchDesk",async()=>{
   await openMaker();if(maker.busy)return;
@@ -670,11 +782,11 @@ function bind(){
  $("folder").addEventListener("input",()=>{$("path").textContent=val("folder")+"  /  "+format.toUpperCase()});
  let delay;
  $("query").oninput=()=>{clearTimeout(delay);delay=setTimeout(()=>loadHistory(0).catch(failure),200)};
- for(const id of ["makeLang","liveLang","captureSource","speechEngine","mediaModel","performance","compute","chunk","captionDelay","folder","device","monitor","mode","stt","language","timestamps","model","port"]){
+ for(const id of ["makeLang","liveLang","captureSource","speechEngine","mediaModel","performance","compute","appleEncoder","chunk","captionDelay","folder","device","monitor","mode","stt","language","timestamps","model","port"]){
   $(id).onchange=()=>{
    if(["chunk","captionDelay"].includes(id))$(id).value=Math.min(Number($(id).max),Math.max(Number($(id).min),Math.round(Number(val(id)))));
    if(id==="performance")$("mediaModel").value="";
-   if(["captureSource","speechEngine","compute","mediaModel","performance"].includes(id))paintDevices();
+   if(["captureSource","monitor","speechEngine","compute","mediaModel","performance"].includes(id))paintDevices();
    if(id==="mode"&&val("mode")==="stream"){$("language").value="";$("stt").value=""}
    if((id==="stt"||id==="language")&&(val("stt")||val("language")))$("mode").value="clips";
    if(["port","model"].includes(id)){stopLive();if(floating&&floatingSettings().engine==="local")stopCaptionWork(floating,true);captionLocalApproval=""}
@@ -755,10 +867,17 @@ function draw(){
 }
 function paintDevices(){
  const media=val("speechEngine")==="media",models=setup.media?.models||[],preferred=$("mediaModel").options.length?val("mediaModel"):cfg.mediaModel||"";
+ $("appleLine").hidden=!(setup.gpu?.memory?.unified);
+ $("appleEncoder").disabled=val("compute")==="cpu";
  $("mcFields").hidden=!media;$("hexMode").hidden=$("hexStt").hidden=media;
  $("micLine").hidden=val("captureSource")==="system";$("monitorLine").hidden=$("systemNotice").hidden=val("captureSource")==="mic";
+ if(audio.monitors?.some(item=>item.id==="mac:system")){
+  set("systemNotice",(val("monitor")||audio.monitor)==="mac:system"
+   ?tr("Captures audio from other apps. Allow Screen & System Audio Recording in Privacy & Security. No screen images are saved.","Diğer uygulamaların sesi alınır. Gizlilik ve Güvenlik bölümünde ekran ve sistem sesi kaydına izin ver. Ekran görüntüsü kaydedilmez.")
+   :tr("Records all apps routed to this audio device.","Bu aygıta yönlendirilen tüm uygulamaların sesi kaydedilir."))
+ }
  $("mediaModel").replaceChildren(new Option(tr("Auto · installed models","Otomatik · kurulu modeller"),""));
- for(const m of models)$("mediaModel").add(new Option(m.name+" · "+([m.gpu&&tr("GPU candidate","GPU adayı"),m.cpu&&"CPU"].filter(Boolean).join(" / ")||tr("Runtime missing","Motor eksik")),m.id));
+ for(const m of models)$("mediaModel").add(new Option(m.name+" · "+([m.coreml&&"Core ML",m.gpu&&tr("GPU candidate","GPU adayı"),m.cpu&&"CPU"].filter(Boolean).join(" / ")||tr("Runtime missing","Motor eksik")),m.id));
  if(preferred&&!models.some(m=>m.id===preferred))$("mediaModel").add(new Option(tr("Unavailable","Kullanılamıyor"),preferred));
  $("mediaModel").value=preferred;
  const count=models.length;
@@ -766,14 +885,18 @@ function paintDevices(){
  $("testGPU").disabled=!models.some(m=>m.gpu&&(!preferred||m.id===preferred))
 }
 async function init(){
- if(!token)throw Error("Open Hex Helper from the app menu.");
- windowConnection();
+ if(globalThis.HexRemote)return HexRemote.init();
+ if(globalThis.HexControl&&!HexControl.ready)return HexControl.connect();
+ if(!globalThis.HexControl){
+  if(!token)throw Error("Open Hex Helper from the app menu.");
+  windowConnection()
+ }
  setup=await api("setup");audio=setup.audio;cfg=setup.settings;language=cfg.ui;format=cfg.fmt;
  captionStyle=HexAppearance.normalize(cfg.captionStyle);
  for(const id of ["folder","mode","language","stt","port","model"])$(id).value=cfg[id];
  $("liveLang").value=cfg.liveLanguage||"en";$("makeLang").value=cfg.documentLanguage||"en";
  $("timestamps").checked=cfg.timestamps;
- $("captureSource").value=cfg.input||"mic";$("speechEngine").value=cfg.speech||"hex";$("compute").value=cfg.compute||"auto";$("performance").value=cfg.performance||"auto";
+ $("captureSource").value=cfg.input||"mic";$("speechEngine").value=cfg.speech||"hex";$("compute").value=cfg.compute||"auto";$("appleEncoder").value=cfg.appleEncoder||"auto";$("performance").value=cfg.performance||"auto";
  $("chunk").value=cfg.chunk||4;$("captionDelay").value=cfg.delay||0;
  $("provider").value=[1337,11434,1234].includes(cfg.port)?String(cfg.port):"0";
  $("speech").open=!!(cfg.language||cfg.stt);
@@ -788,6 +911,7 @@ async function init(){
    catch(e){set("gpuInfo",e.message)}finally{$("testGPU").disabled=false}
  });
  if(active())await openSession(job.id);
- await loadHistory();draw();setInterval(draw,200);poll()
+ await loadHistory();draw();setInterval(draw,200);poll();
+ if(macBridge())await macBridge().postMessage({action:"ready"})
 }
 init().catch(e=>{set("issue",e.message);$("issue").hidden=false});

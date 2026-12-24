@@ -30,7 +30,7 @@ impl Runtime {
         let kind = a.req("kind")?;
         let mut c = match kind {
             "ollama" => {
-                let mut cmd = Command::new("ollama");
+                let mut cmd = Command::new(exe("ollama").unwrap_or_else(|| PathBuf::from("ollama")));
                 cmd.arg("serve")
                     .env("OLLAMA_HOST", format!("127.0.0.1:{port}"))
                     .env("OLLAMA_NO_CLOUD", "1")

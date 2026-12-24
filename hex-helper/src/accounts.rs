@@ -232,7 +232,7 @@ fn cli(p: &str, action: &str) -> Result<String> {
         _ => bail!("Unsupported provider"),
     };
     let dir = private(data().join("connections").join(p))?;
-    let mut c = Command::new(bin);
+    let mut c = Command::new(exe(bin).unwrap_or_else(|| PathBuf::from(bin)));
     for (k, _) in env::vars_os() {
         if ["ANTHROPIC_", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_"]
             .iter()

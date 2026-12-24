@@ -20,13 +20,17 @@ class View {
   get childElementCount(){return this.children.length}
   setAttribute(key,value){this[key]=value}
   showModal(){this.open=true}
+  show(){this.open=true}
+  prepend(...args){this.children.unshift(...args)}
+  before(){}
+  remove(){}
   close(){this.open=false}
   dispatchEvent(e){this["on"+e.type]?.(e)}
   focus(){}
   scrollIntoView(){}
 }
 const fields={};
-for(const [,tag,attrs,id] of source("index.html").matchAll(/<(\w+)([^>]*? id="([\w-]+)"[^>]*)>/g)){
+for(const [,tag,attrs,id] of (source("index.html")+source("lan.html")).matchAll(/<(\w+)([^>]*? id="([\w-]+)"[^>]*)>/g)){
   let node=fields[id]=new View(tag,id);
   node.hidden=attrs.includes(" hidden");node.checked=/\bchecked\b/.test(attrs);
 }
@@ -96,6 +100,75 @@ const evaluate=s=>vm.runInContext(s,context);
  assert.equal(evaluate("meetingCaption("+JSON.stringify(spoken)+",1,'both',2100)"),"other speaker");
  assert.equal(evaluate("meetingCaption("+JSON.stringify(spoken)+",0,'translated',25000)"),"");
 
+ if(process.argv.includes("--control")){
+  const invite="k".repeat(43),credential="a".repeat(43);
+  context.location={host:"192.168.10.100:8765",protocol:"https:",hash:"#"+invite,replace(){this.hash=""}};
+  context.history={replaceState(){context.location.hash=""}};
+  context.document.querySelector=()=>new View();
+  fields.pairHost.nextElementSibling=new View();
+  let stored="",approved=false;
+  context.sessionStorage={getItem:()=>stored,setItem:(k,v)=>stored=v,removeItem:()=>stored=""};
+  context.setTimeout=(fn,delay)=>{if(delay===1400)queueMicrotask(fn)};
+  handlers.pair=()=>({code:"1234ABCD",key:credential});
+  handlers.paired=()=>{const was=approved;approved=true;return {approved:was,code:"1234ABCD"}};
+  handlers.disconnect=()=>({});
+  const original=context.fetch;
+  context.fetch=(url,opt)=>{
+   assert.equal(opt.headers.Authorization,"Bearer "+(url==="/api/pair"?invite:credential));
+   assert(approved||["/api/paired","/api/pair"].includes(url));
+   return original(url,opt)
+  };
+  evaluate(source("control.js"));
+  await evaluate(source("app.js").replace(/init\(\)\.catch.*$/m,"init()"));
+  assert.deepEqual(requests.slice(0,5),["pair","paired","paired","setup","status"],fields.pairStatus.textContent);
+  assert(!requests.includes("window"));
+  assert(fields.pairing.hidden,fields.pairStatus.textContent);
+  assert.equal(stored,credential);
+  for(const name of ["record","libraryDesk","market","researchDesk","studioDesk","settingsDesk","integration","meetingDesk","translationDesk","batch"])
+    assert.equal(typeof fields[name].onclick,"function",name);
+  await fields.record.click();assert(requests.includes("start"));
+  await fields.record.click();assert(requests.includes("stop"));
+  await fields.studioDesk.click();assert(fields.creator.open);
+  await fields.closeMaker.click();
+  await evaluate("HexControl.leave()");
+  assert.equal(stored,"");
+  assert(requests.includes("disconnect"));
+  console.log("Full controller pairing, desktop navigation, record, stop, studio and sign-out OK");return
+ }
+ if(process.argv.includes("--remote")){
+  context.location.hash="#"+"k".repeat(43);
+  context.navigator.language="tr";context.history={replaceState(){context.location.hash=""}};
+  context.location.host="100.64.0.2:8765";
+  context.sessionStorage={setItem(){throw Error("unexpected storage access")}};
+  context.setTimeout=(fn,delay)=>{if(delay<2000)queueMicrotask(fn)};
+  handlers.status=()=>({version:"test",model:"host-llm"});
+  const ready=handlers.production;
+  let lost=true;
+  handlers.production=data=>{
+   if(data.cancel)return {state:"cancelled"};
+   assert(data.retain);
+   if(lost){lost=false;throw evaluate('new TypeError("disconnected")')}
+   return ready(data)
+  };
+  evaluate(source("remote.js"));
+  await evaluate(source("app.js").replace(/init\(\)\.catch.*$/m,"init()"));
+  assert.equal(fields.pairStatus.textContent,"Bağlanıyor…");
+  assert(fields.creator.open);assert.equal(context.location.hash,"");
+  assert.equal(fields.makeModel.value,"host-llm");
+  assert.equal(fields.reviewDock.hidden,false);
+  fields.makeProvider.value="offline";fields.makeProvider.onchange();
+  assert(fields.reviewDock.hidden);
+  fields.docSource.value="Sample passage.";fields.makeSize.value=5;
+  fields.makeIntent.value="slides";fields.makeIntent.onchange();
+  await fields.createDoc.click();
+  assert.equal(evaluate("maker.tab"),"slides",fields.makeStatus.textContent);
+  assert(fields.draftView.children.some(n=>n.className==="deckViewer"));
+  assert.deepEqual(requests,["status","prepare","compose","production","production","production"]);
+  await fields.saveTab.click();
+  assert(fields.draftView.children.some(n=>n.className==="exports"));
+  await assert.rejects(evaluate('api("browse")'));
+  assert(!requests.includes("browse"));console.log("Remote desktop studio and interrupted response OK");return
+ }
  await evaluate(source("app.js").replace(/init\(\)\.catch.*$/m,"init()"));
  handlers["research-transcript-plan"]=a=>{assert(a.source.includes("actual lecture"));assert(a.allowPlan);return {queries:[{query:"public term one",reason:"evidence"},{query:"public term two",reason:"context"}]}};
  handlers["research"]=a=>{assert(!Object.hasOwn(a,"source"));assert(a.allowSearch);return {items:[{url:"https://example.org/shared",title:a.query,text:"evidence"},{url:"https://example.org/"+a.query.replaceAll(" ","-"),title:a.query,text:"evidence"}]}};
@@ -499,6 +572,12 @@ const evaluate=s=>vm.runInContext(s,context);
  await btn(fields.content,"Needs attention · 1","Kontrol et · 1").click();
  assert.ok(btn(fields.content,"Retry failed · 1","Hatalıları dene · 1"));
  const advice=evaluate("hardwareAdvice");
+ const macPlan=advice({memory:{unified:true,ram:16384}},{models:[
+   {name:"Small",cpu:true,gpu:true},{name:"Tiny",gpu:true,cpu:true,coreml:true}
+ ]},"en-tr",new Map());
+ assert.equal(macPlan.speech.name,"Tiny");
+ assert.equal(macPlan.chat,"3–4B Q4");
+ assert.equal(macPlan.compute,"auto");
  const hardware={memory:{cards:[{name:"RTX 5080",free:13700,total:16384}],available:40000}};
  const inventory={models:[{kind:"ct2",name:"Turbo",gpu:true},{name:"Tiny",cpu:true}],translation:{pairs:["en-tr"],nllb:true,madlad:true}};
  const records=new Map();

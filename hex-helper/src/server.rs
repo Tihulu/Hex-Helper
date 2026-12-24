@@ -10,7 +10,7 @@ use crate::{
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
 use tiny_http::{Header, Method, Request, Response, Server};
-struct Service {
+pub(crate) struct Service {
     origin: String,
     auth: String,
     link: crate::browser_link::Link,
@@ -24,7 +24,7 @@ struct Service {
     closing: Arc<AtomicBool>,
     windows: Mutex<(usize, Instant)>,
 }
-fn static_file(route: &str) -> Option<(&'static str, &'static str)> {
+pub(crate) fn static_file(route: &str) -> Option<(&'static str, &'static str)> {
     Some(match route {
         "/" => (include_str!("../ui/index.html"), "text/html"),
         // A Chromium cold start opens up to six sockets at once. Keep the
@@ -58,6 +58,8 @@ fn static_file(route: &str) -> Option<(&'static str, &'static str)> {
                 include_str!("../ui/workspace.js"),
                 "\n;\n",
                 include_str!("../ui/meeting.js"),
+                "\n;\n",
+                include_str!("../ui/pairing.js"),
                 "\n;\n",
                 include_str!("../ui/app.js")
             ),
@@ -172,7 +174,30 @@ pub(crate) fn archive(a: &V) -> Result<V> {
     Ok(json!({"id":w.id,"saved":w.count}))
 }
 impl Service {
-    fn dispatch(&self, op: &str, a: V) -> Result<V> {
+    // Keep the pairing authority, server settings and the desktop browser
+    // bridge out of the remote command set, including any future operations.
+    pub(crate) fn controller(self: &Arc<Self>, op: &str, mut a: V) -> Result<V> {
+        match op {
+            "choose" => return Ok(json!({"fallback":true,"path":folder(a.s("path"),false).unwrap_or_else(|_|home())})),
+            "download" => return documents::download(&a),
+            "start" => { a["ui"]=json!(true); a["controller"]=json!(true); }
+            "meeting-start" => { a["controller"]=json!(true); }
+            "status"|"setup"|"media"|"devices"|"preferences"|"test-gpu"|"model-market"|
+            "market-install"|"neural-check"|"meeting-devices"|"meeting-status"|"meeting-stop"|
+            "meeting-camera-start"|"meeting-camera-frame"|"meeting-camera-stop"|
+            "clip"|"pause"|"resume"|"mark"|"stop"|"desktop-caption-start"|
+            "desktop-caption-translate"|"desktop-caption-heartbeat"|"desktop-caption-stop"|
+            "excerpt"|"list"|"read"|"share"|"forget"|"export"|"archive-video"|"browse"|"open"|
+            "models"|"translate-text"|"save-translation"|"research-plan"|"research-transcript-plan"|
+            "assist"|"assist-text"|"save-workspace-text"|"live"|"index"|"unindex"|"search"|"answer"|
+            "connections"|"link"|"unlink"|"catalog"|"runtime-start"|"runtime-stop"|"studio-image"|
+            "research"|"ppt-import"|"ai-guide"|"prepare"|"compose"|"production"|"draft"|"publish-file"|"shutdown"=>{}
+            _ => bail!("Only available on the host computer"),
+        }
+        self.dispatch(op,a)
+    }
+
+    fn dispatch(self: &Arc<Self>, op: &str, a: V) -> Result<V> {
         let e = &self.engine;
         let h = &self.hub;
         match op {
@@ -180,6 +205,7 @@ impl Service {
                 let mut s = e.status();
                 s["desktop"] = json!(self.desktop);
                 s["lanRunning"] = json!(self.lan.running());
+                s["controlState"] = self.lan.control_state();
                 let sessions = self.link.session_count();
                 s["captionSessions"] = json!(sessions);
                 s["busy"] = json!(
@@ -205,7 +231,7 @@ impl Service {
                 ensure!(!self.meeting.active(),"Stop the meeting before another recording");
                 e.start(&a)
             }
-            "meeting-devices" => Ok(json!({"audio":audio::devices(),"cameras":crate::meeting::cameras(),"ffmpeg":exe("ffmpeg").is_some(),"platform":env::consts::OS})),
+            "meeting-devices" => Ok(json!({"current":self.meeting.current(),"audio":audio::devices(),"cameras":crate::meeting::cameras(),"ffmpeg":exe("ffmpeg").is_some(),"platform":env::consts::OS})),
             "meeting-start" => {
                 ensure!(!self.closing.load(SeqCst)&&!e.active()&&!self.queue.active()&&!self.link.active(),"Finish other recording or caption sessions first");
                 self.meeting.start(&a)
@@ -333,8 +359,9 @@ impl Service {
             } else { mcp::save_guide(a.req("folder")?) },
             "lan-start" => {
                 ensure!(!self.closing.load(SeqCst),"Engine closing");
-                self.lan.start(&a, h.clone())
+                self.lan.start(&a, h.clone(), Arc::downgrade(self))
             }
+            "lan-approve" => self.lan.approve(a.req("code")?),
             "lan-status" => Ok(self.lan.status()),
             "lan-stop" => Ok(self.lan.stop()),
             "prepare" => studio::prepare(&a),
@@ -375,7 +402,7 @@ impl Service {
         clients.1 = Instant::now();
         Ok(())
     }
-    fn handle(&self, mut req: Request) -> io::Result<()> {
+    fn handle(self: &Arc<Self>, mut req: Request) -> io::Result<()> {
         let get = |key: &str| {
             req.headers()
                 .iter()
@@ -566,8 +593,13 @@ pub fn serve(desktop: bool) -> Result<()> {
             server.desktop_captions.reap(&server.engine.status());
             server.meeting.reap();
             let (clients, since) = *server.windows.lock().unwrap();
+            let controller = server.lan.controller_live();
+            if !controller {
+                server.engine.stop_remote();
+                server.meeting.close_remote();
+            }
             if clients == 0 && since.elapsed().as_secs() >= 12 {
-                server.meeting.close();
+                if !controller { server.meeting.close(); }
                 let state = server.engine.status();
                 if state["owner"] == "ui"
                     && matches!(

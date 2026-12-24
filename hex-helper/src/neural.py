@@ -54,7 +54,11 @@ if check:
         cuda=bool(torch.cuda.is_available())
     except Exception:
         cuda=False
-    print(json.dumps({"ready":True,"cuda":cuda}),file=reply,flush=True)
+    try:
+        mps=bool(torch.backends.mps.is_available())
+    except Exception:
+        mps=False
+    print(json.dumps({"ready":True,"cuda":cuda,"mps":mps}),file=reply,flush=True)
     raise SystemExit(0)
 codes = dict(x.split(":") for x in """en:eng_Latn tr:tur_Latn de:deu_Latn fr:fra_Latn es:spa_Latn it:ita_Latn nl:nld_Latn pl:pol_Latn pt:por_Latn ru:rus_Cyrl uk:ukr_Cyrl ar:arb_Arab ja:jpn_Jpan ko:kor_Hang zh:zho_Hans hi:hin_Deva sv:swe_Latn da:dan_Latn fi:fin_Latn el:ell_Grek cs:ces_Latn ro:ron_Latn hu:hun_Latn sk:slk_Latn bg:bul_Cyrl hr:hrv_Latn sr:srp_Cyrl ca:cat_Latn he:heb_Hebr id:ind_Latn vi:vie_Latn th:tha_Thai""".split())
 model = None
@@ -130,10 +134,14 @@ for line in sys.stdin:
                 if measure and device=="cuda":
                     torch.cuda.synchronize()
                     torch.cuda.reset_peak_memory_stats()
+                if measure and device=="mps":
+                    torch.mps.synchronize()
                 started=time.perf_counter()
                 result=infer(job["source"],job["target"],job["text"],live)
+                if measure and device=="mps":
+                    torch.mps.synchronize()
                 break
-            except RuntimeError as err:
+            except (RuntimeError,NotImplementedError) as err:
                 if mode in ("gpu","cpu") or device=="cpu" or attempt:
                     raise
                 fallback=True
@@ -141,6 +149,8 @@ for line in sys.stdin:
             model=None
             if device=="cuda":
                 torch.cuda.empty_cache()
+            elif device=="mps" and hasattr(torch.mps,"empty_cache"):
+                torch.mps.empty_cache()
             device="cpu"
         if measure and "translated" in result:
             result.update(loadMs=round((started-load_start)*1000,2),
@@ -161,7 +171,7 @@ for line in sys.stdin:
         reason="inference"
         if isinstance(exc,MemoryError) or "out of memory" in msg:
             reason="memory"
-        elif "cuda" in msg or "cublas" in msg or "cudnn" in msg:
+        elif "mps" in msg or "cuda" in msg or "cublas" in msg or "cudnn" in msg:
             reason="gpu_run"
         elif "torchvision" in msg:
             reason="vision"

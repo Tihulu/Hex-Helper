@@ -41,6 +41,7 @@
     <button id="railToggle" data-tip="Toggle sidebar|Kenar çubuğunu aç veya kapat"><i data-icon="sidebar"></i></button>
     <div class="crumb"><span data-tr="Stüdyo">Studio</span><i data-icon="right"></i><strong id="stage"></strong></div>
     <div class="spacer"></div>
+    <button id="controlNotice" hidden></button>
     <button id="liveLink" hidden><b class="light"></b><span data-tr="Canlıya dön">Return to live</span></button>
     <button id="make" class="outline" data-tip="Create a brief, report or presentation|Özet, rapor veya sunum oluştur"><i data-icon="spark"></i><span data-tr="Üret">Create</span></button>
     <button id="lang" data-tip="Switch to Turkish · Türkçe|İngilizceye geç · English"><i data-icon="globe"></i><span>EN</span></button>
@@ -119,6 +120,14 @@
             <label><span data-tr="İndirilen model">Downloaded model</span><select id="mediaModel"></select></label>
             <label><span data-tr="Model profili">Model profile</span><select id="performance"><option value="auto" data-tr="Otomatik">Automatic</option><option value="light">Light</option><option value="medium">Medium</option><option value="performance">Performance</option></select></label>
             <label><span data-tr="İşlemci">Compute</span><select id="compute"><option value="auto" data-tr="Otomatik">Auto</option><option value="gpu" data-tr="Sadece GPU">GPU only</option><option value="cpu" data-tr="Sadece CPU">CPU only</option></select></label>
+            <label id="appleLine" hidden><span data-tr="Apple ses kodlayıcı">Apple speech encoder</span>
+              <select id="appleEncoder">
+                <option value="auto" data-tr="Otomatik · uyumluysa Core ML">Auto · prefer Core ML</option>
+                <option value="coreml">Core ML + Metal</option>
+                <option value="metal" data-tr="Yalnız Metal">Metal only</option>
+              </select>
+              <small data-tr="Core ML için Neural Engine veya CPU seçimini macOS yapar. CPU modunda ikisi de kapalıdır.">macOS schedules Core ML on the Neural Engine or CPU. CPU mode skips both accelerators.</small>
+            </label>
             <small id="gpuInfo"></small><button id="testGPU" class="outline full" data-tr="GPU modelini dene">Test GPU model</button>
           </section>
           <label id="hexMode"><span data-tr="Konuşma tanıma">Transcription</span><select id="mode">

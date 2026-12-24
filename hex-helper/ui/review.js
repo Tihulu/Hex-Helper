@@ -139,6 +139,7 @@ function refreshReview(){
    tr("The model reads every section, note and diagram with the full script below. Photos stay local. Only their descriptions and dimensions are included.",
       "Model tüm bölümleri, notları ve şemaları aşağıdaki tam metinle birlikte okur. Fotoğraflar cihazda kalır. Yalnız açıklamaları ve boyutları eklenir."):
    tr("Create a draft from Source using your message or automatic improvements.","İletinle ya da otomatik geliştirmeyle Kaynak metninden bir taslak oluştur.");
+ if(globalThis.HexRemote&&d)set("reviewContext",tr("The host processes the full project. The model reads the script, notes and photo descriptions.","Sunucu tüm projeyi işler. Model metni, notları ve görsel açıklamalarını okur."));
  if(!d||maker.scriptFor!==d){
   $("reviewScript").value=d?.sources.join("\n")||"";
   maker.scriptFor=d
@@ -211,10 +212,11 @@ async function runReview(auto){
  const initial=web.length;
  const removed=d.sections.some(s=>s.webRefs?.some(i=>!web.some(w=>w.url===d.web?.[i-1]?.url)));
  if(research&&initial>=16)throw Error(tr("All 16 source slots are in use. Disable online research or remove unused research results first.","16 kaynak alanı dolu. Çevrimiçi araştırmayı kapat veya kullanılmayan araştırma sonuçlarını kaldır."));
- const destination=(remote?remoteHosts[provider]:"127.0.0.1:"+opts.port)+" · "+opts.model;
+ const destination=(globalThis.HexRemote?location.host:remote?remoteHosts[provider]:"127.0.0.1:"+opts.port)+" · "+opts.model;
  const info=[tr("Send the entire script and project to ","Tam metin ve çalışma şu modele gönderilsin mi? ")+destination,
    source.length.toLocaleString()+tr(" characters, "," karakter, ")+d.sections.length+tr(" sections including speaker notes, charts, image descriptions, project references and edit instructions."," bölüm, konuşmacı notları, şemalar, görsel açıklamaları, proje kaynakları ve düzenleme talimatları."),
    research?tr("Allow up to three text requests and four public queries with follow-up using ","İlk sonuçlara göre takip araması dahil en fazla üç metin isteği ve dört herkese açık sorgu için kaynaklar ")+engines.join(", "):
+   globalThis.HexRemote?tr("The host receives project data including embedded photos. The model receives descriptions.","Sunucu gömülü fotoğraflar dahil proje verilerini alır. Modele açıklamalar gönderilir."):
    tr("One text request. Photo files stay on this device.","Bir metin isteği. Fotoğraf dosyaları cihazda kalır."),saveSourceComments()];
  info.push(initial+tr(" selected references"," seçili kaynak"));
  if(removed&&!scoped)info.push(tr("Deselected citations will be detached.","Seçimi kaldırılan atıflar ayrılacak."));

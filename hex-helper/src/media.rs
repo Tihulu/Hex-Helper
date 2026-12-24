@@ -80,6 +80,18 @@ fn memory_snapshot_preserves_zero_and_unknown(){
     assert!(memory_snapshot("","")["ram"].is_null());
 }
 pub fn gpu() -> V {
+    if accelerator::APPLE_SILICON {
+        let mut memory = memory_snapshot("", "");
+        memory["unified"] = json!(true);
+        memory["ram"] = json!(accelerator::unified_bytes().map(|n| n / 1048576));
+        let mut adapters = accelerator::adapters();
+        if adapters.is_empty() {
+            adapters.push(output(Command::new("/usr/sbin/sysctl").args(["-n", "machdep.cpu.brand_string"]), 2)
+                .map(|s| plain(s.trim(), 90)).unwrap_or_else(|_| "Apple Silicon".into()));
+        }
+        return json!({"memory":memory,"platform":"macos","arch":"aarch64",
+            "adapters":adapters,"nvidia":false,"description":adapters.join(" · ")});
+    }
     let smi = exe("nvidia-smi").unwrap_or_else(|| {
         if cfg!(target_os = "linux") {
             PathBuf::from("/usr/bin/nvidia-smi")
@@ -372,7 +384,7 @@ pub fn inventory() -> V {
     let engines = accelerator::candidates();
     let options = accelerator::description(&engines);
     let cpu = engines.iter().any(|e| e.force_cpu);
-    let gpu = !options.is_empty();
+    let gpu = options.iter().any(|k| *k != "Core ML");
     let mut models = vec![];
     for (faster, available) in fast {
         models.push(json!({"id":faster,"name":"Faster-Whisper Large v3 Turbo · CUDA","cpu":false,"gpu":available,"kind":"ct2"}))
@@ -380,7 +392,9 @@ pub fn inventory() -> V {
     for path in files {
         let name = path.file_name().unwrap().to_string_lossy().to_lowercase();
         let english = !(name.contains(".en.") || name.contains(".en-") || name.contains("turbo"));
-        models.push(json!({"id":path,"english":english,"name":path.file_name().unwrap().to_string_lossy(),"cpu":cpu,"gpu":gpu,"kind":"ggml"}))
+        let coreml = options.contains(&"Core ML")
+            && accelerator::encoder_path(&path).is_some_and(|p| p.is_dir());
+        models.push(json!({"id":path,"coreml":coreml,"english":english,"name":path.file_name().unwrap().to_string_lossy(),"cpu":cpu,"gpu":gpu||coreml,"kind":"ggml"}))
     }
     for m in &mut models {
         m["key"] = json!(model_key(m.s("id")));
@@ -447,11 +461,36 @@ impl Drop for Temp {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+fn require_coreml(cfg: &V) -> bool {
+    accelerator::APPLE_SILICON && cfg.s("compute") != "cpu" && cfg.s("appleEncoder") == "coreml"
+}
+fn speech_engine(pref: &str, apple: &str, paired: bool, e: &accelerator::Candidate) -> bool {
+    if pref == "cpu" { return e.force_cpu && e.kind != "Core ML"; }
+    if apple == "coreml" { return paired && e.kind == "Core ML"; }
+    if e.kind == "Core ML" { return paired && apple != "metal"; }
+    pref != "gpu" || !e.force_cpu
+}
+#[test]
+fn apple_compute_modes() {
+    let engine = |kind, force_cpu| accelerator::Candidate {path:PathBuf::new(),kind,force_cpu};
+    let core = engine("Core ML",false);
+    let metal = engine("Metal",false);
+    let cpu = engine("CPU",true);
+    assert!(speech_engine("auto","auto",true,&core));
+    assert!(!speech_engine("auto","auto",false,&core));
+    assert!(speech_engine("auto","auto",true,&metal));
+    assert!(!speech_engine("gpu","metal",true,&core));
+    assert!(!speech_engine("gpu","auto",true,&cpu));
+    assert!(!speech_engine("auto","coreml",true,&metal));
+    assert!(!speech_engine("cpu","coreml",true,&core));
+    assert!(speech_engine("cpu","coreml",true,&cpu));
+}
 pub(crate) fn selected_model<'a>(cfg: &V, inv: &'a V) -> Option<&'a V> {
     let pick = cfg.s("mediaModel");
     let pref = cfg.s("compute");
     let allowed = |m: &&V| {
         (pick.is_empty() || m["id"] == pick)
+            && (!require_coreml(cfg) || m.yes("coreml"))
             && match pref {
                 "cpu" => m.yes("cpu"),
                 "gpu" => m.yes("gpu"),
@@ -473,6 +512,10 @@ pub(crate) fn selected_model<'a>(cfg: &V, inv: &'a V) -> Option<&'a V> {
             .min_by_key(|m| ((rank(m)-goal).abs(), if pref != "cpu" && m.yes("gpu") {0} else {1})) {
             return Some(m)
         }
+    }
+    if pick.is_empty() && pref != "cpu" && cfg.s("appleEncoder") != "metal" {
+        if let Some(m) = ms.iter().filter(allowed).find(|m| m.yes("coreml")
+            && (!cfg.yes("preferEnglish") || m.yes("english"))) { return Some(m); }
     }
     if cfg.yes("preferEnglish") && pick.is_empty() {
         if let Some(model) = ms
@@ -608,7 +651,9 @@ impl WhisperCli {
                     if let Some(kind) = accelerator::device(&answer.1) {
                         *self.selected.lock().unwrap() = Some(Selection {
                             index: i,
-                            label: format!("GPU · {kind}"),
+                            label: if candidate.kind == "Core ML" {
+                                "GPU · Metal + Core ML".into()
+                            } else { format!("GPU · {kind}") },
                             mode,
                         });
                         return Ok(answer);
@@ -697,9 +742,9 @@ impl WhisperCli {
         // search and timestamps. Leave long desktop/file jobs unchanged.
         let short = cancel.is_some() && pcm.len() <= 4 * 32000;
         if short && mode != Options::Legacy {
-            c.args([
-                "-ac", "320", "-bs", "3", "-bo", "3", "-nf", "-t", "3", "-ojf",
-            ]);
+            // Compiled Whisper encoders take a fixed 3000-frame input.
+            if candidate.kind != "Core ML" { c.args(["-ac", "320"]); }
+            c.args(["-bs", "3", "-bo", "3", "-nf", "-t", "3", "-ojf"]);
         } else {
             c.arg("-nt");
         }
@@ -716,7 +761,7 @@ impl WhisperCli {
             );
             c.arg("--translate");
         }
-        let (code, _, err) = command(&mut c, if candidate.force_cpu { 120 } else { 60 }, cancel)
+        let (code, _, err) = command(&mut c, if candidate.kind == "Core ML" { 180 } else if candidate.force_cpu { 120 } else { 60 }, cancel)
             .map_err(|e| {
                 let reason = if e.to_string().contains("timed out") {
                     "timeout"
@@ -734,6 +779,9 @@ impl WhisperCli {
         let transcript = dir.0.join("out.txt");
         if code != 0 || !transcript.is_file() {
             bail!("{}", accelerator::failure(&err, code));
+        }
+        if candidate.kind == "Core ML" {
+            ensure!(accelerator::coreml_verified(&err), "Core ML prediction or Metal not verified");
         }
         let mut timing = V::Null;
         if short && mode != Options::Legacy {
@@ -827,6 +875,10 @@ impl Decoder {
         }
         let inv = inventory();
         let pref = cfg.s("compute");
+        if require_coreml(cfg) {
+            ensure!(selected_model(cfg, &inv).is_some(),
+                "Core ML requires a paired encoder. Select bundled Tiny or switch Apple encoder to Auto.");
+        }
         let m = selected_model(cfg, &inv).context(
             "No compatible speech runtime and model. Check AI Market, GPU/CPU choice and model folders.",
         )?;
@@ -841,14 +893,12 @@ impl Decoder {
             Runner::Whisper(WhisperCli {
                 engines: accelerator::candidates()
                     .into_iter()
-                    .filter(|e| match pref {
-                        "gpu" => !e.force_cpu,
-                        "cpu" => e.force_cpu,
-                        _ => true,
-                    })
+                    .filter(|e| speech_engine(pref,
+                        if accelerator::APPLE_SILICON { cfg.s("appleEncoder") } else { "auto" },
+                        m.yes("coreml"), e))
                     .collect(),
                 selected: Arc::new(Mutex::new(None)),
-                strict: pref == "gpu",
+                strict: pref == "gpu" || require_coreml(cfg),
                 model: path,
                 english: m.yes("english"),
             })
@@ -1075,4 +1125,41 @@ fn speech_edges(pcm: &[u8]) -> V {
         }
     }
     V::Null
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn apple_streaming_proof_and_fallback() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = Temp(env::temp_dir().join(format!("hex-apple-{}", hex_id(10))));
+    fs::create_dir(&temp.0)?;
+    let mock = |kind, body: &str| -> Result<accelerator::Candidate> {
+        let path = temp.0.join(kind);
+        let script = format!(r#"#!/bin/sh
+set -eu
+{body}
+echo "whisper_backend_init_gpu: using MTL0 backend" >&2
+while [ "$1" != "-of" ]; do shift; done
+echo ok > "$2.txt"
+"#);
+        fs::write(&path, script)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+        Ok(accelerator::Candidate {path,kind,force_cpu:false})
+    };
+    let core = mock("Core ML", r#"
+case " $* " in *" -ac "*) exit 7;; esac
+echo "Core ML model loaded" >&2
+if [ "$2" = "paired.bin" ]; then echo "hex_helper: Core ML encoder completed" >&2; fi"#)?;
+    let metal = mock("Metal", r#"case " $* " in *" -ac 320 "*) ;; *) exit 8;; esac"#)?;
+    for (model, expected) in [("paired.bin","Metal + Core ML"), ("missing.bin","Metal")] {
+        let cli = WhisperCli {
+            engines: vec![core.clone(),metal.clone()],
+            selected: Arc::new(Mutex::new(None)),
+            strict: false, model: PathBuf::from(model), english: true,
+        };
+        let (text,_,_) = cli.run(&[1;32000],"en",false,Some(&AtomicBool::new(false)))?;
+        assert_eq!(text,"ok");
+        assert!(cli.label().ends_with(expected));
+    }
+    Ok(())
 }

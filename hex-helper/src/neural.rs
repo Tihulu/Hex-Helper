@@ -58,7 +58,7 @@ pub fn diagnose(a:&V)->Result<V>{
     if let Some(reason)=startup_issue(v.s("reason")){bail!("{reason}")}
     ensure!(v.s("reason")!="weights","Tokenizer files missing or invalid. Check the model folder.");
     ensure!(v.yes("ready"),"Python runtime check failed");
-    Ok(json!({"ready":true,"cuda":v.yes("cuda"),"private":py.starts_with(data())}))
+    Ok(json!({"ready":true,"cuda":v.yes("cuda"),"mps":v.yes("mps"),"private":py.starts_with(data())}))
 }
 
 pub fn worker_with(py:&Path,path:&Path,kind:&str,profile:&str)->Result<LineWorker>{

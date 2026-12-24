@@ -33,7 +33,18 @@ build_runtime(){
  install -m 755 "$tmp/$engine/bin/whisper-cli" "$dst/runtimes/whisper-cli-$engine"
 }
 if [[ $(uname -s) == Darwin ]]; then
- build_runtime metal -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON
+ export MACOSX_DEPLOYMENT_TARGET=13.3
+ # Keep Metal shaders inside the executables. Use the system BLAS even if
+ # another BLAS provider is on the builder's Homebrew search path.
+ metal=(-DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_ACCELERATE=ON
+        -DGGML_BLAS=ON -DGGML_BLAS_VENDOR=Apple -DCMAKE_OSX_DEPLOYMENT_TARGET=13.3
+        -DWHISPER_BUILD_SERVER=OFF -DWHISPER_BUILD_EXAMPLES=ON -DWHISPER_BUILD_IS_DEV=OFF)
+ if [[ $(uname -m) == arm64 ]]; then metal+=(-DCMAKE_OSX_ARCHITECTURES=arm64); fi
+ build_runtime metal "${metal[@]}" -DWHISPER_COREML=OFF
+ if [[ $(uname -m) == arm64 ]]; then
+  python3 "$here/macos/coreml.py" "$src"
+  build_runtime coreml "${metal[@]}" -DWHISPER_COREML=ON -DWHISPER_COREML_ALLOW_FALLBACK=OFF
+ fi
 else
  build_runtime cpu -DGGML_BMI2=OFF -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_F16C=OFF -DGGML_FMA=OFF -DGGML_SSE42=OFF
  if [[ ${HEX_HELPER_BUILD_GPU:-0} != 1 ]]; then
@@ -50,4 +61,15 @@ fi
 if [[ ${HEX_HELPER_SKIP_MODEL:-0} == 1 ]]; then echo 'Keeping existing Whisper weights.'; exit 0; fi
 fetch_verified 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin' tiny.bin 818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7
 install -m 600 tiny.bin "$dst/models/ggml-tiny-q5_1.bin"
+if [[ $(uname -s)-$(uname -m) == Darwin-arm64 ]]; then
+ fetch_verified 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-encoder.mlmodelc.zip' encoder.zip c88cbd2648e1f5415092bcf5256add463a0f19943e6938f46e8d4ffdebd47739
+ ditto -x -k encoder.zip encoder
+ bundle=ggml-tiny-encoder.mlmodelc
+ # macOS ships BSD find. Do not rely on the GNU -quit primary.
+ modeldir=$(find encoder -type d -name "$bundle" -print)
+ if [[ -z $modeldir && -f encoder/coremldata.bin ]]; then modeldir=encoder; fi
+ [[ -n "$modeldir" && -s "$modeldir/coremldata.bin" ]] || { echo "Missing or ambiguous Core ML encoder bundle" >&2; exit 1; }
+ mkdir -p "$dst/models/$bundle"
+ cp -R "$modeldir/." "$dst/models/$bundle/"
+fi
 echo "Local Whisper runtimes and starter model verified."

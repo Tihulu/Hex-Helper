@@ -5,6 +5,7 @@ mod audio;
 mod browser;
 mod browser_link;
 mod common;
+mod control;
 mod documents;
 mod illustrations;
 mod design;
@@ -59,6 +60,10 @@ struct Cli {
 enum Action {
     /// Open the desktop
     Gui,
+    /// Connect the native app to the local desktop engine.
+    #[cfg(target_os = "macos")]
+    #[command(hide = true)]
+    MacWindow,
     /// Write the built-in Hex Helper app icon (PNG).
     AppIcon {
         path: PathBuf,
@@ -80,6 +85,15 @@ enum Action {
     Serve {
         #[arg(long)]
         address: Option<String>,
+        /// Listen on a second specific private IPv4, e.g. a Tailscale address.
+        #[arg(long)]
+        also: Option<String>,
+        /// Allow one computer-approved controller over HTTPS. Includes recordings and model management.
+        #[arg(long, conflicts_with_all=["model","model_port","stop","status","approve"])]
+        full_control: bool,
+        /// Approve the matching phone code on this computer.
+        #[arg(long, conflicts_with_all=["stop","status"])]
+        approve: Option<String>,
         #[arg(long, default_value_t = 8765)]
         port: u16,
         #[arg(long, requires="model_port")]
@@ -457,6 +471,32 @@ fn watch(text: bool) -> Result<()> {
         thread::sleep(Duration::from_millis(400));
     }
 }
+fn prepare_upgrade(verbose: bool) -> Result<()> {
+    let Ok(status) = call("status", json!({})) else {
+        return Ok(());
+    };
+    // 0.7.x reports the recording state but not background caption jobs.
+    ensure!(
+        matches!(status.s("state"), "idle" | "done" | "error") && status["busy"] != true,
+        "Hex Helper is busy. Finish the current session, then run the installer again."
+    );
+    if status.s("version") == VERSION {
+        return Ok(());
+    }
+    ensure!(
+        !status.s("version").is_empty(),
+        "Quit the old engine before upgrading."
+    );
+    call("shutdown", json!({"ifIdle":true}))?;
+    for _ in 0..100 {
+        thread::sleep(Duration::from_millis(60));
+        if !server::discovery().exists() {
+            if verbose { println!("Stopped the idle Hex Helper engine."); }
+            return Ok(());
+        }
+    }
+    bail!("The previous engine is still closing. Retry the installer shortly.")
+}
 fn main() -> Result<()> {
     #[cfg(unix)]
     // SAFETY: set the local file mode before starting any thread.
@@ -487,8 +527,8 @@ fn main() -> Result<()> {
             }
             return Ok(());
         }
-        Action::Serve { address,port,model,model_port,status,stop } => {
-            if stop || status {
+        Action::Serve { address,also,full_control,approve,port,model,model_port,status,stop } => {
+            if stop || status || approve.is_some() {
                 if call("status",json!({})).is_err() && !server::discovery().exists() {
                     println!("LAN studio stopped.");
                     return Ok(());
@@ -497,12 +537,23 @@ fn main() -> Result<()> {
                 launch(true)?;
             }
             let state=if stop { call("lan-stop",json!({}))? }
+                else if let Some(code)=approve { call("lan-approve",json!({"code":code.to_uppercase()}))? }
                 else if status { call("lan-status",json!({}))? }
-                else { call("lan-start",json!({"address":address.unwrap_or_else(lan::suggested_address),
+                else { call("lan-start",json!({"address":address.unwrap_or_else(lan::suggested_address),"also":also,"fullControl":full_control,
                     "port":port,"model":model,"modelPort":model_port}))? };
             if state.yes("running") {
-                eprintln!("Private link. HTTP is unencrypted. Use a trusted network. Stop with hex-helper serve --stop");
-                println!("{}",state.req("url")?);
+                if state["control"].is_object() {
+                    let info=&state["control"];
+                    eprintln!("Full application control · HTTPS · {}\nSHA-256 {}\nStop with hex-helper serve --stop",info.s("state"),info.s("fingerprint"));
+                    if info["state"]=="pending" {
+                        eprintln!("Device {} · Only if the code on your phone matches, run hex-helper serve --approve {}",info.s("peer"),info.s("code"));
+                    }
+                } else {
+                    eprintln!("Private link. HTTP is unencrypted. Use a trusted network. Stop with hex-helper serve --stop");
+                }
+                if state["links"].is_array() {
+                    for link in state["links"].rows() { if !link.s("url").is_empty() { println!("{}",link.s("url")); } }
+                } else { println!("{}",state.req("url")?); }
             } else {
                 println!("LAN studio stopped.");
             }
@@ -646,31 +697,20 @@ fn main() -> Result<()> {
             );
             return Ok(());
         }
-        Action::PrepareUpgrade => {
-            let Ok(status) = call("status", json!({})) else {
-                return Ok(());
-            };
-            // 0.7.x reports the recording state but not background caption jobs.
-            ensure!(
-                matches!(status.s("state"), "idle" | "done" | "error") && status["busy"] != true,
-                "Hex Helper is busy. Finish the current session, then run the installer again."
-            );
-            if status.s("version") == VERSION {
-                return Ok(());
-            }
-            ensure!(
-                !status.s("version").is_empty(),
-                "Quit the old engine before upgrading."
-            );
-            call("shutdown", json!({"ifIdle":true}))?;
-            for _ in 0..100 {
-                thread::sleep(Duration::from_millis(60));
-                if !server::discovery().exists() {
-                    println!("Stopped the idle Hex Helper engine.");
-                    return Ok(());
+        Action::PrepareUpgrade => return prepare_upgrade(true),
+        #[cfg(target_os = "macos")]
+        Action::MacWindow => {
+            // Do not hand a newer frontend to an old engine, or interrupt live work.
+            if let Ok(status) = call("status", json!({})) {
+                if status.s("version") != VERSION {
+                    prepare_upgrade(false)?;
                 }
             }
-            bail!("The previous engine is still closing. Retry the installer shortly.")
+            launch(true)?;
+            // Pass only the private discovery path to the AppKit process.
+            // Neither the URL fragment nor a token belongs in argv or logs.
+            println!("{}", serde_json::to_string(&server::discovery())?);
+            return Ok(());
         }
         Action::Status => ("status", empty),
         Action::Stop => ("stop", empty),
