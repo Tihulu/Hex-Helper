@@ -42,7 +42,7 @@ function fixture(language="en"){
  vm.runInContext([
   slice("const el=","const any="),slice("function button(","function translate("),
   slice("function speechModelName(","function paintDevices("),ui("market.js"),
-  "var panel=modelStoragePanel(wrap,async()=>refreshed++);panel.update(false)"
+  "var panel=storageFolderPanel(wrap,'models',async()=>refreshed++);panel.update(false)"
  ].join("\n"),ctx);
  const button=label=>nodes.find(n=>n.tag==="button"&&n.textContent===label);
  return {ctx,state,requests,prompts,button,field:nodes.find(n=>n.tag==="input"),

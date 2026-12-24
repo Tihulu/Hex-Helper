@@ -89,7 +89,7 @@ pub fn destination(name: &str) -> PathBuf {
     }
 }
 
-fn writable(root: &Path) -> bool {
+pub(crate) fn writable(root: &Path) -> bool {
     #[cfg(unix)]
     {
         use std::{ffi::CString, os::unix::ffi::OsStrExt};
@@ -102,7 +102,7 @@ fn writable(root: &Path) -> bool {
 }
 
 #[cfg(unix)]
-fn free_bytes(path: &Path) -> Option<u64> {
+pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
     use std::{ffi::CString, mem::MaybeUninit, os::unix::ffi::OsStrExt};
     let name = CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut block = MaybeUninit::<libc::statvfs>::uninit();
@@ -117,7 +117,7 @@ fn free_bytes(path: &Path) -> Option<u64> {
 }
 
 #[cfg(windows)]
-fn free_bytes(path: &Path) -> Option<u64> {
+pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     #[link(name = "kernel32")]
     extern "system" {

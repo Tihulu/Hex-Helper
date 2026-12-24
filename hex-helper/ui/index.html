@@ -151,8 +151,12 @@
           </details>
           <hr>
           <div class="sectionHead"><i data-icon="folder"></i><h2 data-tr="Kayıt seçenekleri">Save options</h2></div>
-          <label for="folder" data-tr="Hedef klasör">Destination</label>
-          <div class="field"><input id="folder" spellcheck="false"><button id="choose" data-tip="Choose folder|Klasör seç"><i data-icon="folder"></i></button></div>
+          <div id="defaultDestination">
+            <label for="folder" data-tr="Hedef klasör">Destination</label>
+            <div class="field"><input id="folder" spellcheck="false"><button id="choose" data-tip="Choose folder|Klasör seç"><i data-icon="folder"></i></button></div>
+          </div>
+          <small id="outputDriveStatus" role="status" hidden></small>
+          <button id="outputDrive" class="outline full" hidden></button>
           <label data-tr="Dosya biçimi">File format</label>
           <div class="formats" id="formats"><button data-fmt="txt">TXT</button><button data-fmt="md">MD</button><button data-fmt="srt">SRT</button></div>
           <label class="toggle"><span data-tr="Zaman damgaları">Timestamps</span><input id="timestamps" type="checkbox"></label>

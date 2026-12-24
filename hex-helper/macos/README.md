@@ -1,4 +1,4 @@
-# Hex Helper 0.12.15 for Apple Silicon
+# Hex Helper 0.12.16 for Apple Silicon
 
 Use macOS 13.3 or later on an Apple Silicon Mac. For captions, project editing, slides, research and model settings see the [desktop manual](../README.md).
 
@@ -12,7 +12,9 @@ Browser extensions live under `~/Library/Application Support/jarvis/hex-helper/b
 
 ## External SSD or USB drive
 
-Open **AI Market → Storage → Choose folder**, create or select a folder such as `/Volumes/My SSD/Hex Models`, then click **Use this folder**. Grant removable volume access if macOS asks. **Copy local models** verifies and copies downloaded Whisper and GGUF files without deleting the originals. In **Local models**, select the copy marked **Selected folder**. Keep the drive connected during inference and downloads. See [model folders, reconnecting and safe removal](../README.md#store-models-on-an-external-drive).
+For transcripts, translations and generated files, open **AI Market → Storage → Outputs → Choose folder**. Select an existing writable folder such as `/Volumes/My SSD/Hex Outputs` and click **Use this folder**. [Outputs and reconnection](../README.md#save-outputs-to-an-external-drive)
+
+For models, open **AI Market → Storage → Models → Choose folder**, create or select a folder such as `/Volumes/My SSD/Hex Models`, then click **Use this folder**. Grant removable volume access if macOS asks. **Copy local models** verifies and copies downloaded Whisper and GGUF files without deleting the originals. In **Local models**, select the copy marked **Selected folder**. Keep the drive connected during inference and downloads. See [model folders, reconnecting and safe removal](../README.md#store-models-on-an-external-drive).
 
 ## Floating captions
 

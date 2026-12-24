@@ -653,7 +653,7 @@ function savePanel(body,d){
  append.append(cb,el("span",tr("Append cited source excerpts","Atıf yapılan kaynak satırlarını sona ekle")));box.append(append);
  const memo=maker.saveForm??={};
  const name=field(box,tr("File name","Dosya adı"),memo.name??d.title);
- const folder=field(box,tr("Destination","Hedef klasör"),memo.folder??(maker.folder||folderOfSession()));
+ const folder=field(box,tr("Destination","Hedef klasör"),memo.folder??(maker.folder||exportFolder()));
  name.oninput=()=>memo.name=name.value;folder.oninput=()=>memo.folder=folder.value;cb.checked=!!memo.append;cb.onchange=()=>memo.append=cb.checked;
  if(globalThis.HexRemote)folder.parentElement.hidden=true;
  else controlButton(box,tr("Browse folders","Klasör seç"),()=>choose("directory",folder.value,p=>memo.folder=folder.value=p),"outline");
@@ -698,7 +698,7 @@ function savePanel(body,d){
   files.replaceChildren();
   for(const path of maker.files){
    if(globalThis.HexRemote)files.append(el("small",path));
-   else controlButton(files,"↗   "+path,()=>api("open",{folder:path.slice(0,path.lastIndexOf("/"))||"/"}),"")
+   else controlButton(files,"↗   "+path,()=>api("open",{folder:parentFolder(path)}),"")
   }
  }
  renderFiles();body.append(box)
@@ -790,7 +790,7 @@ async function openMaker(){
  if(!maker.busy&&maker.bound!==view){
   if(first||!val("docSource").trim()&&!maker.draft||confirm(tr("Use the selected session instead of the current studio content?",
       "Stüdyodaki mevcut içeriğin yerine seçili oturumu yüklemek ister misin?"))){
-    resetReview();maker.theme="ink";maker.draft=null;maker.previous=null;maker.researchReceipt=[];maker.reviewIds=[];maker.designReceipt="";maker.files=[];maker.raw="";maker.folder=folderOfSession();maker.bound=view;
+    resetReview();maker.theme="ink";maker.draft=null;maker.previous=null;maker.researchReceipt=[];maker.reviewIds=[];maker.designReceipt="";maker.files=[];maker.raw="";maker.folder=exportFolder();maker.bound=view;
     resetResearch();$("instructions").value="";replaceSource(snapshotText(),session?.title||"");makeStatus()
   }
  }
@@ -858,7 +858,7 @@ function makeBind(){
  });
  hook("loadDoc",()=>$("sourceFile").click());$("sourceFile").onchange=protect(loadSourceFile);
  hook("appendNote",addSession);
- hook("useRows",()=>{replaceSource(snapshotText(),session?.title||"");maker.bound=view;maker.folder=folderOfSession()});
+ hook("useRows",()=>{replaceSource(snapshotText(),session?.title||"");maker.bound=view;maker.folder=exportFolder()});
  hook("visualExample",()=>openExplorationExample());
  hook("useDemo",()=>{resetResearch([],true);replaceSource(tr(
   "We tested two microphone positions. The first recording had a strong echo.\nMoving the microphone closer reduced the echo. The second sample was easier to understand.\nNext time, repeat both trials at the same input level and save the comparison.",

@@ -315,6 +315,8 @@ class Suite(unittest.TestCase):
         self.assertIn("items",send("browse",key))
         self.assertIn("devices",send("devices",key))
         self.assertIn("settings",send("setup",key))
+        self.assertNotIn("outputStorage",send("setup",key))
+        send("output-storage",key,400,dict(action="set",path=""))
         self.assertIn("accounts",send("connections",key))
         self.assertIn("media",send("media",key))
         self.assertIn("cameras",send("meeting-devices",key))
@@ -711,7 +713,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.12.15")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.12.16")
         current=self.root/"data/jarvis/hex-helper/current"
         self.assertIn(str(app),(current/"Hex-Helper-MCP.md").read_text())
         self.assertEqual(json.loads((current/"opencode-v2.json").read_text())["mcp"]["servers"]["hex-helper"]["command"],[str(app),"mcp"])
@@ -881,6 +883,9 @@ if 'install' in args and (home/'pip-fail').exists():sys.exit(1)
 
     def test_tail_exact_wav_and_excerpt(self):
         import wave
+        drive=self.root/"SSD · Recordings"
+        drive.mkdir()
+        self.api("output-storage",action="set",path=str(drive))
         j=json.loads(self.cli_run("start","--buffer","30"))
         sid=j["id"]
         self.await_state("recording")
@@ -891,6 +896,8 @@ if 'install' in args and (home/'pip-fail').exists():sys.exit(1)
         self.api("clip",400,id=sid,seconds=60)
         self.api("clip",400,id="wrong",seconds=30)
         saved=json.loads(self.cli_run("clip","30"))
+        self.assertTrue(drive.samefile(Path(saved["path"]).parent))
+        self.assertTrue(drive.samefile(Path(self.api("read",id=sid)["session"]["path"]).parent))
         with wave.open(saved["path"],"rb") as wav:
             self.assertEqual(wav.getframerate(),16000)
             self.assertEqual(wav.getnframes(),ms*16)
@@ -906,6 +913,7 @@ if 'install' in args and (home/'pip-fail').exists():sys.exit(1)
         self.assertEqual(self.await_state("done")["available"],0)
         self.api("clip",400,seconds=30)
         out=json.loads(self.cli_run("excerpt","30","--save"))
+        self.assertTrue(drive.samefile(Path(out["path"]).parent))
         self.assertEqual(Path(out["path"]).read_text(),out["text"]+"\n")
 
     def test_live_advances_only_confirmed_lines(self):
@@ -1239,7 +1247,7 @@ with wave.open(sys.argv[2]) as w:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.12.15")
+        self.assertEqual(hello["version"],"0.12.16")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)

@@ -274,8 +274,9 @@ impl Job {
         let end = st.elapsed;
         drop(st);
         let begin = (end - pcm.len() as i64 / 32).max(0);
-        let (f, path) = store::tail_file(&self.writer.lock().unwrap().path, begin, end, "wav")?;
-        media::wav(f, &pcm)?;
+        let (mut f, path) = store::tail_file(&self.writer.lock().unwrap().path, begin, end, "wav")?;
+        media::wav(&mut f, &pcm)?;
+        f.sync_data()?;
         Ok(json!({"path":path,"start":begin,"end":end,"samples":pcm.len()/2}))
     }
     fn run(self: Arc<Self>) {
@@ -577,7 +578,7 @@ impl Engine {
         if cfg["speech"] == "hex" && (file.is_some() || !media::api().is_file()) {
             media::require_hex()?;
         }
-        let writer = store::Writer::start(&cfg, file.is_some())?;
+        let writer = store::Writer::start(&cfg, file.is_some(), a["settings"]["folder"].as_str())?;
         let st = State {
             mode: if file.is_some() {
                 "importing"

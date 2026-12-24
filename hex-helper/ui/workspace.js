@@ -338,7 +338,11 @@ function openBatch(saved={}){
  const grid=el("div",null,"workspaceGrid");docs.append(grid);
  const mode=field(grid,tr("Grouping","Gruplama"),saved.mode||"separate",[["separate",tr("One output per file","Her dosyaya ayrı çıktı")],["combined",tr("Combine all transcripts","Tüm metinleri birleştir")]]);
  const target=field(grid,tr("Document language","Belge dili"),saved.target||cfg.documentLanguage||"en",langs.slice(0,5).concat([["auto",tr("Original","Kaynak dili")]]));
- const folder=field(docs,tr("Destination","Hedef"),saved.folder||val("folder"));
+ const folder=field(docs,tr("Destination","Hedef"),saved.folder||outputFolder());
+ button(docs,tr("Choose output folder","Çıktı klasörü seç"),()=>choose("directory",folder.value||setup.home,p=>{
+  if(folder.isConnected)folder.value=p;
+  else openBatch({...snapshot(),folder:p})
+ },true));
  const documentModel=modelPicker(docs,tr("Document model","Belge modeli"),"document",saved.documentModel);
  workspaceModelActions(translateBox,[translator,documentModel],translator);
  workspaceModelActions(docs,[translator,documentModel],documentModel);
@@ -528,13 +532,13 @@ function openTranslation(){
  button(box,tr("Transcribe and translate file","Dosyayı yazıya dök ve çevir"),()=>task(async()=>{
   const plan=engine.resolve(),a=source.value,b=target.value;
   if(!approveWorkspace([plan],tr("file translation","dosya çevirisi")))return;
-  input.value=await importMedia(file.value,{...preferences(),...speech.settings(),language:a},()=>stopping);
+  input.value=await importMedia(file.value,{...preferences(),...speech.settings(),folder:outputFolder(),language:a},()=>stopping);
   await translateText(input.value,a,b,plan,true)
  }));
  button(box,tr("Copy translation","Çeviriyi kopyala"),()=>clipboard(result.value));
  button(box,tr("Save translation","Çeviriyi kaydet"),()=>task(async()=>{
   if(!result.value.trim()||!lastTarget)throw Error(tr("Translate something first.","Önce bir metin çevir."));
-  const saved=await api("save-translation",{title:tr("Translation","Çeviri"),folder:val("folder"),target:lastTarget,text:result.value});status.textContent=saved.path
+  const saved=await api("save-translation",{title:tr("Translation","Çeviri"),folder:outputFolder(),target:lastTarget,text:result.value});status.textContent=saved.path
  }));
  button(box,tr("Speak translation","Çeviriyi seslendir"),()=>{
   if(!("speechSynthesis" in window))throw Error(tr("Speech synthesis unavailable","Seslendirme kullanılamıyor"));
@@ -547,7 +551,7 @@ function openTranslation(){
   if(a==="auto"||b==="auto"||!langs.some(([id])=>id===b))throw Error(tr("Choose both conversation languages explicitly.","İki konuşma dilini de seç."));
   if((await api("status")).busy)throw Error(tr("Stop the active recording first.","Önce açık kaydı durdur."));
   const plan=engine.resolve();if(!approveWorkspace([plan],tr("this conversation turn","bu konuşma turu")))return;
-  const j=await api("start",{ui:true,settings:{...preferences(),...speech.settings(),input:"mic",language:a,title:tr("Conversation","Konuşma")},buffer:0});
+  const j=await api("start",{ui:true,settings:{...preferences(),...speech.settings(),folder:outputFolder(),input:"mic",language:a,title:tr("Conversation","Konuşma")},buffer:0});
   own=j.id;workspaceBusy=true;status.textContent=tr("Recording ","Kaydediliyor ")+a+" → "+b;stop.disabled=false;
   stop.onclick=async()=>{
    if(!own||stopping)return;

@@ -113,7 +113,7 @@ function translate(){
  if(globalThis.HexRemote||globalThis.HexControl&&!HexControl.ready)return;
  if(globalThis.HexControl)HexControl.label();
  $("lang").querySelector("span").textContent=language.toUpperCase();
- populateSpeechLanguages();updateInputs();paintDevices();formatUI();renderHistory();renderRows();render();modelTarget()
+ populateSpeechLanguages();updateInputs();paintDevices();paintOutputDrive();formatUI();renderHistory();renderRows();render();modelTarget()
 }
 function populateSpeechLanguages(){
  const node=$("language"),selected=node.value||cfg.language||"";
@@ -253,7 +253,39 @@ function renderRows(fresh){
  $("copy").disabled=!body.childElementCount;
  scrollDown()
 }
-function folderOfSession(){return session?session.path.slice(0,session.path.lastIndexOf("/"))||"/":val("folder")}
+// Keep the user's ordinary destination in preferences even while the drive is selected.
+function outputStorage(){return globalThis.HexRemote||globalThis.HexControl?null:setup.outputStorage}
+function outputFolder(){return globalThis.HexRemote?"":outputStorage()?.path||val("folder").trim()}
+function parentFolder(path){
+ const split=Math.max(path.lastIndexOf("/"),path.lastIndexOf("\\"));
+ return path.slice(0,split===0||path[split-1]===":"?split+1:split)
+}
+function folderOfSession(){return session?.path?parentFolder(session.path):outputFolder()}
+function exportFolder(){
+ const storage=outputStorage();
+ return storage?.path||storage?.configured?outputFolder():folderOfSession()
+}
+function paintOutputDrive(){
+ const button=$("outputDrive"),status=$("outputDriveStatus"),storage=outputStorage();
+ button.hidden=!!(globalThis.HexControl||globalThis.HexRemote);
+ $("defaultDestination").hidden=!!storage?.path;
+ status.hidden=!storage?.path;
+ button.textContent=storage?.path?tr("Change output folder","Çıktı klasörünü değiştir"):tr("External output folder","Harici çıktı klasörü");
+ if(storage?.path){
+  const warning=outputStorageWarning(storage);
+  status.classList.toggle("unavailable",!!warning);
+  status.textContent=[storage.path,warning].filter(Boolean).join(" · ")
+ }
+}
+function updateOutputStorage(state){
+ if(outputStorage()?.path!==state.path){
+  // A retained draft should use the new destination on its next save.
+  delete maker.folder;
+  if(maker.saveForm)delete maker.saveForm.folder
+ }
+ setup.outputStorage=state;
+ paintOutputDrive();render()
+}
 function renderMeta(){
  if(!session)return;
  const m=$("meta");
@@ -331,7 +363,7 @@ function render(){
    ?tr("Check the selected audio device and Microphone access in System Settings → Privacy & Security. You can still transcribe files.","Ses aygıtını ve Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon iznini kontrol et. Dosyadan deşifre kullanılabilir.")
    :tr(error,"Ses girişi bulunamadı. PipeWire ve ses aygıtlarını kontrol et. Dosyadan deşifre kullanılabilir.");
  $("issue").hidden=!error;set("issue",error===audio.error&&error?noInput:error);
- const path=session?.path||val("folder")+"  /  "+format.toUpperCase();
+ const path=session?.path||outputFolder()+"  /  "+format.toUpperCase();
  set("path",path);$("path").title=path;
  $("run").disabled=sending||!rows.length;
  $("new").disabled=active()&&live;
@@ -363,7 +395,7 @@ async function start(file=""){
  busy=true;render();
  try{
   await persist();
-  const settings={...preferences(),title:val("title").trim()};
+  const settings={...preferences(),folder:outputFolder(),title:val("title").trim()};
   if(file&&settings.fmt==="srt")settings.fmt="txt";
   if(file&&view)settings.title="";
   job=await api("start",{ui:true,file,settings,buffer:file?0:Number(val("buffer"))||0});
@@ -401,7 +433,7 @@ async function choose(kind,initial,done,keepOpen=false){
 function exportDialog(isReport=false,preset="",saved={}){
  const id=view,original=session,body=dialog(isReport?tr("Save response","Yanıtı kaydet"):tr("Export a copy","Kopya aktar"));
  const title=field(body,tr("File name","Dosya adı"),saved.title||original.title+(isReport?tr(" notes"," notları"):""));
- const folder=field(body,tr("Folder","Klasör"),preset||folderOfSession());
+ const folder=field(body,tr("Folder","Klasör"),preset||exportFolder());
  button(body,tr("Browse folders","Klasörlere göz at"),()=>choose("directory",folder.value,p=>exportDialog(isReport,p,{title:title.value,fmt:formatField?.value,stamps:stamps?.value})),"");
  const options=[["txt","TXT"],["md","Markdown"],["json","JSON"]];
  if(original.source==="mic")options.push(["srt","SRT"]);
@@ -429,7 +461,7 @@ function modelTarget(){
  set("target",tr("Send selected text to "+dest+". Check whether the provider forwards data.",
        "Seçilen metin "+dest+" adresine gönderilir. Sunucunun veriyi dışarı aktarıp aktarmadığını kontrol et."))
 }
-function connections(initial="lan",folder=val("folder")||setup.home){
+function connections(initial="lan",folder=outputFolder()||setup.home){
  const box=dialog(tr("Connections","Bağlantılar")),wrap=el("div",null,"connectionDesk");
  const tabs=el("div",null,"formats"),network=el("section"),agent=el("section");
  wrap.append(tabs,network,agent);box.append(wrap);
@@ -748,6 +780,7 @@ function bind(){
  action("export",()=>exportDialog());
  action("saveResult",()=>exportDialog(true));
  action("choose",()=>choose("directory",val("folder"),async path=>{$("folder").value=path;await persist();render()}));
+ if(!globalThis.HexControl)action("outputDrive",()=>openMarket("outputs"));
  action("reveal",()=>api("open",{folder:folderOfSession()}));
  action("refresh",async()=>{audio=await api("devices");Object.assign(setup,await api("media"));updateInputs();paintDevices();render();notify(tr("Inputs refreshed","Girişler yenilendi"))});
  action("integration",connections);action("diagnostics",diagnostics);action("close",closeDialog);

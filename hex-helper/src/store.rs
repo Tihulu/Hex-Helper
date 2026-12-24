@@ -267,7 +267,7 @@ pub struct Writer {
     c: Connection,
 }
 impl Writer {
-    pub fn start(cfg: &V, file: bool) -> Result<Self> {
+    pub fn start(cfg: &V, file: bool, requested: Option<&str>) -> Result<Self> {
         let fmt = cfg.s("fmt");
         ensure!(!file || fmt != "srt", "File import has no timestamps");
         let title = cfg.req("title").unwrap_or(if cfg["ui"] == "tr" {
@@ -276,7 +276,7 @@ impl Writer {
             "Voice note"
         });
         let (mut out, path) = new_file(
-            &folder(cfg.s("folder"), true)?,
+            &crate::output_storage::resolve(requested, Some(&expand(cfg.req("folder")?)))?,
             &format!(
                 "{} {}",
                 title,
@@ -340,6 +340,8 @@ impl Writer {
         Ok(())
     }
     pub fn finish(&mut self, error: &str, duration: i64) -> Result<()> {
+        let sync = self.out.sync_data().context("Could not finish saving the transcript. Check the output drive.");
+        let error = if sync.is_err() { "Could not finish saving the transcript. Check the output drive." } else { error };
         self.c.execute(
             "UPDATE sessions SET state=?,error=?,duration=max(duration,?) WHERE id=?",
             params![
@@ -349,8 +351,7 @@ impl Writer {
                 self.id
             ],
         )?;
-        self.out.sync_data()?;
-        Ok(())
+        sync
     }
 }
 pub fn export(a: &V) -> Result<V> {
@@ -363,12 +364,12 @@ pub fn export(a: &V) -> Result<V> {
     );
     ensure!(a["report"].is_null() || fmt == "md", "Reports use Markdown");
     let title = plain(a.req("title").unwrap_or(info.s("title")), 120);
-    let (mut out, path) = new_file(&folder(a.req("folder")?, true)?, &title, fmt)?;
+    let (mut out, path) = new_file(&crate::output_storage::destination(a)?, &title, fmt)?;
     if let Some(t) = a["report"].as_str() {
         writeln!(out, "{t}")?
     } else if fmt == "json" {
         serde_json::to_writer_pretty(
-            out,
+            &mut out,
             &json!({"entries":data["rows"],"created":info["created"],"title":info["title"]}),
         )?
     } else {
@@ -383,6 +384,7 @@ pub fn export(a: &V) -> Result<V> {
             out.write_all(line(row, fmt, a["timestamps"] != false, n).as_bytes())?;
         }
     }
+    out.sync_data()?;
     Ok(json!({"path":path}))
 }
 pub fn excerpt(a: &V, state: &V) -> Result<V> {
@@ -416,6 +418,7 @@ pub fn excerpt(a: &V, state: &V) -> Result<V> {
     if a.yes("save") {
         let (mut f, p) = tail_file(Path::new(info.s("path")), start, end, "txt")?;
         writeln!(f, "{text}")?;
+        f.sync_data()?;
         result["path"] = json!(p);
     }
     Ok(result)
@@ -427,5 +430,6 @@ pub fn tail_file(path: &Path, start: i64, end: i64, ext: &str) -> Result<(File, 
         clock(start).replace(':', "."),
         clock(end).replace(':', ".")
     );
-    new_file(path.parent().context("Folder")?, &stem, ext)
+    let dir = crate::output_storage::resolve(None, path.parent())?;
+    new_file(&dir, &stem, ext)
 }

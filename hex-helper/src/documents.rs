@@ -886,8 +886,10 @@ pub fn download(a: &V) -> Result<V> {
 pub fn save(a: &V) -> Result<V> {
     let d = validate(&a["draft"])?;
     let (ext, bytes) = encode(a, &d)?;
+    let dir = crate::output_storage::destination(a)?;
+    crate::model_storage::check_space(&dir, bytes.len() as u64)?;
     let (mut f, path) = new_file(
-        &folder(a.req("folder")?, true)?,
+        &dir,
         &plain(a.req("name").unwrap_or(d.s("title")), 115),
         ext,
     )?;

@@ -4,7 +4,15 @@ Transcribe a recording, caption a browser tab or follow a meeting live. Search t
 
 [Apple Silicon](#apple-silicon) · [Linux](#linux) · [Windows](#windows) · [External drives](#external-model-storage) · [Whisper](#whisper-on-apple-silicon) · [Local models](#local-models) · [Türkçe](#türkçe) · [Releases](https://github.com/Tihulu/Hex-Helper/releases)
 
-**New in 0.12.15 for Apple Silicon and Linux** · [Use an external drive for AI models](#external-model-storage)
+**0.12.16 source · External output folders** · [Output settings](hex-helper/README.md#save-outputs-to-an-external-drive)
+
+Choose **AI Market → Storage → Outputs → Choose folder → Use this folder**. Save new transcripts, translations, reports, slide decks and HTML pages on a connected drive. The model folder has its own setting. **Restore default** brings back your previous destination.
+
+**Harici diske kayıt** · **AI Market → Depolama → Çıktılar → Klasör seç → Bu klasörü kullan** ile yeni çıktıları harici diske kaydet. Model klasörünü ayrı seçebilirsin. **Varsayılana dön** önceki kayıt konumunu geri getirir.
+
+For version 0.12.16 from this source archive use `bash Build.command --install` on Apple Silicon or `bash install.sh` on Linux. For ready-to-use packages and current one-line commands see the [latest installation guide](https://github.com/Tihulu/Hex-Helper#apple-silicon).
+
+## Previous release guides
 
 ## Apple Silicon
 

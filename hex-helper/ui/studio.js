@@ -451,7 +451,7 @@ function saveLive(){
  if(!a?.text)return;
  const box=dialog(tr("Save model notes","Model notlarını kaydet"));
  const name=field(box,tr("File name","Dosya adı"),session.title+" "+a.task+" "+a.lang);
- const folder=field(box,tr("Destination","Hedef klasör"),folderOfSession());
+ const folder=field(box,tr("Destination","Hedef klasör"),exportFolder());
  box.append(el("p",tr("Markdown snapshot. Your transcript will stay unchanged.",
       "Markdown kopyası kaydedilir. Transkriptin değişmez.")));
  button(box,tr("Save copy","Kopyayı kaydet"),async()=>{

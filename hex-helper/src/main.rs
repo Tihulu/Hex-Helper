@@ -20,6 +20,7 @@ mod layout;
 mod catalog;
 mod market;
 mod model_storage;
+mod output_storage;
 mod mcp;
 mod media;
 mod meeting;
@@ -380,9 +381,11 @@ fn produce(mut a: Compose) -> Result<()> {
         }
         s
     };
-    if let Some(f) = a.folder {
-        dest = absolute(&f)?
-    }
+    dest = if let Some(f) = a.folder {
+        absolute(&f)?
+    } else {
+        output_storage::resolve(None, Some(&dest))?
+    };
     let mut args = json!({"source":text,"title":a.title.unwrap_or_default(),"guidance":a.instructions,"provider":a.provider,"model":a.model,"mode":a.mode,"size":a.size,"lang":a.lang,"project":a.project,"profile":a.profile,"port":a.port,"allowCloud":a.allow_cloud,"mask":a.mask});
     if matches!(
         a.provider.as_str(),

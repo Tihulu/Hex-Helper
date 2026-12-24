@@ -1,4 +1,4 @@
-# Hex Helper 0.12.15 · Local speech on Linux, Windows and macOS
+# Hex Helper 0.12.16 · Local speech on Linux, Windows and macOS
 
 Start with **Speech engine → Automatic** and **Compute → Automatic** in the browser. Play a video with speech, select the spoken language or Auto-detect, then press **Start captions**. On the desktop choose **TIHULU Media Center → Auto** for local Whisper. This works independently of a Hex account. Choose **TR** in the extension or the globe in the desktop app for Turkish.
 
@@ -6,10 +6,11 @@ Start with **Speech engine → Automatic** and **Compute → Automatic** in the 
 
 ## External model storage
 
-Use **AI Market → Storage** to select an existing model folder on a mounted drive. See [external storage](README.md#store-models-on-an-external-drive) for folder names and copying. The native Linux build uses your account’s regular file permissions. Flatpak users can grant just the chosen folder in Flatseal or with a per-user override. Replace the sample path with your actual model folder and restart Hex Helper.
+In **AI Market → Storage**, choose **Models** for weights or **Outputs** for [new transcripts and generated files](README.md#save-outputs-to-an-external-drive). Select an existing folder on a mounted drive. See [external storage](README.md#store-models-on-an-external-drive) for folder names and copying. The native Linux build uses your account’s regular file permissions. Flatpak users can grant just the chosen folder in Flatseal or with a per-user override. Replace the sample path with your actual model folder and restart Hex Helper.
 
 ```bash
 flatpak override --user --filesystem="/media/$USER/My SSD/Hex Models" io.github.Tihulu.HexHelper
+flatpak override --user --filesystem="/media/$USER/My SSD/Hex Outputs" io.github.Tihulu.HexHelper
 ```
 
 ## First use

@@ -190,7 +190,7 @@ An empty list can be correct. For a content test, the user can enable **Share wi
 }
 
 pub fn save_guide(destination:&str) -> Result<V> {
-    let (mut f,path)=new_file(&folder(destination,true)?,"Hex Helper MCP Setup","md")?;
+    let (mut f,path)=new_file(&crate::output_storage::resolve(Some(destination),None)?,"Hex Helper MCP Setup","md")?;
     if let Err(e)=f.write_all(guide().as_bytes()).and_then(|_|f.sync_data()) {
         drop(f);
         let _=fs::remove_file(&path);

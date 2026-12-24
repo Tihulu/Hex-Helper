@@ -161,7 +161,7 @@ pub(crate) fn archive(a: &V) -> Result<V> {
         &json!({"title":plain(a.req("title").unwrap_or("Browser captions"),90)}),
         false,
     )?;
-    let mut w = store::Writer::start(&cfg, false)?;
+    let mut w = store::Writer::start(&cfg, false, None)?;
     w.backend("Browser · local")?;
     let mut end = 0;
     for cue in entries {
@@ -196,6 +196,7 @@ impl Service {
         }
         let mut reply = self.dispatch(op,a)?;
         if matches!(op, "media" | "setup") {
+            if let Some(obj) = reply.as_object_mut() { obj.remove("outputStorage"); }
             if let Some(market) = reply["media"]["market"].as_object_mut() { market.remove("storage"); }
         }
         Ok(reply)
@@ -220,9 +221,12 @@ impl Service {
                 s["engine"] = json!("rust");
                 Ok(s)
             }
-            "setup" => Ok(
-                json!({"settings":store::prefs(&V::Null,false)?,"audio":audio::devices(),"home":home(),"opencode1":mcp::config(true),"opencode2":mcp::config(false),"media":media::inventory(),"gpu":media::gpu()}),
-            ),
+            "setup" => {
+                let settings = store::prefs(&V::Null,false)?;
+                let outputs = crate::output_storage::summary(settings.s("folder"));
+                Ok(json!({"settings":settings,"outputStorage":outputs,"audio":audio::devices(),"home":home(),"opencode1":mcp::config(true),"opencode2":mcp::config(false),"media":media::inventory(),"gpu":media::gpu()}))
+            }
+            "output-storage" => crate::output_storage::handle(&a),
             "media" => Ok(json!({"media":media::inventory(),"gpu":media::gpu()})),
             "model-storage" => crate::model_storage::handle(&a),
             "model-market" => crate::catalog::handle(&a),
@@ -291,7 +295,7 @@ impl Service {
                 let target=a.req("target")?;
                 ensure!(crate::subtitles::TARGETS.split_whitespace().any(|v|v==target),"Unsupported target language");
                 ensure!((1..=1_000_000).contains(&text.chars().count()),"Translation exceeds the save limit");
-                let dir=folder(a.req("folder")?,true)?;
+                let dir=crate::output_storage::destination(&a)?;
                 let title=format!("{} · translation ({target})",plain(a.req("title")?,100));
                 let (mut out,path)=new_file(&dir,&title,"txt")?;
                 out.write_all(text.as_bytes())?;
@@ -337,7 +341,7 @@ impl Service {
                 let kind=a.req("kind")?;
                 ensure!(matches!(kind,"tasks"|"clean"|"ask"),"Invalid assistant output");
                 ensure!((1..=24000).contains(&text.chars().count()),"Assistant output exceeds save limit");
-                let dir=folder(a.req("folder")?,true)?;
+                let dir=crate::output_storage::destination(&a)?;
                 let title=format!("{} · {kind}",plain(a.req("title")?,100));
                 let (mut out,path)=new_file(&dir,&title,"txt")?;
                 out.write_all(text.as_bytes())?;out.sync_data()?;
