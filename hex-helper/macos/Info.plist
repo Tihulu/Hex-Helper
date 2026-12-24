@@ -7,8 +7,8 @@
 <key>CFBundleExecutable</key><string>HexHelper</string>
 <key>CFBundleIconFile</key><string>HexHelper.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.12.14</string>
-<key>CFBundleVersion</key><string>0.12.14</string>
+<key>CFBundleShortVersionString</key><string>0.12.15</string>
+<key>CFBundleVersion</key><string>0.12.15</string>
 <key>NSLocalNetworkUsageDescription</key><string>Connect approved devices on your private network when you start the server.</string>
 <key>NSAppTransportSecurity</key>
 <dict>
@@ -23,5 +23,6 @@
 <key>NSHighResolutionCapable</key><true/>
 <key>NSCameraUsageDescription</key><string>Preview your camera in Meeting when you turn the camera on.</string>
 <key>NSMicrophoneUsageDescription</key><string>Record speech for local transcription and translation.</string>
+<key>NSRemovableVolumesUsageDescription</key><string>Read models and save downloads or copies in the folder you choose on an external drive.</string>
 <key>LSMinimumSystemVersion</key><string>13.3</string>
 </dict></plist>

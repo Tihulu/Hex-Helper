@@ -1,4 +1,4 @@
-# Hex Helper 0.12.14 for Apple Silicon
+# Hex Helper 0.12.15 for Apple Silicon
 
 Use macOS 13.3 or later on an Apple Silicon Mac. For captions, project editing, slides, research and model settings see the [desktop manual](../README.md).
 
@@ -9,6 +9,10 @@ Open **Hex Helper.app** in Applications. The native window uses AppKit and WebKi
 For a first recording choose **Local Whisper → Auto**. Allow microphone access when recording from a microphone. Importing a file works without that permission. **System audio** uses the built-in ScreenCaptureKit input or an existing loopback input. It can hear other applications. With ScreenCaptureKit, approve Screen & System Audio Recording under System Settings → Privacy & Security. On older releases look for Screen Recording. Reopen the app if prompted. Only audio is sent to the engine. Meeting captions process the microphone and system output separately. Headphones help keep the streams separate. Camera preview needs separate camera permission. Use Clean preview with OBS for a virtual camera.
 
 Browser extensions live under `~/Library/Application Support/jarvis/hex-helper/browser`. Choose the Brave or Firefox folder for your browser, reload the extension and refresh existing tabs after an upgrade. For a first installation see the portable guide.
+
+## External SSD or USB drive
+
+Open **AI Market → Storage → Choose folder**, create or select a folder such as `/Volumes/My SSD/Hex Models`, then click **Use this folder**. Grant removable volume access if macOS asks. **Copy local models** verifies and copies downloaded Whisper and GGUF files without deleting the originals. In **Local models**, select the copy marked **Selected folder**. Keep the drive connected during inference and downloads. See [model folders, reconnecting and safe removal](../README.md#store-models-on-an-external-drive).
 
 ## Floating captions
 
@@ -52,7 +56,7 @@ Open **AI Market → Get models → Search Whisper**. The built-in catalog conta
 - **Download & use** checks the size, SHA-256 and Whisper header before installing. The app selects the model for the next session when idle. If you have an active session, finish it and choose **Use model**. **Download** saves the model without changing your selection.
 - **Large v3 Turbo Q5** is a 574 MB multilingual transcription option. For direct speech-to-English translation, choose **Large v3 Q5** (1.08 GB) or **Medium Q5** (539 MB). English-only files are marked with `.en`.
 - **Local models → Whisper → English** sets the direct translation model independently. With automatic selection, the app looks for a compatible multilingual model when the transcription model is Turbo or English-only.
-- Downloads live in the app's `models` directory under Application Support. If the file already exists, verification can reuse it without another download. Stop an in-progress transfer with **Cancel**. The app leaves the previous selection in place if verification fails.
+- By default, downloads live in the app's `models` directory under Application Support. If the file already exists, verification can reuse it without another download. Stop an in-progress transfer with **Cancel**. The app leaves the previous selection in place if verification fails.
 
 The Mac release test downloads Large v3 Turbo Q5 through the app and checks automatic detection and fixed Turkish on a [Google FLEURS Turkish development clip](https://huggingface.co/datasets/google/fleurs) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted to mono PCM for testing). It also transcribes a short [whisper.cpp speech fixture](https://github.com/ggml-org/whisper.cpp/tree/v1.9.5/samples). A successful check confirms compatibility with this recording. Recognition quality depends on language and audio.
 

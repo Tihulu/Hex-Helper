@@ -2,7 +2,7 @@
 //! Whisper GGML speech models. Only the server constructs filenames, Hub
 //! revisions and digests. UI actions refer to an official ID or a search offer.
 use super::InstallGuard;
-use crate::{catalog as hub, common::*, media};
+use crate::{catalog as hub, common::*, media, model_storage};
 use std::sync::{atomic::AtomicU64, LazyLock};
 
 const REPO: &str = "ggerganov/whisper.cpp";
@@ -210,7 +210,6 @@ impl Transfer {
 
     fn prepare(&self, item: &V) -> Result<(PathBuf, Option<super::Stage>)> {
         let name = filename(item);
-        let dest = private(data().join("models"))?.join(&name);
         let inv = media::inventory();
         // Reuse renamed files and HF cache links only after full verification.
         for model in inv["models"].rows().iter().filter(|m| m["kind"] == "ggml" && m["size"] == item["size"]) {
@@ -222,12 +221,15 @@ impl Transfer {
             }
         }
         ensure!(!item.yes("reuseOnly"), "Existing model missing or checksum mismatch. Rescan the local files.");
-        ensure!(!dest.try_exists()? && !dest.is_symlink(),
+        let dir = model_storage::writable_dir("models")?;
+        let dest = dir.join(&name);
+        ensure!(!dest.try_exists()? && !model_storage::is_link(&dest),
             "A different or incomplete file already exists at {}. Move it before retrying.", dest.display());
         ensure!(!self.cancel.load(SeqCst), "Cancelled");
         self.received.store(0,SeqCst);
         self.state.lock().unwrap()["stage"] = json!("downloading");
-        let stage = super::Stage(private(data().join(format!(".whisper-{}",hex_id(16))))?);
+        model_storage::check_space(&dir, item["size"].as_u64().context("Missing model size")?)?;
+        let stage = super::Stage(model_storage::stage(&dir)?);
         let partial = stage.0.join("download");
         let response = hub::download(item, &self.cancel)?;
         if let Some(length) = response.header("Content-Length") {
@@ -250,7 +252,7 @@ impl Transfer {
             ensure!(!self.cancel.load(SeqCst), "Cancelled");
             let (path,stage) = prepared?;
             if let Some(dir) = &stage {
-                fs::hard_link(dir.0.join("download"), &path).context("Cannot add model without replacing an existing file.")?;
+                model_storage::publish(&dir.0.join("download"), &path)?;
             }
             Ok(json!({"path":path,"reused":stage.is_none(),"installed":stage.is_some(),
                 "key":media::model_key(&path.to_string_lossy())}))

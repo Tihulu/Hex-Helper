@@ -161,7 +161,7 @@ fn cuda_root(h: &Path) -> PathBuf {
 fn standalone_cuda()->Option<PathBuf>{crate::runtime::selected(&data().join("faster-whisper-runtime-v1"))}
 pub fn enable_faster()->Result<V>{
     ensure!(cfg!(target_os="linux")||cfg!(target_os="windows"),"CUDA Faster-Whisper requires Linux or Windows with NVIDIA CUDA");
-    ensure!(profiles().iter().any(|(_,cfg)|["model.bin","config.json","tokenizer.json"].iter().all(|n|turbo(cfg).join(n).is_file())), "No complete local Faster-Whisper Turbo model found");
+    ensure!(external_turbo().is_some() || profiles().iter().any(|(_,cfg)|turbo_complete(&turbo(cfg))), "No complete local Faster-Whisper Turbo model found");
     let packages=if cfg!(target_os="linux"){vec!["faster-whisper>=1.1,<2","ctranslate2>=4.5,<5","nvidia-cublas-cu12>=12,<13","nvidia-cudnn-cu12>=9,<10"]}else{vec!["faster-whisper>=1.1,<2","ctranslate2>=4.5,<5"]};
     crate::runtime::setup(&data().join("faster-whisper-runtime-v1"),&packages,
         "import faster_whisper,ctranslate2,numpy;assert ctranslate2.get_cuda_device_count()>0",1500)?;
@@ -174,6 +174,16 @@ fn media_cuda_ready(h: &Path) -> bool {
         && package().is_some()
 }
 fn cuda_ready(h:&Path)->bool{media_cuda_ready(h)||standalone_cuda().is_some()}
+fn turbo_complete(path: &Path) -> bool {
+    ["model.bin","config.json","tokenizer.json"].iter().all(|n|path.join(n).is_file())
+}
+fn external_turbo() -> Option<PathBuf> {
+    if !cfg!(any(target_os="linux", windows)) { return None }
+    let dir = crate::model_storage::external()?.join("faster-whisper-models");
+    let path = dir.join("large-v3-turbo");
+    (!crate::model_storage::is_link(&dir) && crate::market::plain_model_dir(&path)
+        && turbo_complete(&path)).then_some(path)
+}
 fn turbo(cfg: &V) -> PathBuf {
     PathBuf::from(cfg.s("model_dir")).join("faster-whisper-models/large-v3-turbo")
 }
@@ -285,7 +295,7 @@ fn cuda_command(model: &Path) -> Result<Command> {
         .env("PYTHONDONTWRITEBYTECODE", "1");
     Ok(c)
 }
-fn ggml(path: &Path) -> bool {
+pub(crate) fn ggml(path: &Path) -> bool {
     if path.extension().is_none_or(|e| e != "bin")
         || path.file_name().is_some_and(|n| n == "model.bin")
         || !path
@@ -315,7 +325,7 @@ fn speech_capabilities(path: &Path, name: &str) -> (bool, bool) {
     }
     (name.contains(".en.") || name.contains(".en-"), name.contains("turbo"))
 }
-fn scan(p: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize) {
+fn scan(p: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize, external: bool) {
     if !p.is_dir() || depth == 0 {
         return;
     }
@@ -326,6 +336,8 @@ fn scan(p: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize) {
             }
             *budget -= 1;
             let file = e.path();
+            if external && (crate::model_storage::is_link(&file)
+                || e.file_name().to_string_lossy().starts_with(".hex-stage-")) { continue; }
             if file.is_symlink() {
                 if file.is_file() && ggml(&file) && !files.contains(&file) {
                     files.push(file)
@@ -333,7 +345,7 @@ fn scan(p: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize) {
                 continue;
             }
             if file.is_dir() {
-                scan(&file, depth - 1, files, budget)
+                scan(&file, depth - 1, files, budget, external)
             } else if ggml(&file) && !files.contains(&file) {
                 files.push(file)
             }
@@ -346,6 +358,11 @@ pub fn inventory() -> V {
     let mut files = vec![];
     let mut fast = vec![];
     let mut cuda = false;
+    if let Some(path) = external_turbo() {
+        // Only the weights are external. Keep using the local trusted worker.
+        cuda = standalone_cuda().is_some();
+        fast.push((path, cuda));
+    }
     let mut dirs = vec![];
     if let Some(d) = env::var_os("HEX_HELPER_MODELS") {
         dirs.extend(env::split_paths(&d));
@@ -359,13 +376,7 @@ pub fn inventory() -> V {
         dirs.push(h.join(".local/share/TIHULU/tihulu-media-center/models"));
         dirs.push(h.join(".local/share/tihulu-tv-center/models"));
         let faster = turbo(cfg);
-        let ready = [
-            "model.bin",
-            "config.json",
-            "tokenizer.json",
-        ]
-        .iter()
-        .all(|n| faster.join(n).is_file());
+        let ready = turbo_complete(&faster);
         let installed = cuda_ready(h);
         cuda |= installed;
         if ready && !fast.iter().any(|(p, _)| *p == faster) {
@@ -381,6 +392,16 @@ pub fn inventory() -> V {
     ]);
     dirs.extend(accelerator::model_dirs());
     let mut visited = std::collections::HashSet::new();
+    if let Some(root) = crate::model_storage::external() {
+        // Give downloads their own budget, even in a large existing library.
+        let speech = root.join("models");
+        if !crate::model_storage::is_link(&speech) {
+            scan(&speech, 4, &mut files, &mut 4096, true);
+            visited.insert(speech);
+        }
+        scan(&root, 4, &mut files, &mut 4096, true);
+        visited.insert(root);
+    }
     for d in dirs {
         if d.is_absolute()
             && d.parent().is_some()
@@ -388,7 +409,7 @@ pub fn inventory() -> V {
             && d != root()
             && visited.insert(d.clone())
         {
-            scan(&d, 4, &mut files, &mut 4096)
+            scan(&d, 4, &mut files, &mut 4096, false)
         }
     }
     // Prefer a real model filename over a second alias of that same file.
@@ -421,7 +442,8 @@ pub fn inventory() -> V {
     }
     let mut translation = crate::subtitles::installed(&dir);
     translation["whisperEnglish"] = json!((cpu || gpu) && models.iter().any(|m| m.yes("english")));
-    let market = crate::market::catalog(&models, &translation);
+    let mut market = crate::market::catalog(&models, &translation);
+    market["storage"] = crate::model_storage::summary();
     json!({"market":market,"models":models,"root":dir,"whisperCPU":cpu,"whisperCUDA":options.contains(&"CUDA"),"accelerators":options,"platform":env::consts::OS,"arch":env::consts::ARCH,"cudaWorker":cuda,"package":package(),"translation":translation})
 }
 struct Worker {
@@ -925,6 +947,11 @@ impl Decoder {
         }
         let inv = inventory();
         let pref = cfg.s("compute");
+        let storage = &inv["market"]["storage"];
+        if !storage.yes("available") && !storage.s("path").is_empty()
+            && Path::new(cfg.s("mediaModel")).starts_with(storage.s("path")) {
+            bail!("{}", storage.s("error"));
+        }
         if require_coreml(cfg) {
             ensure!(selected_model(cfg, &inv).is_some(),
                 "Core ML requires a paired encoder. Select bundled Tiny or switch Apple encoder to Auto.");

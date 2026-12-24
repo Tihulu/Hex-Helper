@@ -194,7 +194,11 @@ impl Service {
             "research"|"ppt-import"|"ai-guide"|"prepare"|"compose"|"production"|"draft"|"publish-file"|"shutdown"=>{}
             _ => bail!("Only available on the host computer"),
         }
-        self.dispatch(op,a)
+        let mut reply = self.dispatch(op,a)?;
+        if matches!(op, "media" | "setup") {
+            if let Some(market) = reply["media"]["market"].as_object_mut() { market.remove("storage"); }
+        }
+        Ok(reply)
     }
 
     fn dispatch(self: &Arc<Self>, op: &str, a: V) -> Result<V> {
@@ -220,6 +224,7 @@ impl Service {
                 json!({"settings":store::prefs(&V::Null,false)?,"audio":audio::devices(),"home":home(),"opencode1":mcp::config(true),"opencode2":mcp::config(false),"media":media::inventory(),"gpu":media::gpu()}),
             ),
             "media" => Ok(json!({"media":media::inventory(),"gpu":media::gpu()})),
+            "model-storage" => crate::model_storage::handle(&a),
             "model-market" => crate::catalog::handle(&a),
             "neural-check" => crate::neural::diagnose(&a),
             "market-install" => crate::market::install(&a),

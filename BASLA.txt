@@ -1,4 +1,4 @@
-Hex Helper 0.12.14 • Apple Silicon • macOS 13.3 ve üzeri
+Hex Helper 0.12.15 • Apple Silicon • macOS 13.3 ve üzeri
 
 Kurulum
 Disk imajındaki Hex Helper uygulamasını Uygulamalar klasörüne sürükle.
@@ -19,6 +19,14 @@ eski Hex Helper sürümlerini kaldırır. Ayarların ve modellerin korunur.
    arasındaki iş bölümünü macOS seçer.
 6. Alternatif tarayıcı görünümü için ⌥⌘B tuşlarını kullan.
 7. Uzantı kullanıyorsan tarayıcıda eklentiyi yeniden yükle ve video sekmesini yenile.
+
+Harici diskte model kullanma
+AI Market → Depolama → Klasör seç ile diskte bir klasör seç ve Bu klasörü kullan’a bas.
+macOS izin isterse çıkarılabilir diske erişim izni ver. Yerel modelleri kopyala,
+indirilen Whisper ve GGUF dosyalarını asıllarını silmeden kopyalar. Yerel modeller
+sekmesinde Seçili klasör yazan kopyayı seç. Çeviri modellerinin yeni indirmeleri de
+seçili diske kaydedilir. Diski çıkarmadan önce indirmeleri ve modeli kullanan
+işlemleri bitir. Diski tekrar bağladığında Yenile’ye bas. Varsayılana dön dosya silmez.
 
 Yüzen altyazı
 Üst çubukta Altyazı’ya tıkla veya Option+C tuşlarına bas. Açılan pencere diğer

@@ -451,6 +451,22 @@ kbd{background:#12171c;padding:3px 8px;border:1px solid #344148;border-radius:5p
 .aiMarket .modelRow>button{margin:0}
 @media(max-width:670px){.aiMarket .checkControls{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
+/* Local and removable model folders */
+.aiMarket .storageLocation,.aiMarket .storageEditor,.aiMarket .storageActions,.aiMarket .storageSummary{
+ display:flex;gap:10px;align-items:center;flex-wrap:wrap
+}
+.aiMarket .storageLocation,.aiMarket .storageSummary{border-radius:11px;background:var(--bg);border:1px solid var(--line);padding:12px 14px}
+.aiMarket .storageSummary{margin-bottom:12px;padding:6px 12px}
+.aiMarket .storageLocation>div,.aiMarket .storageSummary>small,.aiMarket .storageEditor label{flex:1 1 232px;min-width:0}
+.aiMarket .storageLocation strong,.aiMarket .storageSummary button{color:var(--teal)}
+.aiMarket .unavailable small:last-child,.aiMarket .unavailable>small{color:#ffd39e}
+.aiMarket .storageEditor{align-items:flex-end;margin:12px 0}
+.aiMarket .storageEditor input{margin-top:5px}
+#content .aiMarket .modelStorage button{margin:0;width:auto;white-space:normal}
+.aiMarket .storageLocal{display:grid;grid-template-columns:minmax(0,1fr);gap:7px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}
+.aiMarket .storageLocal progress{width:100%;height:12px;accent-color:var(--teal)}
+.aiMarket .storageLocal small.error{color:var(--red)}
+
 /* Searchable speech models in AI Market */
 .whisperTools{display:grid;grid-template-columns:1.55fr 1fr auto;align-items:end;gap:12px}
 .whisperTools input[type=search]{display:block;width:100%;margin-top:5px;height:36px;font-size:13px}

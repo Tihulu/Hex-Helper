@@ -56,6 +56,103 @@ function hardwareAdvice(gpu,media,direction,results){
  return {card,memory,constrained,speech,compute,profile,provider,chat}
 }
 
+function storageWarning(storage){
+ if(!storage?.available)return tr("Folder unavailable. Reconnect the drive and refresh, or restore the default folder.","Klasöre erişilemiyor. Diski yeniden bağlayıp yenile veya varsayılan klasöre dön.");
+ if(!storage.writable)return tr("Read-only. You can use existing models. Choose a writable folder for downloads.","Salt okunur. Mevcut modelleri kullanabilirsin. İndirmeler için yazılabilir bir klasör seç.");
+ return ""
+}
+
+function modelStoragePanel(wrap,refreshModels){
+ const panel=el("section",null,"modelStorage");
+ const location=el("div",null,"storageLocation"),details=el("div"),title=el("strong"),path=el("small");
+ const warning=el("small"),message=el("div",null,"marketNotice");
+ message.setAttribute("role","status");message.hidden=true;
+ details.append(title,path,warning);location.append(details);
+ const reload=button(location,tr("Refresh","Yenile"),()=>request("status",true));
+ const editor=el("div",null,"storageEditor");
+ const folder=field(editor,tr("Model folder","Model klasörü"),"");
+ folder.autocomplete="off";folder.spellcheck=false;
+ folder.placeholder=tr("Enter a full path or choose a folder","Tam yolu yaz veya klasör seç");
+ const browse=button(editor,tr("Choose folder","Klasör seç"),()=>choose("directory",folder.value||setup.home,chosen=>{
+  // The built-in browser temporarily replaces the market dialog on systems without a native picker.
+  if(!wrap.isConnected)dialog("AI Market").append(wrap);
+  folder.value=chosen;controls();save.focus()
+ },true));
+ const actions=el("div",null,"storageActions");
+ const save=button(actions,tr("Use this folder","Bu klasörü kullan"),()=>request("set",true,folder.value),"primary");
+ const restore=button(actions,tr("Restore default","Varsayılana dön"),()=>request("set",true,""));
+ const local=el("div",null,"storageLocal"),count=el("strong"),result=el("small"),meter=el("progress");
+ const copyActions=el("div",null,"storageActions");
+ const size=n=>n>=1073741824?(n/1073741824).toFixed(2)+" GiB":Math.ceil((n||0)/1048576)+" MiB";
+ const copy=button(copyActions,tr("Copy local models","Yerel modelleri kopyala"),()=>{
+  if(confirm(tr("Copy local Whisper and GGUF files to this folder? Originals will stay in place.","Yerel Whisper ve GGUF dosyaları bu klasöre kopyalansın mı? Orijinaller korunacak.")+"\n"+state.path+"\n"+size(state.localBytes)))
+   return request("copy")
+ });
+ const cancel=button(copyActions,tr("Cancel copy","Kopyalamayı iptal et"),()=>request("cancel"));
+ meter.setAttribute("aria-label",tr("Copy progress","Kopyalama ilerlemesi"));meter.hidden=true;
+ result.setAttribute("role","status");
+ local.append(count,el("small",tr(
+  "Copy Whisper and GGUF files downloaded by Hex Helper. Originals stay in the default folder.",
+  "Hex Helper ile indirdiğin Whisper ve GGUF dosyalarını kopyala. Orijinaller varsayılan klasörde kalır.")),meter,result,copyActions);
+ panel.append(location,el("p",tr(
+  "Choose an existing folder on a connected drive. Hex Helper will scan it for models and save new Whisper, GGUF and translation downloads there.",
+  "Bağlı diskte bir klasör seç. Hex Helper bu klasördeki modelleri tarar ve yeni Whisper, GGUF ve çeviri modellerini buraya indirir.")),editor,actions,message,local);
+ let state,locked=false,pending=false,timer;
+ function controls(){
+  const running=state?.copy?.running;
+  const disabled=!state||pending||locked||running;
+  folder.disabled=browse.disabled=!!disabled;
+  reload.disabled=pending;
+  save.disabled=!!disabled||!folder.value.trim()||folder.value===state.path;
+  restore.disabled=!!disabled||!state.path&&state.available;
+  local.hidden=!state?.path;
+  copy.hidden=!state?.localCount||!!running;
+  copy.disabled=!!disabled||!state.available||!state.writable||folder.value!==state.path;
+  cancel.hidden=!running;cancel.disabled=pending||!!state?.copy?.cancelled
+ }
+ function display(){
+  const problem=storageWarning(state),job=state.copy||{};
+  title.textContent=state.path?tr("Selected folder","Seçili klasör"):tr("Default folder","Varsayılan klasör");
+  if(state.available&&Number.isFinite(state.freeBytes))title.textContent+=" · "+size(state.freeBytes)+tr(" free"," boş");
+  path.textContent=state.path||state.defaultPath;
+  warning.textContent=state.path?problem:state.error||problem;warning.hidden=!warning.textContent;
+  location.classList.toggle("unavailable",!!warning.textContent);
+  count.textContent=tr("Local models","Yerel modeller")+" · "+state.localCount+" · "+size(state.localBytes);
+  meter.hidden=!job.running;meter.max=job.size||1;meter.value=job.received||0;
+  result.classList.toggle("error",!!job.error);
+  result.textContent=job.error||(job.running?tr("Copying","Kopyalanıyor")+" · "+size(job.received)+" / "+size(job.size):
+   job.cancelled?tr("Copy cancelled.","Kopyalama iptal edildi."):
+   job.copied||job.skipped?tr("Copied","Kopyalanan")+" · "+job.copied+"  /  "+tr("Skipped","Atlanan")+" · "+job.skipped:"");
+  result.hidden=!result.textContent
+ }
+ async function request(action,rescan=false,value){
+  if(pending)return;
+  clearTimeout(timer);
+  pending=true;controls();message.hidden=true;
+  const previous=state;
+  try{
+   state=await api("model-storage",action==="set"?{action,path:value}:{action});
+   if(!previous||action==="set"||previous.path!==state.path)folder.value=state.path;
+   display();
+   if(action==="set"){
+    message.textContent=state.path?tr("Model folder saved.","Model klasörü kaydedildi."):tr("Default folder restored.","Varsayılan klasöre dönüldü.");
+    message.classList.remove("error");message.hidden=false
+   }
+   if(rescan||!state.copy?.running&&(previous?.copy?.running||action==="copy"))await refreshModels()
+  }catch(e){
+   message.textContent=e.message;message.classList.add("error");message.hidden=false
+  }finally{
+   pending=false;controls();
+   if(state?.copy?.running)timer=setTimeout(()=>{if(wrap.isConnected&&$("modal").open)return request("status")},950)
+  }
+ }
+ folder.oninput=controls;
+ folder.onkeydown=e=>{if(e.key==="Enter"&&!save.disabled){e.preventDefault();save.click()}};
+ panel.update=busy=>{locked=busy;controls()};
+ panel.check=()=>request("status");
+ return panel
+}
+
 const marketResults=new Map(),startupFailures=new Set();
 async function openMarket(){
  let direction="en-tr",filter="all",progress="",speechOpen=false;
@@ -68,10 +165,12 @@ async function openMarket(){
  notice.setAttribute("role","status");
  const transfer=el("div",null,"whisperTransfer");
  transfer.hidden=true;wrap.append(banner,tabs,notice,transfer,pane);
- let whisper;
+ let whisper,storage;
  let page="installed",inProgress=false,refreshing=false,issue=null,discovery=null;
  const installed=tr("Installed","Kurulu"),local=tr("Local models","Yerel modeller");
  const choices=[["installed",local],["download",tr("Get models","Model ekle")],["discover",tr("Find models","Model bul")],["hardware",tr("GPU & runtime","GPU ve motor")],["chat",tr("Chat models","Sohbet modelleri")]];
+ const desktop=!globalThis.HexControl&&!globalThis.HexRemote;
+ if(desktop)choices.push(["storage",tr("Storage","Depolama")]);
  function message(text,warning=false){
   notice.textContent=text;notice.classList.toggle("error",warning);notice.hidden=!text||page==="discover"
  }
@@ -449,7 +548,8 @@ async function openMarket(){
    const setTurkish=apply&&scope.value==="tr"&&supportsTurkish(item);
    const action=present?tr("Verify and select this file?","Dosya doğrulanıp seçilsin mi?"):
     apply?tr("Download, verify and select this speech model?","Konuşma modeli indirilip doğrulansın ve seçilsin mi?"):tr("Download and verify this speech model?","Konuşma modeli indirilip doğrulansın mı?");
-   if(!confirm([action,setTurkish?tr("Spoken language will be set to Turkish.","Konuşma dili Türkçe olarak ayarlanacak."):"",item.repo||"ggerganov/whisper.cpp",item.file+" · "+size(item.size),item.license,"SHA-256 "+item.sha].filter(Boolean).join("\n")))return;
+   const destination=!present&&desktop&&setup.media.market?.storage?.path;
+   if(!confirm([action,setTurkish?tr("Spoken language will be set to Turkish.","Konuşma dili Türkçe olarak ayarlanacak."):"",item.repo||"ggerganov/whisper.cpp",item.file+" · "+size(item.size),destination,item.license,"SHA-256 "+item.sha].filter(Boolean).join("\n")))return;
    following=true;inProgress=true;message(tr("Preparing Whisper…","Whisper hazırlanıyor…"));renderMarket();
    try{
     const data=await apiWhisper("install",{id:item.id,allowInstall:true,reuseOnly:present});
@@ -470,6 +570,10 @@ async function openMarket(){
   }
   return {panel,update}
  }
+ function showPage(key){
+  page=key;body.scrollTop=0;if(!inProgress)message("");renderMarket();
+  if(page==="storage")return storage.check()
+ }
  function renderMarket(){
   // Speech/translation installs have a separate status from local text models.
   notice.hidden=page==="discover"||!notice.textContent;
@@ -482,21 +586,38 @@ async function openMarket(){
   const ready=list.filter(model=>model.gpu||model.cpu);
   banner.replaceChildren();
   const intro=el("div");
-  intro.append(el("b",page==="discover"?tr("Local text models","Yerel metin modelleri"):tr("Speech & translation","Konuşma ve çeviri")),
+  if(page==="storage")intro.append(el("b",tr("Model storage","Model depolama")),el("small",tr("Local or external drive","Dahili veya harici disk")));
+  else intro.append(el("b",page==="discover"?tr("Local text models","Yerel metin modelleri"):tr("Speech & translation","Konuşma ve çeviri")),
    el("small",page==="discover"?tr("GGUF files and running servers","GGUF dosyaları ve çalışan sunucular"):ready.length+tr(ready.length===1?" speech model":" speech models"," konuşma modeli")+"  ·  "+pairs.length+tr(pairs.length===1?" language pair":" language pairs"," dil çifti")));
   banner.append(intro);
   if(page==="discover")button(banner,tr("Search Whisper","Whisper ara"),()=>{
    page="download";body.scrollTop=0;message("");renderMarket();pane.querySelector(".whisperTools input")?.focus()
   },"outline");
   const scan=button(banner,tr("Rescan","Tekrar tara"),async()=>{message("");liveResult=null;liveEngine=liveDevice="";marketResults.clear();startupFailures.clear();issue=null;await refresh()});
-  scan.disabled=inProgress||testing;scan.hidden=page==="discover";
+  scan.disabled=inProgress||testing;scan.hidden=page==="discover"||page==="storage";
   tabs.replaceChildren();
   for(const [key,title] of choices){
-   const b=button(tabs,title,()=>{page=key;body.scrollTop=0;if(!inProgress)message("");renderMarket()},"");
+   const b=button(tabs,title,()=>showPage(key),"");
    b.setAttribute("aria-pressed",String(page===key))
   }
   pane.replaceChildren();
-  if(page==="installed"){
+  if(desktop&&summary.storage?.path&&["installed","download","discover"].includes(page)){
+   const problem=storageWarning(summary.storage);
+   if(problem||page!=="installed"){
+    const bar=el("div",null,"storageSummary");
+    const detail=el("small",problem||tr("Download folder","İndirme klasörü")+" · "+summary.storage.path);
+    bar.classList.toggle("unavailable",!!problem);bar.append(detail);
+    button(bar,tr("Storage settings","Depolama ayarları"),()=>showPage("storage"),"");pane.append(bar)
+   }
+  }
+  if(page==="storage"){
+   if(!storage)storage=modelStoragePanel(wrap,async()=>{
+    // Drop cached GGUF results and download destinations when the drive changes.
+    discovery=null;liveResult=null;liveEngine=liveDevice="";marketResults.clear();startupFailures.clear();issue=null;
+    await refresh()
+   });
+   pane.append(storage);storage.update(lock)
+  }else if(page==="installed"){
    const plan=hardwareAdvice(setup.gpu,m,direction,marketResults);
    const checked=liveResult?.result;
    if(checked&&a[checked.engine])plan.provider=checked.engine;
@@ -526,7 +647,7 @@ async function openMarket(){
     const entries=[["",auto]];
     for(const model of ready.filter(m=>!english||m.english)){
      const same=list.filter(x=>x.name===model.name).length>1;
-     entries.push([model.id,model.name+(model.coreml?" · Core ML":"")+(same?" · "+model.id.split(/[\\/]/).slice(-3,-1).join("/"):"")])
+     entries.push([model.id,speechModelName(model)+(model.coreml?" · Core ML":"")+(same?" · "+model.id.split(/[\\/]/).slice(-3,-1).join("/"):"")])
     }
     if(preferred&&!entries.some(([v])=>v===preferred))entries.push([preferred,tr("Unavailable · reselect","Bulunamadı · tekrar seç")]);
     return entries

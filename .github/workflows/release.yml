@@ -38,7 +38,11 @@ jobs:
       - name: Verify workspace UI logic
         if: runner.os == 'Linux'
         working-directory: hex-helper
-        run: node tests/ui.test.cjs
+        run: |
+          node tests/ui.test.cjs
+          node tests/storage.test.cjs
+          cargo build --release --locked
+          HEX_TEST_BIN="$PWD/target/release/hex-helper" python3 tests/test_model_storage.py -v
       - name: Package Linux
         if: runner.os == 'Linux'
         run: |

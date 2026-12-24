@@ -19,6 +19,7 @@ mod native_window;
 mod layout;
 mod catalog;
 mod market;
+mod model_storage;
 mod mcp;
 mod media;
 mod meeting;

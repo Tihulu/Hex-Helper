@@ -865,6 +865,11 @@ function draw(){
    c.beginPath();c.moveTo(x,h*.5-y);c.lineTo(x,h*.5+y);c.stroke()
  }
 }
+function speechModelName(model){
+ const root=setup.media?.market?.storage?.path;
+ const inFolder=root&&(model.id?.startsWith(root+"/")||model.id?.startsWith(root+"\\"));
+ return model.name+(inFolder?" · "+tr("Selected folder","Seçili klasör"):"")
+}
 function paintDevices(){
  const media=val("speechEngine")==="media",models=setup.media?.models||[],preferred=$("mediaModel").options.length?val("mediaModel"):cfg.mediaModel||"";
  $("appleLine").hidden=!(setup.gpu?.memory?.unified);
@@ -877,7 +882,7 @@ function paintDevices(){
    :tr("Records all apps routed to this audio device.","Bu aygıta yönlendirilen tüm uygulamaların sesi kaydedilir."))
  }
  $("mediaModel").replaceChildren(new Option(tr("Auto · installed models","Otomatik · kurulu modeller"),""));
- for(const m of models)$("mediaModel").add(new Option(m.name+" · "+([m.coreml&&"Core ML",m.gpu&&tr("GPU candidate","GPU adayı"),m.cpu&&"CPU"].filter(Boolean).join(" / ")||tr("Runtime missing","Motor eksik")),m.id));
+ for(const m of models)$("mediaModel").add(new Option(speechModelName(m)+" · "+([m.coreml&&"Core ML",m.gpu&&tr("GPU candidate","GPU adayı"),m.cpu&&"CPU"].filter(Boolean).join(" / ")||tr("Runtime missing","Motor eksik")),m.id));
  if(preferred&&!models.some(m=>m.id===preferred))$("mediaModel").add(new Option(tr("Unavailable","Kullanılamıyor"),preferred));
  $("mediaModel").value=preferred;
  const count=models.length;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Desktop-only GGUF discovery. The network receives search terms, never file paths.
 //! Every install is bound to a specific, previously displayed Hub file and digest.
-use crate::common::*;
+use crate::{common::*,model_storage};
 use ring::digest::{Context as Hash, SHA256};
 use std::collections::HashSet;
 use std::sync::atomic::AtomicU64;
@@ -16,7 +16,16 @@ static RECEIVED: AtomicU64 = AtomicU64::new(0);
 pub fn busy() -> bool {
     TRANSFER.lock().unwrap().as_ref().is_some_and(|s| s.yes("running"))
 }
-fn destination() -> PathBuf { data().join("text-models") }
+fn destination() -> PathBuf { model_storage::destination("text-models") }
+fn libraries() -> Vec<PathBuf> {
+    let mut dirs = vec![data().join("text-models")];
+    if let Some(root) = model_storage::external() {
+        let downloads = root.join("text-models");
+        if !model_storage::is_link(&downloads) { dirs.insert(0,downloads); }
+        dirs.push(root);
+    }
+    dirs
+}
 
 pub(crate) fn gguf(source: &Path) -> bool {
     let mut h = [0; 24];
@@ -51,18 +60,19 @@ pub(crate) fn patch_file(path: &Path) -> bool {
     })
 }
 
-fn single_model(name: &str) -> bool {
+pub(crate) fn single_model(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
     lower.ends_with(".gguf") && !patch_name(name) && !["-of-","mmproj","projector","adapter","embedding","reranker","vocab"]
         .iter().any(|tag| lower.contains(tag))
 }
 
 fn roots() -> Vec<PathBuf> {
-    let mut dirs=vec![
-        destination(), home().join(".lmstudio/models"), home().join(".cache/lm-studio/models"),
+    let mut dirs=libraries();
+    dirs.extend([
+        home().join(".lmstudio/models"), home().join(".cache/lm-studio/models"),
         home().join(".cache/huggingface/hub"), home().join("Models"),
         home().join(".cache/llama.cpp"), home().join("jan/models"),
-    ];
+    ]);
     let mut jan=vec![share().join("Jan/data"),home().join(".var/app/ai.jan.Jan/data/Jan/data")];
     if let Some(app)=env::var_os("APPDATA"){jan.push(PathBuf::from(app).join("Jan/data"))}
     for path in jan {
@@ -84,6 +94,8 @@ fn inventory(dirs: Vec<PathBuf>) -> V {
     let mut seen=HashSet::new();
     let mut items=vec![];
     let mut patches=vec![];
+    let managed_dirs = [data().join("text-models"), destination()].into_iter()
+        .filter(|dir| !model_storage::is_link(dir)).filter_map(|dir| dir.canonicalize().ok()).collect::<Vec<_>>();
     let mut count=0;
     let mut walked=0;
     'roots: for dir in dirs {
@@ -98,6 +110,7 @@ fn inventory(dirs: Vec<PathBuf>) -> V {
                 let path=entry.path();
                 let Ok(kind)=entry.file_type() else {continue};
                 if kind.is_dir() {
+                    if model_storage::is_link(&path) || entry.file_name().to_string_lossy().starts_with(".hex-stage-") { continue; }
                     if depth<7 && seen.insert(path.clone()){pending.push((path,depth+1))}
                     continue;
                 }
@@ -111,7 +124,7 @@ fn inventory(dirs: Vec<PathBuf>) -> V {
                 }
                 if !single_model(name) || !seen.insert(real.clone()) {continue}
                 let Ok(meta)=real.metadata() else {continue};
-                let managed=path.starts_with(destination().canonicalize().unwrap_or_else(|_|destination()));
+                let managed=managed_dirs.iter().any(|d|path.starts_with(d));
                 items.push(json!({"path":path,"name":name,"size":meta.len(),"managed":managed}));
             }
         }
@@ -302,7 +315,7 @@ pub(crate) fn verified_copy_for(mut stream:impl Read, mut writer:impl Write, siz
 }
 
 fn install(item:&V)->Result<V>{
-    let dir=private(destination())?;
+    let dir=model_storage::writable_dir("text-models")?;
     let name=item.s("file").rsplit('/').next().context("Missing model file")?;
     let hash=item.s("sha");
     let size=item["size"].as_u64().context("Missing model size")?;
@@ -313,6 +326,7 @@ fn install(item:&V)->Result<V>{
         verified_copy(File::open(&path)?,io::sink(),size,hash)?;
         return Ok(json!({"path":path,"reused":true}));
     }
+    model_storage::check_space(&dir, size)?;
     let tmp=Temp(dir.join(format!(".{}.partial",hex_id(12))));
     let mut out=OpenOptions::new().write(true).create_new(true).mode(0o600).open(&tmp.0)?;
     let response=download(item,&CANCEL)?;
@@ -322,11 +336,12 @@ fn install(item:&V)->Result<V>{
     ensure!(gguf(&tmp.0),"Unsupported GGUF header");
     ensure!(!patch_file(&tmp.0), "GGUF patch detected. Choose a full single-file chat model.");
     ensure!(!CANCEL.load(SeqCst),"Cancelled");
-    fs::hard_link(&tmp.0,&path)?;
+    model_storage::publish(&tmp.0,&path)?;
     Ok(json!({"path":path,"reused":false}))
 }
 
 fn transfer(a:&V)->Result<V>{
+    let _change=model_storage::CHANGE.lock().unwrap();
     let mut state=TRANSFER.lock().unwrap();
     if a["action"]=="install" {
         ensure!(a.yes("allowInstall"),"Confirm installation first.");
@@ -359,7 +374,7 @@ pub fn handle(a:&V)->Result<V>{
     match a.req("action")?{
         "scan"=> {
             let folders=if a.yes("managedOnly") {
-                vec![destination()]
+                libraries()
             } else if a.s("folder").is_empty() {
                 roots()
             } else {

@@ -1,4 +1,12 @@
-# Hex Helper · Apple Silicon
+# Hex Helper · Apple Silicon and Linux
+
+**0.12.15 source preview** · [External model storage](hex-helper/README.md#store-models-on-an-external-drive)
+
+Open **AI Market → Storage → Choose folder → Use this folder**. Use an existing folder on a connected SSD or USB drive. Whisper, GGUF, Argos, NLLB and MADLAD downloads go there. **Copy local models** verifies and copies local Whisper and GGUF downloads and keeps the originals. Reconnect a missing drive and press **Refresh**.
+
+Build this preview from the extracted source directory with `bash Build.command --install` on Apple Silicon or `bash install.sh` on Linux. For a first Linux build with Whisper, install CMake and a C++ compiler and use `HEX_HELPER_BUILD_SPEECH=1 bash install.sh`.
+
+## Previous Mac release
 
 **0.12.14** · M-series Macs · macOS 13.3 or later · [Türkçe kurulum](#türkçe-kurulum)
 
@@ -6,7 +14,7 @@ Transcribe a microphone or recording, caption computer audio and turn a transcri
 
 [Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.14-macos/Hex-Helper-0.12.14-arm64.dmg) · [Release and checksum](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.14-macos) · [Mac guide](hex-helper/macos/README.md) · [Desktop manual](hex-helper/README.md) · [Linux and Windows](https://github.com/Tihulu/Hex-Helper/tree/main)
 
-## Apple Silicon · One-line install or update
+## Apple Silicon · 0.12.14 installer
 
 Save drafts, end recordings and caption sessions, then quit Hex Helper. Run this in Terminal as your regular user. The same command installs the current Mac release and updates an existing copy.
 
@@ -76,6 +84,10 @@ The bundled server listens on `127.0.0.1` with a temporary key. Local inference 
 Use **⌥⌘B** for the browser view. Get permission before recording other people.
 
 ## Türkçe kurulum
+
+**0.12.15 kaynak paketi** için klasörü aç, Mac’te Terminal’den `bash Build.command --install`, Linux’ta `bash install.sh` çalıştır. Mac’te Apple Command Line Tools ve internet gerekir. Ardından **AI Market → Depolama → Klasör seç → Bu klasörü kullan** yolunu izle. **Yerel modelleri kopyala** ile indirilen Whisper ve GGUF dosyalarını asıllarını silmeden kopyalayabilirsin. Yeniden bağladığında **Yenile**’ye bas.
+
+### Önceki Mac sürümü 0.12.14
 
 M serisi Mac’te macOS 13.3 veya üzeri gerekir. Taslaklarını kaydet, açık kayıtları ve altyazı oturumlarını bitir, ardından Hex Helper’ı kapat. İlk kurulum ve güncelleme için Terminal’de aynı komutu çalıştır.
 

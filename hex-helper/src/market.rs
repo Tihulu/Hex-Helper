@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //! Desktop-only, opt-in installation. The extension sees opaque model keys.
 //! Never accept filenames, arbitrary download URLs or shell commands from a client.
-use crate::{common::*, media};
+use crate::{common::*, media, model_storage};
 use ring::digest::{Context as Hash, SHA256};
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicBool;
@@ -69,13 +69,41 @@ pub fn pairs() -> Pairs {
     for (h, _) in media::profiles() {
         roots.push(h.join(".local/share/argos-translate/packages"))
     }
-    pairs_in(roots)
+    let mut found = pairs_in(roots);
+    if let Some(root) = model_storage::external() {
+        // Prefer complete packages on the selected drive. Unplugging it leaves
+        // the original local packages available on the next inventory scan.
+        found.extend(scan_pairs(vec![root.join("translation-pairs")], true));
+    }
+    found
 }
 pub fn pairs_in(roots: Vec<PathBuf>) -> Pairs {
+    scan_pairs(roots, false)
+}
+
+// Model loaders also open optional files (vocabulary, config, sharded weights).
+// Do not accept links or special files in a removable model's data directory.
+// Check only managed directories; existing Hugging Face caches can use links.
+pub(crate) fn plain_model_dir(path: &Path) -> bool {
+    !model_storage::is_link(path) && fs::read_dir(path).is_ok_and(|entries| {
+        entries.enumerate().all(|(i, entry)| {
+            i < 512 && entry.is_ok_and(|e| {
+                e.file_type().is_ok_and(|t| t.is_file() || t.is_dir())
+                    && !model_storage::is_link(&e.path())
+            })
+        })
+    })
+}
+
+fn scan_pairs(roots: Vec<PathBuf>, external: bool) -> Pairs {
     let mut found = Pairs::new();
     for r in roots {
+        if external && model_storage::is_link(&r) { continue; }
         for entry in fs::read_dir(r).into_iter().flatten().flatten().take(512) {
             let p = entry.path();
+            if external && (!plain_model_dir(&p) || !plain_model_dir(&p.join("model"))) {
+                continue;
+            }
             let meta = p.join("metadata.json");
             if !meta
                 .metadata()
@@ -138,11 +166,15 @@ pub fn catalog(models: &[V], translation: &V) -> V {
         entries.push(json!({"id":item.id,"title":item.title,"mb":item.mb,"speech":false,
             "ready":(local && runtime) || remote, "installed":local || remote, "key":null}));
     }
-    json!({"items":entries,"localTranslation":runtime,"files":pairs,"busy":busy(),
-           "neural": (["nllb","madlad"].iter().map(|kind|json!({"id":kind,"path":crate::neural::model(kind),"ready":crate::neural::python().is_some() && crate::neural::model(kind).is_some()})).collect::<Vec<_>>()),
+    let neural_ready = crate::neural::python().is_some();
+    let neural = ["nllb", "madlad"].map(|kind| {
+        let path = crate::neural::model(kind);
+        json!({"id":kind, "path":path, "ready":neural_ready && path.is_some()})
+    });
+    json!({"items":entries,"localTranslation":runtime,"files":pairs,"busy":busy(),"neural":neural,
            "gpuBuild":cfg!(all(target_os="linux",target_arch="x86_64"))})
 }
-struct Stage(PathBuf);
+pub(crate) struct Stage(pub(crate) PathBuf);
 impl Drop for Stage {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
@@ -204,15 +236,15 @@ fn fetch(item: &Item, to: &Path) -> Result<()> {
 }
 const ARGOS_PACKAGES: &[&str] = &["ctranslate2==4.6.1","sentencepiece==0.2.1"];
 const ARGOS_IMPORTS: &str = "from ctranslate2 import Translator; from sentencepiece import SentencePieceProcessor";
-fn setup_python(_stage: &Path) -> Result<()> {
+fn setup_python() -> Result<()> {
     if python().is_some() { return Ok(()); }
     crate::runtime::setup(&data().join("translation-runtime-v1"),
         ARGOS_PACKAGES, ARGOS_IMPORTS, 1200)
 }
 // Keep the upgrade and shutdown guards active until a background transfer finishes.
-struct InstallGuard;
+pub(crate) struct InstallGuard;
 impl InstallGuard {
-    fn acquire() -> Result<Self> {
+    pub(crate) fn acquire() -> Result<Self> {
         ensure!(!INSTALLING.swap(true, SeqCst), "Another AI Market installation is running");
         Ok(Self)
     }
@@ -231,9 +263,8 @@ pub fn install(v: &V) -> Result<V> {
     if id=="inspect-repairs" || id=="clean-repairs" {
         return crate::runtime::retired(id=="clean-repairs" && v.yes("confirmed"))
     }
-    let inv = media::inventory();
-    let stage = Stage(private(data().join(format!(".market-{}", hex_id(12))))?);
     if id == "gpu-runtime" {
+        let stage = Stage(private(data().join(format!(".market-{}", hex_id(12))))?);
         ensure!(
             cfg!(all(target_os = "linux", target_arch = "x86_64")),
             "GPU builder requires Linux x86_64"
@@ -260,15 +291,16 @@ pub fn install(v: &V) -> Result<V> {
     }
     if id=="repair-neural" {return crate::neural::repair();}
     if id=="faster-whisper-runtime" {return media::enable_faster();}
-    if matches!(id,"neural-runtime"|"nllb"|"madlad") {return crate::neural::install(id,&stage.0);}
+    if matches!(id,"neural-runtime"|"nllb"|"madlad") {return crate::neural::install(id);}
     if id == "translation-runtime" {
-        setup_python(&stage.0)?;
+        setup_python()?;
         return Ok(json!({"ready":true}));
     }
     let item = ITEMS
         .iter()
         .find(|item| item.id == id)
         .context("Unknown AI Market item")?;
+    let inv = media::inventory();
     let entry = inv["market"]["items"]
         .rows()
         .iter()
@@ -276,20 +308,46 @@ pub fn install(v: &V) -> Result<V> {
         .context("Item missing")?;
     if entry.yes("installed") {
         if !entry.yes("ready") {
-            setup_python(&stage.0)?
+            setup_python()?
         }
         return Ok(json!({"reused":true}));
     }
-    let dest = private(data().join("translation-pairs"))?.join(item.id);
+    let dir = model_storage::writable_dir("translation-pairs")?;
+    let dest = dir.join(item.id);
     ensure!(
-        !dest.try_exists()? && !dest.is_symlink(),
+        !dest.try_exists()? && !model_storage::is_link(&dest),
         "A local item with that name already exists. Check its files."
     );
+    setup_python()?;
+    let stage = Stage(model_storage::stage(&dir)?);
     let download = stage.0.join("download");
-    setup_python(&stage.0)?;
     fetch(item, &download)?;
     let folder = stage.0.join("pair");
     crate::pair_archive::extract(&download,&folder,id).context("Invalid language package")?;
-    fs::rename(folder, dest)?;
+    model_storage::publish(&folder, &dest)?;
     Ok(json!({"installed":true}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removable_argos_pairs_need_a_complete_unlinked_package() {
+        let disk = Stage(env::temp_dir().join(format!("hex drive {}", hex_id(10))));
+        let dir = disk.0.join("translation-pairs");
+        let pair = dir.join("tr-en");
+        let scan = || scan_pairs(vec![dir.clone()], true);
+        fs::create_dir_all(pair.join("model")).unwrap();
+        fs::write(pair.join("metadata.json"), br#"{"from_code":"tr","to_code":"en"}"#).unwrap();
+        fs::write(pair.join("model/model.bin"), b"model").unwrap();
+        assert!(scan().is_empty());
+        fs::write(pair.join("sentencepiece.model"), b"tokenizer").unwrap();
+        assert_eq!(scan().get("tr-en"), Some(&pair));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&disk.0, pair.join("model/link")).unwrap();
+            assert!(scan().is_empty());
+        }
+    }
 }

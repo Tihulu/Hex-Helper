@@ -12,8 +12,8 @@ test -x "$engine"
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 export HOME="$tmp/isolated profile"
-folder="$HOME/Library/Application Support/jarvis/hex-helper/text-models"
-mkdir -p "$folder"
+folder="$tmp/Models SSD/text-models"
+mkdir -p "$HOME" "$folder"
 
 repo=Qwen/Qwen3-VL-8B-Instruct-GGUF
 revision=f982a07559d4a2f6c8744d840bf6fccab30eea96
@@ -63,6 +63,8 @@ try:
         time.sleep(0.1)
     if auth is None:
         raise RuntimeError("Missing discovery data in isolated profile")
+    storage = api("model-storage", action="set", path=str(model.parent.parent))
+    assert storage["available"] and Path(storage["path"]).samefile(model.parent.parent)
     scan = api("model-market", action="scan", managedOnly=True)
     entry = next(i for i in scan["items"] if Path(i["path"]) == model and i["managed"])
     if not (scan["runtime"] and scan["bundled"]):

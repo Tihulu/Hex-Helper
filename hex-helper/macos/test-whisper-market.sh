@@ -35,7 +35,9 @@ env = dict(HOME=str(home), XDG_RUNTIME_DIR=str(home), PATH="/usr/bin:/bin:/usr/s
            LANG="en_US.UTF-8")
 discovery = home / "hex-helper-run/engine.json"
 model_id = "large-v3-turbo-q5"
-model = home / "Library/Application Support/jarvis/hex-helper/models/ggml-large-v3-turbo-q5_0.bin"
+library = home.parent / "Model SSD Örnek"
+library.mkdir()
+model = library / "models/ggml-large-v3-turbo-q5_0.bin"
 sha256 = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 size = 574041195
 auth = None
@@ -97,6 +99,10 @@ try:
     if auth is None:
         raise RuntimeError("No engine discovery data in the isolated user profile")
 
+    storage = api("model-storage", action="set", path=str(library))
+    assert storage["writable"] and Path(storage["path"]).samefile(library)
+    library = Path(storage["path"])
+    model = library / "models" / model.name
     items = catalog(api("media")["media"])
     assert {"tiny-q5", "base", "small", "medium", "large-v3", model_id} <= items.keys()
     assert items["tiny-q5"]["installed"] and not items[model_id]["installed"]
@@ -119,6 +125,7 @@ try:
     print(f"Found {len(items)} Whisper options. A download without confirmation was rejected.")
     result = install()
     assert not result["reused"] and model.stat().st_size == size
+    assert not (home / "Library/Application Support/jarvis/hex-helper/models" / model.name).exists()
     digest = hashlib.sha256()
     with model.open("rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):

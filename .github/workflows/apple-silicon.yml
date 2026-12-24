@@ -2,7 +2,7 @@ name: Apple Silicon
 on:
   workflow_dispatch:
   push:
-    branches: [mac-0.12.14]
+    branches: [mac-0.12.15]
     paths:
       - '.github/workflows/apple-silicon.yml'
       - 'hex-helper/**'
@@ -98,7 +98,7 @@ jobs:
       - name: Check desktop, control, mobile, captions and projects
         working-directory: hex-helper
         run: |
-          node --test tests/{audio_clock,language_timing,pairing,popup_devices,project,stop_bridge,ui,mac_bridge}.test.cjs
+          node --test tests/{audio_clock,language_timing,pairing,popup_devices,project,stop_bridge,ui,mac_bridge,storage}.test.cjs
           node tests/ui.test.cjs --control
           node tests/ui.test.cjs --remote
       - uses: actions/cache@v4
@@ -113,7 +113,9 @@ jobs:
         run: cargo test --locked --release
       - name: Build native engine
         working-directory: hex-helper
-        run: cargo build --locked --release
+        run: |
+          cargo build --locked --release
+          HEX_TEST_BIN="$PWD/target/release/hex-helper" python3 tests/test_model_storage.py -v
       - uses: actions/upload-artifact@v4
         with:
           name: mac-arm64-engine
@@ -156,7 +158,7 @@ jobs:
           exe="$STAGE/Hex Helper.app/Contents/MacOS/hex-helper"
           "$exe" mac-window >/dev/null
           trap '"$exe" shutdown >/dev/null || true' EXIT
-          "$exe" status | python3 -c 'import json,sys; assert json.load(sys.stdin)["version"]=="0.12.14"'
+          "$exe" status | python3 -c 'import json,sys; assert json.load(sys.stdin)["version"]=="0.12.15"'
           "$STAGE/Hex Helper.app/Contents/MacOS/HexHelper" --smoke-test
       - name: Search, install and transcribe Turkish and English with Whisper Large v3 Turbo Q5
         env:
@@ -168,14 +170,14 @@ jobs:
         run: bash hex-helper/macos/test-text-model.sh "$STAGE/Hex Helper.app"
       - uses: actions/upload-artifact@v4
         with:
-          name: Hex-Helper-0.12.14-arm64
+          name: Hex-Helper-0.12.15-arm64
           path: ${{ steps.pack.outputs.stage }}/Hex-Helper-*.dmg*
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
   publish:
     needs: dmg
-    if: github.ref == 'refs/heads/mac-0.12.14' && github.repository == 'Tihulu/Hex-Helper'
+    if: github.ref == 'refs/heads/mac-0.12.15' && github.repository == 'Tihulu/Hex-Helper'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -183,21 +185,21 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Hex-Helper-0.12.14-arm64
+          name: Hex-Helper-0.12.15-arm64
       - name: Verify the disk image and publish a separate Mac preview
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          name=Hex-Helper-0.12.14-arm64.dmg
-          tag=v0.12.14-macos
+          name=Hex-Helper-0.12.15-arm64.dmg
+          tag=v0.12.15-macos
           sha256sum --check "$name.sha256"
           if gh release view "$tag" > /dev/null 2>&1; then
             echo "Leaving the published preview untouched. New build retained as a workflow artifact."
             exit 0
           fi
           gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
-            --title "Hex Helper 0.12.14 · Apple Silicon" \
-            --notes "For M-series Macs running macOS 13.3 or later. Open **Captions** or press **Option+C** to show the floating caption window. If a separate window is unavailable, the same controls appear inside Hex Helper. No browser settings need to change. **Altyazı** düğmesi artık Mac uygulamasında yüzen pencere açar. Pencere açılamazsa altyazı uygulamanın içinde görünür. Includes the Turkish speech filter, 33 Whisper choices and the built-in GGUF server. This preview has an ad-hoc signature and no Apple notarization. [Mac setup and tests](https://github.com/Tihulu/Hex-Helper/tree/mac-0.12.14)." \
+            --title "Hex Helper 0.12.15 · Apple Silicon" \
+            --notes "Choose AI Market → Storage to open existing models on an external drive and save new downloads there. Copy local Whisper and GGUF files with verification while keeping originals. AI Market → Depolama ile harici diskteki modelleri kullanabilir ve yeni modelleri oraya indirebilirsin. For Apple Silicon on macOS 13.3 or later. Ad-hoc signed, without Apple notarization." \
             "$name" "$name.sha256"
