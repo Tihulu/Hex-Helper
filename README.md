@@ -1,58 +1,71 @@
 # Hex Helper · Apple Silicon
 
-**0.12.11** · macOS 13.3 or later · M-series Macs · [Türkçe kurulum](#türkçe-kurulum)
+**0.12.11** · M-series Macs · macOS 13.3 or later · [Türkçe kurulum](#türkçe-kurulum)
 
-Use the native Mac window to transcribe a microphone, import audio or video, caption other apps and turn a transcript into a document or slide deck. The Rust engine runs locally. The app includes multilingual Whisper Tiny, a matching Core ML encoder, Metal and CPU decoding, and FFmpeg for local media.
+Transcribe a microphone or recording, caption computer audio and turn a transcript into a document or slide deck. The native Mac app includes Whisper Tiny, Core ML, Metal, FFmpeg and a local **llama.cpp** server. **Already downloaded a GGUF?** [Open it directly in AI Market](#local-text-models).
 
-[**Download the Mac disk image**](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.11-macos/Hex-Helper-0.12.11-arm64.dmg) · [Release and checksum](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.11-macos) · [Mac guide](hex-helper/macos/README.md) · [All features](hex-helper/README.md) · [Linux and Windows](https://github.com/Tihulu/Hex-Helper/tree/main)
+[Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.11-macos/Hex-Helper-0.12.11-arm64.dmg) · [Release and checksum](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.11-macos) · [Mac guide](hex-helper/macos/README.md) · [Desktop manual](hex-helper/README.md) · [Linux and Windows](https://github.com/Tihulu/Hex-Helper/tree/main)
 
 ## Apple Silicon · One-line install or update
 
-Save drafts, end active recording and caption sessions, then quit any previous copy. Choose one installation method.
-
-- **Finder** — Open the DMG, drag **Hex Helper.app** to **Applications**, eject the image and launch the installed copy.
-- **Terminal** — The installer verifies the download and updates your app in place. It removes older Hex Helper bundles and dated installer backups after checking the new copy. [Inspect the installer](install-mac.sh).
+Save drafts, end recordings and caption sessions, then quit Hex Helper. Run this in Terminal as your regular user. The same command installs the current Mac release and updates an existing copy.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/mac-0.12.11/install-mac.sh | /bin/bash
+curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.sh | /bin/bash
 ```
 
-New installations go to `~/Applications/Hex Helper.app`. A writable copy you own in `/Applications` is updated there. Cleanup checks the bundle ID and version in both Applications folders. It skips symbolic links, unrelated apps and copies owned by another user. If activation fails, the installer attempts to restore the previous version. Your journal, settings and downloaded models stay in place.
+- **New installation** goes to `~/Applications/Hex Helper.app`. A writable copy you own in `/Applications` is updated in place.
+- **Automatic cleanup** removes older Hex Helper apps and their dated installer backups in the two Applications folders after verification. The installer skips symlinks, unrelated apps and copies owned by another user. If activation fails, it attempts to restore the previous version.
+- **Your data** stays in place. The journal and settings live in `~/Library/Application Support/jarvis/hex-helper`. Its `text-models` folder holds your GGUF downloads.
 
-The preview has an ad-hoc signature and no Apple notarization. macOS may ask you to review the application before opening it. Keep your system protections enabled. Local speech works without Homebrew, a Hex account, Xcode or a separate model installation. Optional models and connected services have their own setup.
+To install manually, open the DMG, drag **Hex Helper** into **Applications**, eject the image and launch the installed copy. Use the Terminal installer for automatic cleanup. The preview has an ad-hoc signature and no Apple notarization. Local speech works without a Hex account, Homebrew or Xcode.
+
+[Inspect the 0.12.11 installer](install-mac.sh) · [Upgrade tests from 0.12.6 and 0.12.10](https://github.com/Tihulu/Hex-Helper/actions/runs/51503839396)
 
 ## Local text models
 
-The Mac app now includes **llama.cpp with Metal**. In **AI Market → Find models → On this computer**, choose **Use in place** on a downloaded GGUF. Confirm to start it locally and select it for Assistant and Create. For a new model, review its publisher and license, then choose **Install & use** on the Hugging Face tab. [Text model guide](hex-helper/macos/README.md#run-a-gguf-text-model)
+Whisper turns audio into text. A separate GGUF chat model can answer questions about that text or draft a document. Hex Helper includes the runtime and starts it for you. Jan, LM Studio and a manual `llama-server` installation are optional.
+
+1. Open **AI Market → Find models → On this computer**. Your Hex Helper downloads appear automatically. For a file stored elsewhere, enter the folder and choose **Scan GGUF files**.
+2. Select **Use in place** for a trusted single-file GGUF and confirm. Hex Helper opens the existing file. Leave the device on **Automatic** for the first run.
+3. Wait for **Selected for Assistant and Create**. Open **Assistant** to ask about a transcript or **Create** to generate a document. To release memory, choose **Create → Stop managed server**. The file stays on disk.
+
+For a new model, select **Find online · Hugging Face → Search & recommend**. Review the publisher, file size and license. **Install & use** downloads the file, checks its SHA-256 and starts it. **Install separately** downloads and verifies the file for later. Keep the app open until the download finishes.
+
+The [Apple Silicon test](https://github.com/Tihulu/Hex-Helper/actions/runs/51502484713) used `Qwen3VL-8B-Instruct-Q4_K_M.gguf` for a local question and answer. This integration handles **text only**. Large models need memory beyond their file size. If loading fails, close other models or choose a smaller GGUF.
+
+The bundled server listens on `127.0.0.1` with a temporary key. Local inference works offline after download. Hugging Face search, cloud providers and web research use the network. [Runtime details](hex-helper/macos/README.md#run-a-gguf-text-model)
 
 ## First session
 
 | Task | Where to start |
 | --- | --- |
-| Transcribe a recording | Choose **Local Whisper → Auto** and import the file. Microphone permission is unnecessary. |
-| Dictate | Select the microphone and start recording. Allow microphone access when prompted. |
-| Caption computer audio | Select **System audio** and **macOS · System audio (ScreenCaptureKit)**. Approve Screen & System Audio Recording in Privacy & Security. Other applications can be heard. |
-| Use two audio sources | Open **Meeting** and select the microphone and system output separately. Headphones help prevent echo. |
-| Check acceleration | Run **AI Market → GPU & runtime → Test GPU** on your Mac. Core ML schedules the encoder on supported hardware. |
-| Connect a browser | Open the app once, then follow the [extension setup](hex-helper/PORTABLE.md#browser-add-ons). Reload the extension and refresh video tabs after updating. |
+| Transcribe a recording | Choose **Caption engine → Local Whisper**, set **Compute → Auto**, then **Import → Browse files**. Import works without microphone access. |
+| Dictate | Select **Audio source → Microphone** and start recording. Allow microphone access when prompted. |
+| Caption computer audio | Select **Audio source → Computer audio**. Under **Audio output to capture**, choose **macOS · System audio (ScreenCaptureKit)**. Approve Screen & System Audio Recording in Privacy & Security. Other apps may be audible. |
+| Use two sources | Choose **Computer + microphone** for mixed audio or **Meeting** for separate tracks. Headphones help prevent echo. |
+| Check speech acceleration | Run **AI Market → GPU & runtime → Test GPU**. [Core ML and Metal settings](hex-helper/macos/README.md#choose-a-speech-engine) |
+| Connect a browser | Open Hex Helper once and follow the [Brave or Firefox setup](hex-helper/PORTABLE.md#browser-add-ons). Reload the add-on and refresh video tabs after updating. |
 
-Use **⌥⌘B** for the browser view. The journal and model downloads stay in `~/Library/Application Support/jarvis/hex-helper`. Existing recordings and preferences are kept during updates.
+Use **⌥⌘B** for the browser view. Get permission before recording other people.
 
 ## Türkçe kurulum
 
-M serisi Mac’te macOS 13.3 veya üzeri gerekir. Önce açık kayıtları ve altyazı oturumlarını bitir, taslakları kaydet ve eski uygulamayı kapat.
-
-[DMG’yi indir](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.11-macos/Hex-Helper-0.12.11-arm64.dmg), aç ve **Hex Helper** uygulamasını **Uygulamalar** klasörüne sürükle. Eski sürümlerin de kaldırılması için Terminal’de şu komutu çalıştır.
+M serisi Mac’te macOS 13.3 veya üzeri gerekir. Taslaklarını kaydet, açık kayıtları ve altyazı oturumlarını bitir, ardından Hex Helper’ı kapat. İlk kurulum ve güncelleme için Terminal’de aynı komutu çalıştır.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/mac-0.12.11/install-mac.sh | /bin/bash
+curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.sh | /bin/bash
 ```
 
-Kurucu yeni uygulamayı doğruladıktan sonra sana ait eski Hex Helper kopyalarını ve eski sürümlerin tarihli uygulama yedeklerini kaldırır. Kayıtların, ayarların ve modellerin korunur. Yeni kurulumun konumu `~/Applications/Hex Helper.app`. Sana ait ve yazılabilir bir `/Applications/Hex Helper.app` varsa onu yerinde günceller.
+Kurucu yeni uygulamayı doğruladıktan sonra sana ait eski Hex Helper kopyalarını ve tarihli uygulama yedeklerini kaldırır. **Kayıtların, ayarların ve indirdiğin modeller korunur.** Yeni kurulumun konumu `~/Applications/Hex Helper.app`. Sana ait ve yazılabilir bir `/Applications/Hex Helper.app` varsa onu yerinde günceller. Elle kurmak için [DMG’yi indir](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.11-macos/Hex-Helper-0.12.11-arm64.dmg) ve uygulamayı **Uygulamalar** klasörüne sürükle.
 
-**AI Market → Model bul → Bu bilgisayarda** bölümünde indirdiğin GGUF için **Yerinde kullan** seçeneğine bas. Onay verdiğinde Hex Helper dosyayı tekrar indirmeden kendi motoruyla açar ve Asistan ile Üret için seçer. Yeni bir model için **Kur ve kullan** seçeneği dosyayı indirir, doğrular ve yükler. Jan veya LM Studio gerekmez. Qwen3-VL bu akışta metinle çalışır.
+Uygulamayı açıp dil menüsünden **TR** seç.
 
-Uygulamayı açıp dil menüsünden **TR** seç. İlk deneme için **Yerel Whisper → Otomatik** ayarını kullan. Mikrofon ve sistem sesi izinleri ayrıdır. Sistem sesini seçtiğinde diğer uygulamaların sesi de alınabilir. Bu önizleme yerel olarak imzalanmıştır ve Apple noter onayı yoktur. [Türkçe başlangıç kılavuzu](BASLA.txt)
+- **Mevcut GGUF dosyan için** AI Market → Model bul → Bu bilgisayarda → **Yerinde kullan** seçeneğine bas. Onay verdiğinde Hex Helper dosyayı tekrar indirmeden açar ve Asistan ile Üret için seçer. Dosya başka bir klasördeyse **GGUF dosyalarını tara** seçeneğini kullan.
+- **Yeni model için** AI Market → Model bul → İnternette ara · Hugging Face → **Ara ve öner** yolunu izle. Yayıncıyı ve lisansı kontrol et. **Kur ve kullan** modeli indirir, doğrular ve başlatır. Jan veya LM Studio gerekmez. Qwen3-VL bu akışta yalnızca metin işler.
+- **İlk kayıt için** Altyazı motoru → **Yerel Whisper** ve İşlemci → **Otomatik** seç. Bir kayıt dosyasını içe aktarmak için **Dosya aç → Dosyalara göz at** yolunu izle. Diğer uygulamaların sesini almak için **Ses kaynağı → Bilgisayar sesi** seç. Mikrofon ve sistem sesi izinleri ayrıdır.
+
+Bu önizleme yerel olarak imzalandı ve Apple noter onayı yok. [Türkçe başlangıç kılavuzu](BASLA.txt)
 
 ## Build from source
 
