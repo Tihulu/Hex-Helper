@@ -1,45 +1,47 @@
-# Hex Helper 0.12.10 for Apple Silicon
+# Hex Helper · Apple Silicon
 
-Use macOS 13.3 or later on an Apple Silicon Mac. This build uses the 0.12.9 engine and desktop from the Apple Silicon source package. The main repository branch at the time of this port contained 0.12.6. For captions, project editing, slides, research and model settings see the [desktop manual](hex-helper/README.md).
+**0.12.10** · macOS 13.3 or later · M-series Macs · [Türkçe kurulum](#türkçe-kurulum)
 
-## Start the app
+Use the native Mac window to transcribe a microphone, import audio or video, caption other apps and turn a transcript into a document or slide deck. The Rust engine runs locally. The app includes multilingual Whisper Tiny, a matching Core ML encoder, Metal and CPU decoding, and FFmpeg for local media.
 
-Open **Hex Helper.app** in Applications. The native window uses AppKit and WebKit. It connects to the Rust engine on this computer. Use **File → Open in Default Browser** or **⌥⌘B** for the browser view. The build has a local ad-hoc signature and no Apple notarization. Verify the source before opening or installing it.
+[**Download the Mac disk image**](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.10-macos/Hex-Helper-0.12.10-arm64.dmg) · [Release and checksum](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.10-macos) · [Mac guide](hex-helper/macos/README.md) · [All features](hex-helper/README.md) · [Linux and Windows](https://github.com/Tihulu/Hex-Helper/tree/main)
 
-For a first recording choose **Local Whisper → Auto**. Allow microphone access when recording from a microphone. Importing a file works without that permission. **System audio** uses the built-in ScreenCaptureKit input or an existing loopback input. It can hear other applications. With ScreenCaptureKit, approve Screen & System Audio Recording under System Settings → Privacy & Security. On older releases look for Screen Recording. Reopen the app if prompted. Only audio is sent to the engine. Meeting captions process the microphone and system output separately. Headphones help keep the streams separate. Camera preview needs separate camera permission. Use Clean preview with OBS for a virtual camera.
+## Install or update
 
-Browser extensions live under `~/Library/Application Support/jarvis/hex-helper/browser`. Choose the Brave or Firefox folder for your browser, reload the extension and refresh existing tabs after an upgrade. For a first installation see the portable guide.
+Save drafts, end active recording and caption sessions, then quit any previous copy. Choose one installation method.
 
-## Build or install from source
+- **Finder** — Open the DMG, drag **Hex Helper.app** to **Applications**, eject the image and launch the installed copy.
+- **Terminal** — The command below checks the download, installs to `~/Applications/Hex Helper.app` and keeps a backup of an existing copy at that location. A separate copy in `/Applications` stays in place. [Inspect the installer](install-mac.sh).
 
-In a native arm64 Terminal, open the extracted source directory and run one of these commands.
+```bash
+curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/mac-0.12.10/install-mac.sh | /bin/bash
+```
 
-- `bash Build.command --install` builds and verifies the app, backs up an existing Hex Helper at the same path, installs to `~/Applications/Hex Helper.app` and opens it in Finder.
-- `bash Build.command` builds the app and a read-only disk image in a fresh directory under `hex-helper/target`. Finder selects the app. Existing applications stay in place.
+The preview has an ad-hoc signature and no Apple notarization. macOS may ask you to review the application before opening it. Keep your system protections enabled. Local speech works without Homebrew, a Hex account, Xcode or a separate model installation. Optional models and connected services have their own setup.
 
-Save drafts and end capture sessions before upgrading. An active recording blocks the installer. Existing preferences, journal entries and model downloads stay in the Application Support directory. The supplied installer does not change a separate copy in /Applications.
+## First session
 
-The build needs internet access and Apple's Command Line Tools. If macOS prompts for those tools, finish installing them and rerun the command. The script reuses a native Rust 1.88+ toolchain and CMake 3.20+ or downloads temporary verified copies. Cargo uses Cargo.lock. The packager verifies whisper.cpp 1.9.5, the multilingual Tiny model, the compiled Tiny encoder and FFmpeg 9.1 by SHA-256. FFmpeg is an independent executable with AVFoundation capture, local file import and networking disabled. Its matching source, license and build instructions are in Contents/Resources/FFmpeg.
-
-Homebrew, a Hex account, external FFmpeg and Python are unnecessary for ordinary local speech once installed. Optional Argos, NLLB and MADLAD translation engines use a compatible Python 3.10–3.12 environment. The optional HTTPS full-control server needs OpenSSL with support for req -addext or a configured certificate and key. Installing openssl@3 is one way to enable it. Core speech and captions do not depend on that server.
-
-## Choose a speech engine
-
-In **AI Market → Local models**, select **ggml-tiny-q5_1.bin** and save with **Use selected models**. The Apple speech encoder control also appears under **Local Whisper**.
-
-| Setting | What happens |
+| Task | Where to start |
 | --- | --- |
-| Auto | Prefer a matching Core ML encoder with Metal. Try regular Metal if the encoder fails. Automatic compute can fall back to CPU. |
-| Core ML + Metal | Require both a completed Core ML prediction and a Metal backend. A missing encoder or failed prediction produces an error. |
-| Metal only | Skip Core ML. Choose GPU only under Compute as well to require a verified GPU. |
-| CPU only under Compute | Override the Apple setting. Run the separate standard Whisper binary with GPU disabled. |
+| Transcribe a recording | Choose **Local Whisper → Auto** and import the file. Microphone permission is unnecessary. |
+| Dictate | Select the microphone and start recording. Allow microphone access when prompted. |
+| Caption computer audio | Select **System audio** and **macOS · System audio (ScreenCaptureKit)**. Approve Screen & System Audio Recording in Privacy & Security. Other applications can be heard. |
+| Use two audio sources | Open **Meeting** and select the microphone and system output separately. Headphones help prevent echo. |
+| Check acceleration | Run **AI Market → GPU & runtime → Test GPU** on your Mac. Core ML schedules the encoder on supported hardware. |
+| Connect a browser | Open the app once, then follow the [extension setup](hex-helper/PORTABLE.md#browser-add-ons). Reload the extension and refresh video tabs after updating. |
 
-The Tiny model ships with a matching encoder. Other models can use the standard Metal runtime. For additional Core ML models, put a matching compiled encoder beside the weights following [whisper.cpp's naming convention](https://github.com/ggml-org/whisper.cpp/tree/v1.9.5#core-ml-support). For example, `ggml-base-q5_1.bin` uses `ggml-base-encoder.mlmodelc`. Keep language variants separate. Restart the session after switching.
+Use **⌥⌘B** for the browser view. The journal and model downloads stay in `~/Library/Application Support/jarvis/hex-helper`. Existing recordings and preferences are kept during updates.
 
-## Verify acceleration
+## Türkçe kurulum
 
-The build checks the arm64 architecture and runs one second of silence through both engines. An Apple Silicon virtual machine may have no Metal device. Repeat **AI Market → GPU & runtime → Test GPU** on the destination Mac. **Test EN** exercises the speech translation path. Both tests run without microphone access.
+M serisi Mac’te macOS 13.3 veya üzeri gerekir. Önce açık kayıtları ve altyazı oturumlarını bitir, taslakları kaydet ve eski uygulamayı kapat.
 
-**GPU · Metal + Core ML** confirms the Metal backend and a completed Core ML prediction. Core ML can schedule the encoder on the Neural Engine or CPU. A successful decode cannot establish how much work ran on the Neural Engine. First use may take longer. The decoder uses Metal. The app preserves full encoder input for short caption segments.
+[DMG’yi indir](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.10-macos/Hex-Helper-0.12.10-arm64.dmg), aç ve **Hex Helper** uygulamasını **Uygulamalar** klasörüne sürükle. Terminal ile kurmak istersen yukarıdaki tek satırlık komutu kullan. Terminal kurulumu uygulamayı kullanıcı klasörüne yerleştirir. Finder’da **⇧⌘G** ile `~/Applications` yolunu açabilirsin.
 
-For NLLB and MADLAD, install a compatible native PyTorch runtime in AI Market and use **GPU only** in the translation test. Check for **Apple MPS** and shared memory. The GGUF size suggestion uses one third of total unified memory as an estimate. Close other large models when memory pressure is high.
+Uygulamayı açıp dil menüsünden **TR** seç. İlk deneme için **Yerel Whisper → Otomatik** ayarını kullan. Mikrofon ve sistem sesi izinleri ayrıdır. Sistem sesini seçtiğinde diğer uygulamaların sesi de alınabilir. Bu önizleme yerel olarak imzalanmıştır ve Apple noter onayı yoktur. [Türkçe başlangıç kılavuzu](BASLA.txt)
+
+## Build from source
+
+Run `bash Build.command` in the source directory to build the app and a read-only DMG. For a direct local build and installation, use `bash Build.command --install`. Building from source needs internet access and Apple's Command Line Tools. The scripts can fetch temporary Rust and CMake toolchains. See the [packaging guide](hex-helper/macos/README.md#build-or-install-from-source) and [Apple Silicon workflow](.github/workflows/apple-silicon.yml).
+
+[AGPL-3.0-only](LICENSE) · [Whisper license](hex-helper/WHISPER-LICENSE)

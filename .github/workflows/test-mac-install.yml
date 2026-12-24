@@ -1,0 +1,48 @@
+name: Verify Mac installer
+on:
+  push:
+    branches: [mac-0.12.10]
+    paths: ['install-mac.sh', '.github/workflows/test-mac-install.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the public installer
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install-mac.sh"
+          curl -fsSL --retry 4 --retry-all-errors "$url" -o "$RUNNER_TEMP/installer.sh"
+          cmp install-mac.sh "$RUNNER_TEMP/installer.sh"
+          /bin/bash -n "$RUNNER_TEMP/installer.sh"
+      - name: Install from the public release in a temporary profile
+        env:
+          HEX_HELPER_NO_LAUNCH: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/Hex Test Örnek"
+          mkdir -p "$HOME"
+          app="$HOME/Applications/Hex Helper.app"
+          exe="$app/Contents/MacOS/hex-helper"
+          cat "$RUNNER_TEMP/installer.sh" | /bin/bash
+          bash hex-helper/macos/verify-app.sh "$app" 0.12.10
+          "$exe" mac-window >/dev/null
+          trap '"$exe" shutdown >/dev/null || true' EXIT
+          "$exe" status | python3 -c 'import json,sys; assert json.load(sys.stdin)["version"]=="0.12.10"'
+          "$app/Contents/MacOS/HexHelper" --smoke-test
+      - name: Check that repeat installation keeps the verified app
+        env:
+          HEX_HELPER_NO_LAUNCH: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/Hex Test Örnek"
+          cat "$RUNNER_TEMP/installer.sh" | /bin/bash | tee "$RUNNER_TEMP/result.txt"
+          grep -F 'already installed' "$RUNNER_TEMP/result.txt"
+          test -z "$(find "$HOME/Applications" -name 'Hex Helper Backup*' -print)"
