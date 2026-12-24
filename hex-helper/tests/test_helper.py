@@ -711,7 +711,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.12.13")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.12.14")
         current=self.root/"data/jarvis/hex-helper/current"
         self.assertIn(str(app),(current/"Hex-Helper-MCP.md").read_text())
         self.assertEqual(json.loads((current/"opencode-v2.json").read_text())["mcp"]["servers"]["hex-helper"]["command"],[str(app),"mcp"])
@@ -1239,7 +1239,7 @@ with wave.open(sys.argv[2]) as w:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.12.13")
+        self.assertEqual(hello["version"],"0.12.14")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)

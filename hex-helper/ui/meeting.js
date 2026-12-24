@@ -203,13 +203,13 @@ async function openMeeting(){
  output.onchange=()=>{virtualButton.disabled=!state.id||!state.stream||!output.value||!hardware.ffmpeg};
  button(cameraControls,tr("Clean preview / OBS","Temiz önizleme / OBS"),()=>{
   if(state.preview&&!state.preview.closed){state.preview.focus();return}
-  const w=window.open("","_blank","popup,width=960,height=540");if(!w)throw Error(tr("Allow pop-ups","Açılır pencereye izin ver"));
+  const w=window.open("about:blank","_blank","popup,width=960,height=540");if(!w)throw Error(tr("Allow pop-ups","Açılır pencereye izin ver"));
   state.preview=w;w.document.title="Hex Helper · Meeting Camera";
   const c=w.document.createElement("canvas");c.width=1280;c.height=720;c.style.cssText="display:block;width:100vw;height:100vh;object-fit:contain;background:#10171c";w.document.body.style.margin="0";w.document.body.replaceChildren(c);paint()
  });
  button(right,tr("Pop out incoming captions","Gelen altyazıyı ayrı aç"),()=>{
   if(state.readWindow&&!state.readWindow.closed){state.readWindow.focus();return}
-  const w=window.open("","_blank","popup,width=640,height=360");if(!w)throw Error(tr("Allow pop-ups","Açılır pencereye izin ver"));
+  const w=window.open("about:blank","_blank","popup,width=640,height=360");if(!w)throw Error(tr("Allow pop-ups","Açılır pencereye izin ver"));
   state.readWindow=w;w.document.title="Hex Helper · Incoming captions";
   const link=w.document.createElement("link");link.rel="stylesheet";link.href=location.origin+"/desktop.css";w.document.head.append(link);
   const box=w.document.createElement("div");box.className="meetingReadout";w.document.body.className="meetingReadoutWindow";w.document.body.replaceChildren(box);render()

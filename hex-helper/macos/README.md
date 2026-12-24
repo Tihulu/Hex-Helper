@@ -1,4 +1,4 @@
-# Hex Helper 0.12.13 for Apple Silicon
+# Hex Helper 0.12.14 for Apple Silicon
 
 Use macOS 13.3 or later on an Apple Silicon Mac. For captions, project editing, slides, research and model settings see the [desktop manual](../README.md).
 
@@ -9,6 +9,14 @@ Open **Hex Helper.app** in Applications. The native window uses AppKit and WebKi
 For a first recording choose **Local Whisper → Auto**. Allow microphone access when recording from a microphone. Importing a file works without that permission. **System audio** uses the built-in ScreenCaptureKit input or an existing loopback input. It can hear other applications. With ScreenCaptureKit, approve Screen & System Audio Recording under System Settings → Privacy & Security. On older releases look for Screen Recording. Reopen the app if prompted. Only audio is sent to the engine. Meeting captions process the microphone and system output separately. Headphones help keep the streams separate. Camera preview needs separate camera permission. Use Clean preview with OBS for a virtual camera.
 
 Browser extensions live under `~/Library/Application Support/jarvis/hex-helper/browser`. Choose the Brave or Firefox folder for your browser, reload the extension and refresh existing tabs after an upgrade. For a first installation see the portable guide.
+
+## Floating captions
+
+Select **Captions** in the top bar or press **Option+C**. A separate window stays above the desktop. It waits for speech until you start a recording or select a transcript. Choose **Aa** for text style and **Translate** for the target language and display mode. Close the window or select **Captions** again. Closing it leaves the current recording running.
+
+The app handles this window locally. You can leave your browser settings unchanged. If a separate window cannot open, the same controls appear in a panel inside Hex Helper. Use the up or down arrow to move the panel and **×** to dismiss it. **Focus** or **Option+G** enlarges the transcript in the main window.
+
+The macOS package test opens the caption window from Studio, checks the floating window and its translation controls, closes it with the native close button, then reopens it and toggles it off. This test runs without microphone or camera access.
 
 ## Run a GGUF text model
 

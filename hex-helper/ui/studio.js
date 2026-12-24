@@ -4,10 +4,26 @@ let floating=null, assistantJob=null, indexing=false, captionStyle=HexAppearance
 let captionLocalApproval="";
 const memorySettings={embedding:""};
 
-function hasCaptions(){return !!floating&&!floating.win.closed}
+function hasCaptions(){
+ // A native close may invalidate the WindowProxy without dispatching pagehide.
+ if(floating?.win?.closed)releaseCaptions(floating);
+ return !!floating
+}
+function releaseCaptions(f){
+ if(floating!==f)return;
+ floating=null;stopCaptionWork(f,true);
+ $("captions").classList.remove("on");$("captions").setAttribute("aria-pressed","false");
+ if(!f.win){
+  const returnFocus=f.root.contains?.(document.activeElement);
+  f.root.remove();
+  if(returnFocus)$("captions").focus()
+ }
+}
 function closeCaptions(){
- if(floating){stopCaptionWork(floating);if(hasCaptions())floating.win.close()}
- floating=null;
+ const f=floating;
+ if(!f)return;
+ releaseCaptions(f);
+ if(f.win&&!f.win.closed)f.win.close()
 }
 function studioReset(){
  stopLive(true);
@@ -45,8 +61,9 @@ function captionStyleDialog(){
  $("modal").addEventListener("close",()=>{delete root.appearanceEditor},{once:true})
 }
 function resizeCaptions(step){
- const measured=captionStyle.auto&&floating.win.getComputedStyle?
-  Math.round(parseFloat(floating.win.getComputedStyle(floatingSettings().mode==="translated"?floating.translationSheet:floating.sheet).fontSize)*.75):captionStyle.size;
+ const host=floating.win||window;
+ const measured=captionStyle.auto&&host.getComputedStyle?
+  Math.round(parseFloat(host.getComputedStyle(floatingSettings().mode==="translated"?floating.translationSheet:floating.sheet).fontSize)*.75):captionStyle.size;
  changeCaptionStyle({...captionStyle,auto:false,size:measured+step},true)
 }
 function floatingSettings(){
@@ -171,8 +188,13 @@ async function captionTick(){
 function captionDraw(){
  if(!hasCaptions())return;
  const f=floating,live=ongoing(),opt=floatingSettings();
- f.win.document.documentElement.lang=language;
- f.win.document.body.className="captionWindow"+(faded?" faded":"");
+ f.root.lang=language;
+ f.root.classList.toggle("faded",faded);
+ if(!f.win){
+  f.root.setAttribute("aria-label",tr("Captions","Altyazı"));
+  f.close.title=tr("Close captions","Altyazıyı kapat");
+  f.close.setAttribute("aria-label",f.close.title)
+ }
  const lines=visibleCaptionRows();
  const delay=live?(job.delay||0)*1000:0;
  const original=lines.map(r=>r.text).join(" ").slice(-520);
@@ -208,26 +230,47 @@ function captionDraw(){
  f.langButton.classList.toggle("on",opt.mode!=="original");
  f.notice.hidden=opt.mode==="original";
  const lastTranslation=translations.at(-1), missing=available.at(-1)?.error?available.at(-1):null;
- f.notice.textContent=f.error||missing?.error||opt.target.toUpperCase()+" · "+(f.task?.busy?tr("Translating…","Çevriliyor…"):lastTranslation?.engine||tr("Waiting for speech","Konuşma bekleniyor"));
+ f.notice.textContent=opt.mode==="original"?"":f.error||missing?.error||opt.target.toUpperCase()+" · "+(f.task?.busy?tr("Translating…","Çevriliyor…"):lastTranslation?.engine||tr("Waiting for speech","Konuşma bekleniyor"));
  f.notice.classList.toggle("error",!!(f.error||missing?.error));
- $("captions").classList.add("on")
+ $("captions").classList.add("on");$("captions").setAttribute("aria-pressed","true")
 }
+let openingCaptions=false;
 async function toggleCaptions(){
- if(hasCaptions()){closeCaptions();$("captions").classList.remove("on");return}
- let win;
- if(window.documentPictureInPicture){
+ if(hasCaptions()){closeCaptions();return}
+ if(openingCaptions)return;
+ openingCaptions=true;
+ try{await openCaptions()}finally{openingCaptions=false}
+}
+async function openCaptions(){
+ const native=!!macBridge();
+ let win=null,root,link,popup=false;
+ if(!native&&window.documentPictureInPicture){
   try{win=await window.documentPictureInPicture.requestWindow({width:625,height:340})}catch{}
  }
  if(!win){
-  win=window.open("","_blank","popup,width=625,height=340");
-  if(!win)throw Error(tr("Allow pop-ups or use Focus.","Açılır pencereye izin ver veya Odak modunu kullan."));
+  try{win=window.open("about:blank","_blank","popup,width=625,height=340");popup=true}catch{}
+ }
+ // A blocked or inaccessible popup is a supported case. Never reuse the studio
+ // document as the popup document or replace its body to render captions.
+ try{
+  if(win&&win!==window&&!win.closed&&win.document!==document){
+   const doc=win.document;
+   doc.title="Hex Helper · "+tr("Captions","Altyazı");
+   link=doc.createElement("link");link.rel="stylesheet";link.href=location.origin+"/style.css";doc.head.append(link);
+   const css=doc.createElement("link");css.rel="stylesheet";css.href=location.origin+"/appearance.css";doc.head.append(css);
+   doc.body.className="captionWindow";root=doc.body
+  }
+ }catch{}
+ if(!root){
+  if(win&&win!==window){try{win.close()}catch{}}
+  win=null;
+  root=el("section",null,"captionWindow captionInline");
+  root.tabIndex=-1;root.setAttribute("role","region");
+  document.body.append(root)
+ }else if(popup&&!native){
   notify(tr("Opened a regular window. Pin it in your window manager if supported.",
      "Normal pencere açıldı. Destekleniyorsa pencere yöneticisinden üste sabitle."))
  }
- const doc=win.document;
- doc.title="Hex Helper · "+tr("Captions","Altyazı");
- const link=doc.createElement("link");link.rel="stylesheet";link.href=location.origin+"/style.css";doc.head.append(link);
- const css=doc.createElement("link");css.rel="stylesheet";css.href=location.origin+"/appearance.css";doc.head.append(css);
  const head=el("div",null,"captionHead"),state=el("div",null,"badge"),sheet=el("div",null,"captionSheet"),panes=el("div",null,"captionPanes");
  head.append(state,el("div",null,"spacer"));
  const add=(symbol,title,fn)=>{
@@ -241,6 +284,7 @@ async function toggleCaptions(){
  const langButton=add(tr("Translate","Çevir"),tr("Caption translation","Altyazı çevirisi"),()=>showPanel("translation"));
  let panelKind="";
  function showPanel(kind){
+  if(floating?.panel!==panel)return;
   const next=panelKind===kind?"":kind;
   panelKind=next;panel.hidden=!next;panes.hidden=!!next;
   floating.editor=null;panel.replaceChildren();
@@ -248,10 +292,14 @@ async function toggleCaptions(){
   langButton.setAttribute("aria-expanded",String(next==="translation"));
   if(next==="style")floating.editor=styleEditor(panel);
   if(next==="translation")captionTranslationOptions(panel,()=>showPanel("translation"));
-  if(!next)sheet.scrollTop=sheet.scrollHeight
+  if(!next){sheet.scrollTop=sheet.scrollHeight;translationSheet.scrollTop=translationSheet.scrollHeight}
  }
  look.setAttribute("aria-expanded","false");langButton.setAttribute("aria-expanded","false");
- win.addEventListener("keydown",ev=>{if(ev.key==="Escape"&&panelKind){ev.preventDefault();showPanel(panelKind)}});
+ (win||root).addEventListener("keydown",ev=>{
+  if(ev.key!=="Escape"||ev.defaultPrevented||floating?.panel!==panel)return;
+  if(panelKind){ev.preventDefault();showPanel(panelKind)}
+  else if(!win){ev.preventDefault();closeCaptions()}
+ });
  add("◐",tr("Dim controls","Kontrolleri soluklaştır"),()=>{faded=!faded;captionDraw()});
  const mark=add("⚑",tr("Bookmark","İşaretle"),()=>$("bookmark").click());
  const pause=add("Ⅱ",tr("Pause / resume","Duraklat / sürdür"),()=>$("pause").click());
@@ -264,14 +312,26 @@ async function toggleCaptions(){
  const notice=el("div",null,"captionTranslationNotice");notice.hidden=true;notice.setAttribute("role","status");
  const retry=button(head,tr("Retry","Tekrar dene"),()=>{floating.error="";floating.retryAt=0;floating.failures=0;for(const [seq,r] of floating.cache)if(r.error)floating.cache.delete(seq);captionTick()},"mini");
  retry.hidden=true;
- sheet.append(box);doc.body.replaceChildren(head,notice,panes,panel);
- floating={win,state,sheet,translationSheet,originalPane,originalLabel,targetLabel,retry,source,draft,translated,pause,stop,mark,smaller,larger,box,ink,translation,translationLine,panel,langButton,notice,cache:new Map(),task:null,error:"",retryAt:0,failures:0};
+ let close;
+ if(!win){
+  const dock=add("↑",tr("Move captions to top","Altyazıyı üste taşı"),()=>{
+   const top=root.dataset.dock!=="top";
+   root.dataset.dock=top?"top":"bottom";dock.textContent=top?"↓":"↑";
+   dock.title=top?tr("Move captions to bottom","Altyazıyı alta taşı"):tr("Move captions to top","Altyazıyı üste taşı");
+   dock.setAttribute("aria-label",dock.title)
+  });
+  close=add("×",tr("Close captions","Altyazıyı kapat"),closeCaptions);
+  close.className="mini captionClose"
+ }
+ sheet.append(box);root.replaceChildren(head,notice,panes,panel);
+ floating={win,root,close,state,sheet,translationSheet,originalPane,originalLabel,targetLabel,retry,source,draft,translated,pause,stop,mark,smaller,larger,box,ink,translation,translationLine,panel,langButton,notice,cache:new Map(),task:null,error:"",retryAt:0,failures:0};
  applyFloatingStyle();
- win.addEventListener("pagehide",()=>{
-  if(floating?.win===win){stopCaptionWork(floating);floating=null;$("captions").classList.remove("on")}
- },{once:true});
- win.addEventListener("keydown",studioKeys);
- link.onload=()=>{sheet.scrollTop=sheet.scrollHeight};
+ if(win){
+  const owner=floating;
+  win.addEventListener("pagehide",()=>releaseCaptions(owner),{once:true});
+  win.addEventListener("keydown",studioKeys);
+  link.onload=()=>{sheet.scrollTop=sheet.scrollHeight;translationSheet.scrollTop=translationSheet.scrollHeight}
+ }else root.focus({preventScroll:true});
  captionDraw();captionTick()
 }
 

@@ -63,6 +63,10 @@ private final class Studio: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         installMenus()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
+        // Opening the caption panel from a keyboard shortcut can outlive
+        // WebKit's user activation. The delegate admits only blank panels
+        // requested by the local main frame.
+        config.preferences.javaScriptCanOpenWindowsAutomatically = true
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "hexDesktop")
         view = webView(configuration: config)
         mainWindow = window(for: view, popup: false)
@@ -97,10 +101,12 @@ private final class Studio: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         return page
     }
 
-    private func window(for page: WKWebView, popup: Bool) -> NSWindow {
+    private func window(for page: WKWebView, popup: Bool, features: WKWindowFeatures? = nil) -> NSWindow {
         let screen = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1280, height: 840)
-        let bounds = NSRect(x: 0, y: 0, width: min(popup ? 880 : 1280, screen.width - 32),
-                            height: min(popup ? 460 : 840, screen.height - 64))
+        let w = popup ? max(320, features?.width?.doubleValue ?? 625) : 1280
+        let h = popup ? max(180, features?.height?.doubleValue ?? 340) : 840
+        let bounds = NSRect(x: 0, y: 0, width: min(CGFloat(w), screen.width - 32),
+                            height: min(CGFloat(h), screen.height - 64))
         let win = NSWindow(contentRect: bounds, styleMask: [.titled, .closable, .miniaturizable, .resizable],
                            backing: .buffered, defer: false)
         win.title = popup ? "Hex Helper · Captions" : "Hex Helper"
@@ -190,7 +196,78 @@ private final class Studio: NSObject, NSApplicationDelegate, NSWindowDelegate, W
         if alert.runModal() == .alertSecondButtonReturn { warnBeforeClosing = false; return true }
         return false
     }
-    func windowShouldClose(_ sender: NSWindow) -> Bool { sender !== mainWindow || confirmClosing() }
+
+    // Exercise the real Studio button without requiring a microphone, a
+    // recording, permission to automate the desktop, or a live translation.
+    private func checkCaptionWindow() async {
+        var stage = "open"
+        do {
+            for attempt in 1...2 {
+                stage = "open \(attempt)"
+                _ = try await view.evaluateJavaScript("document.getElementById('captions').click()")
+                for _ in 0..<40 where popups.isEmpty {
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                }
+                guard popups.count == 1, let win = popups.first, win.isVisible,
+                      win.level == .floating, let page = win.contentView as? WKWebView
+                else { throw StartupError(stage) }
+                stage = "caption layout \(attempt)"
+                var displayed = false
+                for _ in 0..<50 {
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                    let result = try await page.evaluateJavaScript("""
+                        !!document.querySelector('body.captionWindow .captionHead button') &&
+                        !!document.querySelector('.captionSheet') &&
+                        getComputedStyle(document.body).display === 'flex'
+                        """)
+                    if result as? Bool == true { displayed = true; break }
+                }
+                guard displayed else { throw StartupError(stage) }
+                stage = "translation controls \(attempt)"
+                let panel = try await page.evaluateJavaScript("""
+                    (() => {
+                      const controls = document.querySelectorAll('.captionHead button[aria-expanded]');
+                      if (controls.length < 2) return false;
+                      const toggle = controls[1];
+                      toggle.click();
+                      const shown = !!document.querySelector('.captionPanel:not([hidden]) select');
+                      toggle.click();
+                      return shown && document.querySelector('.captionPanel').hidden;
+                    })()
+                    """)
+                guard panel as? Bool == true else { throw StartupError(stage) }
+                stage = "close \(attempt)"
+                if attempt == 1 { win.performClose(nil) }
+                else { _ = try await view.evaluateJavaScript("document.getElementById('captions').click()") }
+                var closed = false
+                for _ in 0..<45 {
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                    let reset = try await view.evaluateJavaScript("""
+                        !document.getElementById('captions').classList.contains('on') &&
+                        !document.querySelector('.captionInline') && !!document.getElementById('stage')
+                        """)
+                    if popups.isEmpty && reset as? Bool == true { closed = true; break }
+                }
+                guard closed else { throw StartupError(stage) }
+            }
+            print("PASS · AppKit, WKWebView and Rust desktop session")
+            print("PASS · Floating captions, translation controls, native close, reopen and toggle off")
+            exit(0)
+        } catch {
+            fputs("Failed caption window check at \(stage), native panels: \(popups.count).\n", stderr)
+            exit(1)
+        }
+    }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if sender === mainWindow { return confirmClosing() }
+        guard let page = sender.contentView as? WKWebView, popups.contains(sender) else { return true }
+        // Tell the opener that the WebKit window has closed, including
+        // when the user clicks the red close button or presses Command-W.
+        page.evaluateJavaScript("window.close()") { [weak sender] _, _ in
+            if let win = sender, win.isVisible { win.close() }
+        }
+        return false
+    }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         confirmClosing() ? .terminateNow : .terminateCancel
     }
@@ -226,7 +303,10 @@ private final class Studio: NSObject, NSApplicationDelegate, NSWindowDelegate, W
             ready = true
             spinner.removeFromSuperview()
             replyHandler(true, nil)
-            if smoke { print("PASS · AppKit, WKWebView and Rust desktop session"); exit(0) }
+            if smoke {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 30) { self.failed("Caption check timed out") }
+                Task { @MainActor in await self.checkCaptionWindow() }
+            }
         case "warn":
             warnBeforeClosing = data["active"] as? Bool ?? false
             replyHandler(true, nil)
@@ -284,13 +364,18 @@ private final class Studio: NSObject, NSApplicationDelegate, NSWindowDelegate, W
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                  for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        guard webView === view, navigationAction.targetFrame == nil else { return nil }
-        if let url = navigationAction.request.url, url.absoluteString != "about:blank" && !local(url) { return nil }
+        guard webView === view, navigationAction.targetFrame == nil,
+              navigationAction.sourceFrame.isMainFrame,
+              local(navigationAction.sourceFrame.securityOrigin),
+              navigationAction.request.url?.absoluteString == "about:blank",
+              popups.count < 3 else { return nil }
         let popup = self.webView(configuration: configuration)
-        _ = window(for: popup, popup: true)
+        _ = window(for: popup, popup: true, features: windowFeatures)
         return popup
     }
-    func webViewDidClose(_ webView: WKWebView) { webView.window?.performClose(nil) }
+    func webViewDidClose(_ webView: WKWebView) {
+        if webView !== view { webView.window?.close() }
+    }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         if webView === view && !ready && (error as NSError).code != NSURLErrorCancelled {
             failed("The local engine did not answer. Check whether another Hex Helper session is closing.")

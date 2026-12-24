@@ -1,4 +1,4 @@
-Hex Helper 0.12.13 • Apple Silicon • macOS 13.3 ve üzeri
+Hex Helper 0.12.14 • Apple Silicon • macOS 13.3 ve üzeri
 
 Kurulum
 Disk imajındaki Hex Helper uygulamasını Uygulamalar klasörüne sürükle.
@@ -19,6 +19,13 @@ eski Hex Helper sürümlerini kaldırır. Ayarların ve modellerin korunur.
    arasındaki iş bölümünü macOS seçer.
 6. Alternatif tarayıcı görünümü için ⌥⌘B tuşlarını kullan.
 7. Uzantı kullanıyorsan tarayıcıda eklentiyi yeniden yükle ve video sekmesini yenile.
+
+Yüzen altyazı
+Üst çubukta Altyazı’ya tıkla veya Option+C tuşlarına bas. Açılan pencere diğer
+pencerelerin üzerinde kalır. Metin görmek için bir kayıt aç veya kaydı başlat.
+Aa ile yazıyı, Çevir ile çeviri dilini ayarla. Pencereyi kapatsan da kayıt sürer.
+Ayrı pencere açılamazsa altyazı uygulamanın içinde görünür. Okla paneli yukarı
+veya aşağı taşıyabilir, × ile kapatabilirsin. Tarayıcı ayarını değiştirmen gerekmez.
 
 Whisper modeli seçme
 AI Market → Model ekle → Whisper ara bölümünü aç. Türkçe konuşma düğmesini

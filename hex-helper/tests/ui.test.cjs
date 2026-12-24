@@ -23,7 +23,10 @@ class View {
   show(){this.open=true}
   prepend(...args){this.children.unshift(...args)}
   before(){}
-  remove(){}
+  remove(){
+    if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(n=>n!==this);
+    this.parentElement=null;
+  }
   close(){this.open=false}
   dispatchEvent(e){this["on"+e.type]?.(e)}
   focus(){}
@@ -287,6 +290,69 @@ const evaluate=s=>vm.runInContext(s,context);
  assert.equal(requests.filter(op=>op==="live").length,1);
  await fields.captions.onclick();
  assert(!evaluate("hasCaptions()"));
+ // A blocked browser window must keep the original studio DOM, captions and
+ // translation alive. Closing its overlay must release only the caption lease.
+ {
+  const page=context.document,win=context.window,picture=win.documentPictureInPicture;
+  const before=page.body.children.slice(),toast=fields.toast.textContent,oldTitle=page.title,oldClass=page.body.className;
+  page.title="Hex Helper · Studio";page.body.className="focus hideRail";
+  const oldLang=page.documentElement.lang;
+  page.documentElement.lang="en";
+  win.documentPictureInPicture={requestWindow:async()=>{throw Error("blocked")}};
+  win.open=()=>null;
+  evaluate('cfg.desktopCaptionMode="both";cfg.desktopCaptionTarget="de"');
+  const stops=()=>requests.filter(name=>name==="desktop-caption-stop").length;
+  const initialStops=stops();
+  await fields.captions.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  const overlay=evaluate("floating");
+  assert.equal(overlay.win,null);
+  assert.equal(overlay.root.className,"captionWindow captionInline");
+  assert.equal(overlay.root.role,"region");
+  assert.equal(overlay.close.title,"Altyazıyı kapat");
+  assert.equal(overlay.close["aria-label"],overlay.close.title);
+  assert.equal(fields.captions["aria-pressed"],"true");
+  assert.equal(overlay.source.textContent,"İstanbul denemesi");
+  assert.equal(overlay.translated.textContent,"Deutsche Übersetzung");
+  assert.equal(overlay.translationLine.hidden,false);
+  await overlay.root.children[0].children.find(n=>n.textContent==="↑").click();
+  assert.equal(overlay.root.dataset.dock,"top");
+  await overlay.langButton.click();assert.equal(overlay.panel.hidden,false);
+  await overlay.langButton.click();assert.equal(overlay.panel.hidden,true);
+  await overlay.close.click();
+  assert.equal(stops(),initialStops+1);assert.equal(overlay.cache.size,0);
+  assert.equal(evaluate("floating"),null);assert.equal(fields.captions["aria-pressed"],"false");
+  assert.equal(page.body.className,"focus hideRail");assert.equal(page.documentElement.lang,"en");
+  assert.equal(page.title,"Hex Helper · Studio");assert.deepEqual(page.body.children,before);
+  assert.equal(fields.toast.textContent,toast);
+  // WKWebView must not consume the trusted click on PiP. Test a throwing open,
+  // then a native popup for which the red close button skips pagehide.
+  let attempts=0,pipCalls=0,nativeWindow,openedUrl;
+  win.documentPictureInPicture={requestWindow:async()=>{pipCalls++;return pip}};
+  context.webkit={messageHandlers:{hexDesktop:{}}};
+  win.open=url=>{openedUrl=url;if(++attempts===1)throw Error("blocked");return nativeWindow};
+  evaluate('language="en";cfg.desktopCaptionMode="original"');
+  await fields.captions.click();
+  assert.equal(evaluate("floating.close.title"),"Close captions");
+  assert.equal(evaluate("floating.translated.textContent"),"");
+  assert.equal(evaluate("floating.notice.textContent"),"");
+  await fields.captions.click();
+  assert.deepEqual(page.body.children,before);
+  nativeWindow={...pip,closed:false};
+  evaluate('cfg.desktopCaptionMode="both"');
+  await fields.captions.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(pipCalls,0);assert.equal(openedUrl,"about:blank");assert.equal(attempts,2);
+  assert.equal(evaluate("floating.root"),nativeWindow.document.body);
+  assert.equal(fields.toast.textContent,toast);
+  nativeWindow.closed=true;
+  evaluate("captionDraw()");
+  assert.equal(evaluate("floating"),null);assert.equal(fields.captions["aria-pressed"],"false");
+  assert.equal(stops(),initialStops+2);
+  delete context.webkit;delete win.open;win.documentPictureInPicture=picture;
+  page.title=oldTitle;page.body.className=oldClass;page.documentElement.lang=oldLang;
+  evaluate('language="tr";cfg.desktopCaptionMode="original"');
+ }
  await fields.bookmark.onclick();
  assert.equal(fields.rows.childElementCount,2);
  await fields.pause.onclick();
