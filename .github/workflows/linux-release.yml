@@ -1,7 +1,7 @@
-name: Linux external model storage
+name: Linux external output storage
 on:
   push:
-    branches: [linux-0.12.15]
+    branches: [linux-0.12.16]
     paths:
       - 'install.sh'
       - 'hex-helper/bootstrap.sh'
@@ -9,10 +9,10 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: hex-helper-linux-0.12.15
+  group: hex-helper-linux-0.12.16
   cancel-in-progress: true
 env:
-  VERSION: '0.12.15'
+  VERSION: '0.12.16'
 jobs:
   package:
     runs-on: ubuntu-24.04
@@ -52,6 +52,7 @@ jobs:
           test "$("$cli" --version)" = "$VERSION"
           "$cli" speech-inventory | python3 -c 'import json,sys; assert "models" in json.load(sys.stdin)'
           HEX_TEST_BIN="$cli" python3 hex-helper/tests/test_model_storage.py -v
+          HEX_TEST_BIN="$cli" python3 hex-helper/tests/test_output_storage.py -v
       - name: Build and verify portable CPU and Vulkan runtimes
         working-directory: hex-helper
         run: |
@@ -110,8 +111,10 @@ jobs:
             echo "Release already exists. The checked artifacts are available in this run."
             exit 0
           fi
-          notes="Linux x86_64 preview with CPU and Vulkan Whisper runtimes in the portable archive. Choose an external model folder in AI Market → Storage. Copy local Whisper and GGUF models without deleting the originals. Includes the pinned Linux source installer and checksums."
+          notes="Choose an output folder on an external drive in AI Market → Storage → Outputs. Save new transcripts, translations, reports and slides there while keeping models in their own location."
+          notes+=$'\n\n'"AI Market → Depolama → Çıktılar bölümünden harici diskte bir çıktı klasörü seçebilirsin. Model klasörünü değiştirmeden yeni transkriptleri, çevirileri, raporları ve sunumları buraya kaydedebilirsin."
+          notes+=$'\n\n'"Linux x86_64 preview with CPU and Vulkan Whisper runtimes in the portable archive. Includes the pinned Linux source installer and checksums."
           if test -s packages/Hex-Helper-Linux-x86_64.flatpak; then
-            notes+=" Flatpak users should grant access to their chosen model folder."
+            notes+=" Flatpak users should grant write access to their output folder. Flatpak kullanıyorsan çıktı klasörüne yazma izni ver."
           fi
           gh release create "v$VERSION" --target "$GITHUB_SHA" --prerelease --title "Hex Helper $VERSION · Linux" --notes "$notes" packages/*

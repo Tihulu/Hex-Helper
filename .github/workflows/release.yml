@@ -82,6 +82,7 @@ jobs:
           node tests/storage.test.cjs
           cargo build --release --locked
           HEX_TEST_BIN="$PWD/target/release/hex-helper" python3 tests/test_model_storage.py -v
+          HEX_TEST_BIN="$PWD/target/release/hex-helper" python3 tests/test_output_storage.py -v
       - name: Check existing Linux release
         if: runner.os == 'Linux' && needs.published.outputs.reuse == 'true'
         env:
