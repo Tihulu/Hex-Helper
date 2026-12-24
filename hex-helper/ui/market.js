@@ -70,7 +70,7 @@ async function openMarket(){
  const installed=tr("Installed","Kurulu"),local=tr("Local models","Yerel modeller");
  const choices=[["installed",local],["download",tr("Get models","Model ekle")],["discover",tr("Find models","Model bul")],["hardware",tr("GPU & runtime","GPU ve motor")],["chat",tr("Chat models","Sohbet modelleri")]];
  function message(text,warning=false){
-  notice.textContent=text;notice.classList.toggle("error",warning);notice.hidden=!text
+  notice.textContent=text;notice.classList.toggle("error",warning);notice.hidden=!text||page==="discover"
  }
  function row(parent,title,detail){
   const node=el("div",null,"modelRow"),col=el("div");
@@ -270,6 +270,8 @@ async function openMarket(){
   }finally{inProgress=false;renderMarket()}
  }
  function renderMarket(){
+  // Speech/translation installs have a separate status from local text models.
+  notice.hidden=page==="discover"||!notice.textContent;
   const m=setup.media||{},list=m.models||[],a=m.translation||{},summary=m.market||{items:[]};
   const known=Object.keys(summary.files||{}),pairs=[...new Set([...(a.pairs||[]),...known])];
   const lock=inProgress||testing||summary.busy;

@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This panel is local to the authenticated desktop. Scanning never calls the Hub.
+let loadingGGUF=false;
 function modelDiscoveryPanel(row,chip){
  const box=el("section",null,"ggufCatalog"),local=el("section"),online=el("section"),transfer=el("div",null,"modelTransfer");
  const msg=el("div",null,"marketNotice");msg.setAttribute("role","status");msg.hidden=true;
  const mode=el("div",null,"catalogModes");
- box.append(mode,msg,transfer,local,online);
+ const engine=el("div",null,"catalogOptions"),hint=el("small");
+ const loadNotice=el("div",null,"marketNotice");loadNotice.hidden=true;loadNotice.setAttribute("role","status");
+ engine.append(hint);
+ box.append(mode,engine,loadNotice,msg,transfer,local,online);
  const diskTab=button(mode,tr("On this computer","Bu bilgisayarda"),()=>show(false),"");
  const hubTab=button(mode,tr("Find online · Hugging Face","İnternette ara · Hugging Face"),()=>show(true),"");
  function show(remote){
@@ -15,7 +19,7 @@ function modelDiscoveryPanel(row,chip){
  function task(parent,label,fn,cls="outline"){
   const b=button(parent,label,async()=>{
    b.disabled=true;
-   try{await fn()}catch(e){status(e.message,true)}
+   try{await fn(b)}catch(e){status(e.message,true)}
    finally{b.disabled=false}
   },cls);
   return b
@@ -26,66 +30,106 @@ function modelDiscoveryPanel(row,chip){
  const options=el("div",null,"catalogOptions");
  const folder=field(options,tr("Optional model folder","Model klasörü (isteğe bağlı)"),"");
  folder.placeholder=tr("Standard folders","Standart klasörler");
- const compute=field(options,tr("When loading GGUF","GGUF yüklerken"),"auto",[["auto",tr("Automatic","Otomatik")],["gpu","GPU"],["cpu","CPU"]]);
+ const compute=field(engine,tr("When loading GGUF","GGUF yüklerken"),"auto",[["auto",tr("Automatic","Otomatik")],["gpu","GPU"],["cpu","CPU"]]);
  const localActions=el("div",null,"catalogActions");
- local.append(el("p",tr("Search Hex Helper, Jan, LM Studio, Hugging Face and llama.cpp folders for single-file GGUF models. Enter a folder to search only there.","Hex Helper, Jan, LM Studio, Hugging Face ve llama.cpp klasörlerinde tek dosyalı GGUF modelleri ara. Bir klasör girersen yalnızca orası taranır.")),options,localActions,disk,servers);
- let lastScan=[],pollTimer=0,loading=false;
+ folder.parentElement.className="catalogFolder";
+ local.append(disk,el("p",tr("Scan other folders for single-file GGUF models, or select a running local server.","Diğer klasörlerde tek dosyalı GGUF modelleri ara veya çalışan bir yerel sunucu seç.")),options,localActions,servers);
+ let lastScan=[],pollTimer=0,scanRevision=0,bundled=false,useAfterInstall=null;
+ const modelName=path=>path.split("/").pop().replace(/^[a-f0-9]{16}-/i,"");
+ const busy=()=>maker.busy||maker.researchBusy||workspaceBusy||sending;
+ const busyText=()=>tr("Finish the current job first.","Önce geçerli işi tamamla.");
+ function loadingStatus(text,bad=false,finished=false){
+  loadNotice.textContent=text;loadNotice.hidden=!text;loadNotice.classList.toggle("error",bad);
+  if(finished&&(!box.isConnected||!$("modal").open))notify(text,bad)
+ }
  async function useServer(port,m,entries,managed=false){
-  if(maker.busy||workspaceBusy)throw Error(tr("Finish the current job first.","Önce geçerli işi tamamla."));
+  if(loadingGGUF&&!managed)throw Error(busyText());
+  const hub=managed?await api("connections"):null;
+  if(managed&&(!hub.runtime.running||hub.runtime.port!==port))throw Error(hub.runtime.error||tr("Model server stopped.","Model sunucusu durdu."));
+  if(busy())throw Error(busyText());
+  if(managed){
+   maker.hub=hub;$("runner").value="gguf";
+   $("modelFile").value=hub.runtime.path;$("modelCompute").value=hub.runtime.compute||"auto";
+   const name=modelName(hub.runtime.path);
+   entries=entries.map(x=>x.id===m.id?{...x,label:name}:x);
+   m={...m,label:name}
+  }
   $("provider").value=ports.jan===port||ports.lm===port||ports.ollama===port?String(port):"0";
   $("port").value=port;$("key").value="";$("model").value=m.id;
   populateModelPicker("modelChoices","model",entries);refreshAssistantModels("local");
   $("makeProvider").value=managed?"managed":"local";
-  if(managed){maker.hub=await api("connections");$("runner").value="gguf"}
   maker.ready=true;setProvider();$("makeModel").value=m.id;
   populateModelPicker("makeChoices","makeModel",entries);
   if(!managed)await persist();
-  syncResearch();
-  status(tr("Selected for Assistant and Create","Asistan ve Üret için seçildi")+" · "+(m.label||m.id)+" · 127.0.0.1:"+port)
+  showAccess();syncResearch();
+  loadingStatus(tr("Selected for Assistant and Create","Asistan ve Üret için seçildi")+" · "+(m.label||m.id)+" · 127.0.0.1:"+port,false,true)
  }
- async function start(item){
-  if(loading||maker.busy||workspaceBusy)throw Error(tr("Finish the current job first.","Önce geçerli işi tamamla."));
-  const hub=await api("connections");
-  if(!hub.runtime.installed.gguf)throw Error(tr("Install llama-server or load this file in Jan or LM Studio, then scan local servers.","llama-server kur veya bu dosyayı Jan ya da LM Studio içinde yükleyip yerel sunucuları tara."));
-  const warning=hub.runtime.running?tr("This will stop the current Hex Helper model server.\n","Çalışan Hex Helper model sunucusu durdurulacak.\n"):"";
-  if(!confirm(warning+tr("Load this trusted model in place using llama.cpp?\n","Güvendiğin bu model llama.cpp ile bulunduğu yerden yüklensin mi?\n")+item.path))return;
-  loading=true;
+ async function start(item,button,approved=false){
+  if(loadingGGUF||busy())throw Error(busyText());
+  loadingGGUF=compute.disabled=button.disabled=true;
+  const label=button.textContent,device=compute.value;
+  button.textContent=tr("Loading…","Yükleniyor…");
+  status("");
   try{
-   if(hub.runtime.running)await api("runtime-stop");
-   const runtime=await api("runtime-start",{kind:"gguf",path:item.path,compute:compute.value});
-   status(tr("Loading model…","Model yükleniyor…"));
-   const until=Date.now()+120000;
-   while(Date.now()<until){
-    await new Promise(resolve=>setTimeout(resolve,850));
-    const {runtime:live}=await api("connections");
-    if(!live.running||live.port!==runtime.port)throw Error(tr("llama-server stopped. Check model support and available memory.","llama-server durdu. Model uyumluluğunu ve boş belleği kontrol et."));
-    let entries;
-    try{entries=await api("catalog",{provider:"managed",port:runtime.port})}catch{continue}
-    const m=entries.find(x=>x.id==="hex-helper")||entries.find(x=>!x.nonText);
-    if(!m)continue;
-    $("modelFile").value=item.path;
-    await useServer(runtime.port,{...m,label:item.name},entries,true);return
+   const {runtime:current}=await api("connections");
+   if(!current.installed.gguf)throw Error(macBridge()?tr("The built-in GGUF engine is missing. Update Hex Helper and retry.","Dahili GGUF motoru bulunamadı. Hex Helper’ı güncelleyip yeniden dene."):tr("Install llama-server or select a running local server.","llama-server kur veya çalışan bir yerel sunucu seç."));
+   const reuse=current.running&&current.kind==="gguf"&&current.path===item.path&&current.compute===device;
+   if(!reuse&&(!approved||current.running)){
+    const warning=current.running?tr("This will replace the active Hex Helper model.\n","Etkin Hex Helper modeli değiştirilecek.\n"):"";
+    if(!confirm(warning+tr("Start this trusted GGUF for local text chat in Hex Helper?\n","Bu güvenilir GGUF modeli Hex Helper’da yerel metin sohbeti için başlatılsın mı?\n")+item.path))return
    }
-   throw Error(tr("Loading is taking longer. Check the managed server in Create.","Yükleme uzun sürüyor. Üret bölümündeki yönetilen sunucuyu kontrol et."))
-  }finally{loading=false}
- }
- function useButton(parent,item){
-  task(parent,tr("Use in place","Yerinde kullan"),()=>start(item))
- }
- async function scan(){
-  status(tr("Scanning local files…","Yerel dosyalar taranıyor…"));
-  const v=await market("scan",{folder:folder.value.trim()});
-  disk.replaceChildren();lastScan=v.items;
-  status(v.items.length+tr(" GGUF models in "," GGUF modeli · ")+v.roots+tr(" folders"," klasör")+
-   (v.limited?tr(" · Scan limit reached, choose a narrower folder."," · Tarama sınırına ulaşıldı, alt klasör seç."):""));
-  if(!v.runtime)disk.append(el("p",tr("To open GGUF files here, add llama-server to PATH. You can also use a running Jan, Ollama or LM Studio server.","GGUF dosyalarını burada açmak için llama-server’ı PATH’e ekle. Çalışan Jan, Ollama veya LM Studio sunucusunu da kullanabilirsin.")));
-  for(const item of v.items){
-   const r=row(disk,item.name,size(item.size)+" · "+item.path.replace(setup.home,"~"));
-   if(item.managed)chip(r,"Hex Helper");
-   if(v.runtime)useButton(r,item);else chip(r,"llama-server "+tr("required","gerekli"),false)
+   const name=modelName(item.path);
+   loadingStatus(tr("Starting local model…","Yerel model başlatılıyor…")+" · "+name);
+   loadNotice.scrollIntoView({block:"nearest"});
+   const args={kind:"gguf",path:item.path,compute:device};
+   if(current.running)args.replacePort=current.port;
+   const runtime=reuse?current:await api("runtime-start",args);
+   const started=Date.now();
+   while(Date.now()-started<180000){
+    const elapsed=Math.floor((Date.now()-started)/1000);
+    loadingStatus(tr("Loading model…","Model yükleniyor…")+" · "+name+" · "+elapsed+tr(" s"," sn"));
+    const {runtime:live}=await api("connections");
+    if(!live.running||live.port!==runtime.port)throw Error(live.error||tr("The model stopped. Try a smaller GGUF or choose CPU.","Model durdu. Daha küçük bir GGUF veya CPU seçeneğini dene."));
+    let entries;
+    try{entries=await api("catalog",{provider:"managed",port:runtime.port})}catch{entries=[]}
+    const models=entries.filter(x=>!x.nonText&&!x.embedding);
+    const m=models.find(x=>x.id==="hex-helper")||models[0];
+    if(m){
+     await useServer(runtime.port,m,models,true);
+     return
+    }
+    await new Promise(resolve=>setTimeout(resolve,850))
+   }
+   throw Error(tr("The model is still loading. Try Use in place again to reconnect, or stop it in Create.","Yükleme sürüyor. Tekrar bağlanmak için Yerinde kullan’a bas veya Üret’ten durdur."))
+  }catch(e){
+   loadingStatus(e.message,true,true)
+  }finally{
+   loadingGGUF=compute.disabled=button.disabled=false;
+   button.textContent=label
   }
  }
- task(localActions,tr("Scan GGUF files","GGUF dosyalarını tara"),scan,"primary");
+ function useButton(parent,item){
+  return task(parent,tr("Use in place","Yerinde kullan"),b=>start(item,b))
+ }
+ async function scan(managedOnly=false){
+  const revision=++scanRevision;
+  if(!managedOnly)status(tr("Scanning local files…","Yerel dosyalar taranıyor…"));
+  const v=await market("scan",managedOnly?{managedOnly:true}:{folder:folder.value.trim()});
+  if(revision!==scanRevision)return;
+  disk.replaceChildren();lastScan=v.items;bundled=v.bundled;
+  hint.textContent=bundled?tr("Built-in llama.cpp · Start a GGUF for local text chat. No other app needed.","Dahili llama.cpp · Yerel metin sohbeti için GGUF başlat. Başka uygulama gerekmez."):
+   v.runtime?tr("Run an existing GGUF locally with llama.cpp.","Mevcut GGUF dosyasını llama.cpp ile yerelde çalıştır."):
+   macBridge()?tr("Update Hex Helper to restore the built-in engine.","Dahili motoru geri yüklemek için Hex Helper’ı güncelle."):
+   tr("Install llama-server or select a running local server.","llama-server kur veya çalışan bir yerel sunucu seç.");
+  if(!managedOnly)status(v.items.length+tr(" GGUF models in "," GGUF modeli · ")+v.roots+tr(" folders"," klasör")+
+   (v.limited?tr(" · Scan limit reached, choose a narrower folder."," · Tarama sınırına ulaşıldı, alt klasör seç."):""));
+  for(const item of v.items){
+   const r=row(disk,modelName(item.name),size(item.size)+" · "+item.path.replace(setup.home,"~"));
+   if(item.managed)chip(r,"Hex Helper");
+   if(v.runtime)useButton(r,item)
+  }
+ }
+ task(localActions,tr("Scan GGUF files","GGUF dosyalarını tara"),()=>scan(),"primary");
  task(localActions,tr("Scan local servers","Yerel sunucuları tara"),async()=>{
   status(tr("Checking local model servers…","Yerel model sunucuları kontrol ediliyor…"));
   servers.replaceChildren();
@@ -113,27 +157,45 @@ function modelDiscoveryPanel(row,chip){
  online.append(el("p",tr("Only search terms go to Hugging Face. Leave the name empty for popular instruction models. Local paths, available memory and documents stay here.","Hugging Face’e yalnızca arama terimleri gider. Popüler talimat modelleri için adı boş bırak. Dosya yolların, boş bellek bilgisi ve belgelerin yerelde kalır.")),remoteFilters,actions,hits);
  async function monitor(data){
   clearTimeout(pollTimer);transfer.replaceChildren();
+  if(data.id!==useAfterInstall)useAfterInstall=null;
   if(!data.file)return;
   transfer.append(el("strong",data.file));
   if(data.running){
    const progress=el("progress");progress.max=data.size;progress.value=data.received;
    transfer.append(progress,el("small",size(data.received)+" / "+size(data.size)));
    task(transfer,tr("Cancel","İptal"),async()=>{await market("cancel",{id:data.id})});
-   pollTimer=setTimeout(()=>{if($("modal").open&&box.isConnected)market("status").then(monitor).catch(e=>status(e.message,true))},900)
+   // Only an explicit Install & use request keeps polling after the panel closes.
+   pollTimer=setTimeout(()=>{
+    if(useAfterInstall||$("modal").open&&box.isConnected)market("status").then(monitor).catch(e=>{
+     useAfterInstall=null;loadingStatus(e.message,true,true)
+    })
+   },900)
   }else if(data.error){
-   transfer.append(el("small",data.error,"modelIssue"))
+   if(useAfterInstall&&(!box.isConnected||!$("modal").open))notify(data.error,true);
+   useAfterInstall=null;transfer.append(el("small",data.error,"modelIssue"))
   }else if(data.result){
    transfer.append(el("small",(data.result.reused?tr("Verified existing file","Mevcut dosya doğrulandı"):tr("Installed and verified","Kuruldu ve doğrulandı"))+" · "+data.result.path.replace(setup.home,"~")));
-   useButton(transfer,{name:data.file,path:data.result.path})
+   const item={name:data.file,path:data.result.path};
+   const use=useButton(transfer,item);
+   if(useAfterInstall&&useAfterInstall===data.id){
+    useAfterInstall=null;
+    if(busy()||loadingGGUF)loadingStatus(tr("Download verified. Finish the current job, then choose Use in place.","İndirme doğrulandı. Geçerli işi bitirip Yerinde kullan’ı seç."),true,true);
+    else await start(item,use,true)
+   }
   }
  }
- async function install(item,dest){
+ async function install(item,dest,activate=false){
   const found=lastScan.find(f=>f.size===item.size&&f.name.toLowerCase().endsWith(item.file.split("/").pop().toLowerCase()));
   const note=found?tr("A possible local copy was found. To reuse it, cancel and use the local tab.\n","Benzer yerel dosya bulundu. Onu kullanmak için iptal edip yerel sekmeye git.\n"):"";
-  if(!confirm(note+tr("Install a separate, SHA-256 verified copy? Review the publisher and license first.","SHA-256 ile doğrulanan ayrı bir kopya kurulsun mu? Önce yayıncıyı ve lisansı kontrol et.")+
+  const prompt=activate?tr("Download, verify and start this trusted model in Hex Helper for local text chat? Review the publisher and license first.","Bu güvenilir model indirilsin, doğrulansın ve Hex Helper’da yerel metin sohbeti için başlatılsın mı? Önce yayıncıyı ve lisansı kontrol et."):
+   tr("Install a separate, SHA-256 verified copy? Review the publisher and license first.","SHA-256 ile doğrulanan ayrı bir kopya kurulsun mu? Önce yayıncıyı ve lisansı kontrol et.");
+  if(!confirm(note+prompt+
    "\n"+item.repo+"\n"+item.file+"\n"+size(item.size)+" · "+(item.license||tr("Check model card","Model kartına bak"))+
    "\n"+dest+"\nSHA-256 "+item.sha))return;
-  await monitor(await market("install",{id:item.id,allowInstall:true}));
+  const transferState=await market("install",{id:item.id,allowInstall:true});
+  if(!loadingGGUF)loadingStatus("");
+  useAfterInstall=activate?item.id:null;
+  await monitor(transferState);
   transfer.scrollIntoView({block:"nearest"})
  }
  const search=task(actions,tr("Search & recommend","Ara ve öner"),async()=>{
@@ -163,6 +225,7 @@ function modelDiscoveryPanel(row,chip){
     }
     const hint=!item.fits?tr("Above preferred size","Boyut sınırını aşıyor"):index===0&&item===first?tr("Recommended","Önerilen"):tr("Within preferred size","Boyut sınırında");
     line.append(el("small",hint,item.fits?"fit":"exceeds"));
+    if(bundled&&!copy)task(line,tr("Install & use","Kur ve kullan"),()=>install(item,result.folder,true),"primary");
     task(line,tr("Install separately","Ayrı kur"),()=>install(item,result.folder));
    };
    choice.onchange=redraw;redraw()
@@ -170,6 +233,11 @@ function modelDiscoveryPanel(row,chip){
  },"primary");
  query.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();search.click()}};
  show(false);
- box.resume=()=>market("status").then(monitor).catch(e=>status(e.message,true));
+ box.resume=async()=>{
+  try{
+   if(!scanRevision)await scan(true);
+   await monitor(await market("status"))
+  }catch(e){status(e.message,true)}
+ };
  return box
 }

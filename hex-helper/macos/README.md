@@ -1,6 +1,6 @@
-# Hex Helper 0.12.10 for Apple Silicon
+# Hex Helper 0.12.11 for Apple Silicon
 
-Use macOS 13.3 or later on an Apple Silicon Mac. This build uses the 0.12.9 engine and desktop from the Apple Silicon source package. The main repository branch at the time of this port contained 0.12.6. For captions, project editing, slides, research and model settings see the [desktop manual](../README.md).
+Use macOS 13.3 or later on an Apple Silicon Mac. For captions, project editing, slides, research and model settings see the [desktop manual](../README.md).
 
 ## Start the app
 
@@ -9,6 +9,17 @@ Open **Hex Helper.app** in Applications. The native window uses AppKit and WebKi
 For a first recording choose **Local Whisper → Auto**. Allow microphone access when recording from a microphone. Importing a file works without that permission. **System audio** uses the built-in ScreenCaptureKit input or an existing loopback input. It can hear other applications. With ScreenCaptureKit, approve Screen & System Audio Recording under System Settings → Privacy & Security. On older releases look for Screen Recording. Reopen the app if prompted. Only audio is sent to the engine. Meeting captions process the microphone and system output separately. Headphones help keep the streams separate. Camera preview needs separate camera permission. Use Clean preview with OBS for a virtual camera.
 
 Browser extensions live under `~/Library/Application Support/jarvis/hex-helper/browser`. Choose the Brave or Firefox folder for your browser, reload the extension and refresh existing tabs after an upgrade. For a first installation see the portable guide.
+
+## Run a GGUF text model
+
+1. Open **AI Market → Find models → On this computer**. Hex Helper lists GGUF files from its own downloads folder automatically. For other folders use **Scan GGUF files**.
+2. Select **Use in place** for a trusted model and confirm. The app opens the existing file with the bundled llama.cpp server. Wait for the model name to appear in Assistant and Create. The first load of a large model can take a while.
+3. For a new model, use **Find online · Hugging Face**. Check the publisher and license. **Install & use** downloads and verifies the file before starting it. Keep Hex Helper open until the download finishes. **Install separately** downloads only.
+4. To free memory, use **Stop managed server** in Create. Switching to another model prompts before replacing the current one. The GGUF stays on disk.
+
+Use a single-file chat or instruction GGUF. For example, Qwen3-VL 8B Q4_K_M can answer questions about text. This integration does not load a separate vision projector or accept image inputs. The app includes the server and Metal support. You choose the text model separately. Use Automatic first. A model needs memory for both its weights and its context. If memory is tight, close other models or choose a smaller one.
+
+The bundled server listens only on 127.0.0.1 and uses a temporary key managed by Hex Helper. Loading an existing file and generating text work offline. Searching and downloading from Hugging Face require internet access. Cloud providers and web research are separate choices.
 
 ## Build or install from source
 
@@ -20,6 +31,8 @@ In a native arm64 Terminal, open the extracted source directory and run one of t
 Save drafts and end capture sessions before upgrading. An active recording blocks the installer. Existing preferences, journal entries and model downloads stay in the Application Support directory. The supplied installer does not change a separate copy in /Applications.
 
 The build needs internet access and Apple's Command Line Tools. If macOS prompts for those tools, finish installing them and rerun the command. The script reuses a native Rust 1.88+ toolchain and CMake 3.20+ or downloads temporary verified copies. Cargo uses Cargo.lock. The packager verifies whisper.cpp 1.9.5, the multilingual Tiny model, the compiled Tiny encoder and FFmpeg 9.1 by SHA-256. FFmpeg is an independent executable with AVFoundation capture, local file import and networking disabled. Its matching source, license and build instructions are in Contents/Resources/FFmpeg.
+
+The build verifies the pinned [llama.cpp v1.2.0 source](https://github.com/ggml-org/llama.cpp/tree/7b923e60af99239b876f33c192b736623ab573cf) and builds a standalone arm64 server with embedded Metal kernels. Notices are in Contents/Resources/llama.cpp. The release workflow tests the app on a separate copy of the Qwen3-VL 8B Instruct Q4_K_M GGUF, then removes that fixture.
 
 Homebrew, a Hex account, external FFmpeg and Python are unnecessary for ordinary local speech once installed. Optional Argos, NLLB and MADLAD translation engines use a compatible Python 3.10–3.12 environment. The optional HTTPS full-control server needs OpenSSL with support for req -addext or a configured certificate and key. Installing openssl@3 is one way to enable it. Core speech and captions do not depend on that server.
 

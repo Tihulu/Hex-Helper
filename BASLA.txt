@@ -1,10 +1,10 @@
-Hex Helper 0.12.10 • Apple Silicon • macOS 13.3 ve üzeri
+Hex Helper 0.12.11 • Apple Silicon • macOS 13.3 ve üzeri
 
 Kurulum
 Disk imajındaki Hex Helper uygulamasını Uygulamalar klasörüne sürükle.
 Önceki oturumları kapat. Eski kayıtların ve modellerin kullanıcı klasöründe kalır.
-Tek dosyalık kurucuyu kullanıyorsan yeni uygulama ~/Applications/Hex Helper.app
-konumunda açılır. Önceki sürüm aynı klasörde tarihli bir adla yedeklenir.
+Terminal’den tek satırlık kurulum yeni uygulamayı doğruladıktan sonra sana ait
+eski Hex Helper sürümlerini kaldırır. Ayarların ve modellerin korunur.
 
 İlk kullanım
 1. Uygulamayı Finder’dan aç. Türkçe için dil düğmesinden TR’yi seç.
@@ -19,6 +19,13 @@ konumunda açılır. Önceki sürüm aynı klasörde tarihli bir adla yedeklenir
    arasındaki iş bölümünü macOS seçer.
 6. Alternatif tarayıcı görünümü için ⌥⌘B tuşlarını kullan.
 7. Uzantı kullanıyorsan tarayıcıda eklentiyi yeniden yükle ve video sekmesini yenile.
+
+Yerel metin modeli
+AI Market → Model bul → Bu bilgisayarda bölümünde mevcut GGUF dosyan için
+Yerinde kullan’a bas. Onay verdiğinde uygulama modeli açar ve Asistan ile
+Üret için seçer. Yeni modelde Kur ve kullan indirme ve doğrulamayı da yapar.
+Metin motoru pakete dahildir. Belleği boşaltmak için Üret bölümünden sunucuyu
+durdur. Qwen3-VL bu akışta yalnızca metin işler.
 
 Kaynak paketi için
 İnternet bağlantısı ve Apple Command Line Tools gerekir. Kurulum penceresi

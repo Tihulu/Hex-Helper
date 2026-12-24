@@ -18,7 +18,7 @@ pub fn busy() -> bool {
 }
 fn destination() -> PathBuf { data().join("text-models") }
 
-fn gguf(source: &Path) -> bool {
+pub(crate) fn gguf(source: &Path) -> bool {
     let mut h = [0; 24];
     source.is_file() && File::open(source).and_then(|mut f| f.read_exact(&mut h)).is_ok()
         && &h[..4] == b"GGUF" && {
@@ -89,8 +89,9 @@ fn inventory(dirs: Vec<PathBuf>) -> V {
         }
     }
     items.sort_by_key(|r|( !r.yes("managed"),r.n("size") ));
+    let llama=crate::providers::llama_server();
     json!({"items":items,"roots":count,"limited":walked>=30_000||items.len()>=256,
-        "runtime":exe("llama-server").is_some(),"folder":destination()})
+        "runtime":llama.is_some(),"bundled":llama.is_some_and(|(_, bundled)| bundled),"folder":destination()})
 }
 
 fn slug(part:&str) -> bool {
@@ -320,7 +321,13 @@ fn transfer(a:&V)->Result<V>{
 pub fn handle(a:&V)->Result<V>{
     match a.req("action")?{
         "scan"=> {
-            let folders=if a.s("folder").is_empty(){roots()}else{vec![folder(a.s("folder"),false)?]};
+            let folders=if a.yes("managedOnly") {
+                vec![destination()]
+            } else if a.s("folder").is_empty() {
+                roots()
+            } else {
+                vec![folder(a.s("folder"),false)?]
+            };
             Ok(inventory(folders))
         }
         "search"=>search(a),

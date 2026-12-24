@@ -350,7 +350,7 @@ impl Service {
             "unlink" => h.accounts.lock().unwrap().unlink(&a),
             "catalog" => h.catalog(&a),
             "runtime-start" => h.runtime.lock().unwrap().start(&a),
-            "runtime-stop" => Ok(h.runtime.lock().unwrap().stop()),
+            "runtime-stop" => h.runtime.lock().unwrap().stop_if_current(&a),
             "studio-image" => crate::illustrations::preview(h,&a),
             "research" => providers::research_with_hub(&a, Some(h)),
             "ppt-import" => crate::ppt_import::read(&a),

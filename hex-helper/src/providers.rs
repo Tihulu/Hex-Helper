@@ -3,31 +3,119 @@ use crate::{
     accounts::{encode, fetch, https, Accounts},
     common::*,
 };
+// The desktop service owns one managed runtime. Assistant, Create and caption
+// translation can address its port through either local or managed requests.
+// Never return this credential to the UI or put it in argv or preferences.
+static BUNDLED_AUTH: Mutex<Option<(u16, String)>> = Mutex::new(None);
+
+fn local_access(a: &V) -> (String, bool) {
+    if let Some((port, key)) = BUNDLED_AUTH.lock().unwrap().as_ref() {
+        if i64::from(*port) == a.n("port") {
+            return (key.clone(), true);
+        }
+    }
+    (a.s("key").to_owned(), a["provider"] == "managed" || a["model"] == "hex-helper")
+}
+pub fn local_key(a: &V) -> String {
+    local_access(a).0
+}
+
+pub fn llama_server() -> Option<(PathBuf, bool)> {
+    let path = exe("llama-server")?;
+    let bundled = mac_contents().is_some_and(|p| p.join("Helpers/llama-server") == path);
+    Some((path, bundled))
+}
+
+fn gguf_path(selected: &Path) -> Result<PathBuf> {
+    // Hugging Face snapshots can link a .gguf name to a hash-named blob.
+    let path = selected.canonicalize().context("Cannot open this model. Rescan GGUF files.")?;
+    ensure!(
+        selected.extension().is_some_and(|s| s.eq_ignore_ascii_case("gguf"))
+            && crate::catalog::gguf(&path),
+        "Choose a complete GGUF model file (version 2 or 3)."
+    );
+    Ok(path)
+}
+
+fn bundled_options(cmd: &mut Command, key: &str, compute: &str, memory: Option<u64>) {
+    // Do not inherit settings for an unrelated llama.cpp installation (e.g.
+    // alternate models, tunnels or tools) or any cloud credentials.
+    cmd.env_clear().env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+    for name in ["HOME", "TMPDIR", "LANG"] {
+        if let Some(value) = env::var_os(name) {
+            cmd.env(name, value);
+        }
+    }
+    // A single text slot leaves more unified memory for model weights.
+    let context = match memory.unwrap_or_default() >> 30 {
+        24.. => "16384",
+        12.. => "8192",
+        _ => "4096",
+    };
+    cmd.env("LLAMA_API_KEY", key).args([
+        "--offline", "--no-webui", "--no-mmproj", "--no-slots", "--jinja",
+        "--parallel", "1", "--cache-ram", "0", "-c", context,
+    ]);
+    if compute == "cpu" {
+        cmd.args(["--device", "none"]);
+    }
+}
+
 #[derive(Default)]
 pub struct Runtime {
     proc: Option<Managed>,
     port: u16,
     kind: String,
+    path: String,
+    compute: String,
+    error: String,
 }
 impl Runtime {
-    pub fn info(&mut self) -> V {
-        let running = self
-            .proc
-            .as_mut()
-            .is_some_and(|p| matches!(p.0.try_wait(), Ok(None)));
-        if !running {
-            self.proc = None;
-            self.kind.clear();
-            self.port = 0
+    fn clear(&mut self) {
+        if self.port != 0 {
+            let mut auth = BUNDLED_AUTH.lock().unwrap();
+            if auth.as_ref().is_some_and(|(p, _)| *p == self.port) {
+                *auth = None;
+            }
         }
-        json!({"running":running,"kind":self.kind,"port":self.port,"installed":{"ollama":exe("ollama").is_some(),"gguf":exe("llama-server").is_some()}})
+        // Managed::drop terminates and reaps only our own child process group.
+        self.proc = None;
+        self.kind.clear();
+        self.path.clear();
+        self.compute.clear();
+        self.error.clear();
+        self.port = 0;
+    }
+    pub fn info(&mut self) -> V {
+        if let Some(child) = self.proc.as_mut() {
+            let exit = match child.0.try_wait() {
+                Ok(None) => None,
+                Ok(Some(status)) => Some(status.to_string()),
+                Err(e) => Some(e.to_string()),
+            };
+            if let Some(reason) = exit {
+                let program = if self.kind == "gguf" { "llama-server" } else { "Ollama" };
+                self.clear();
+                self.error = format!("{program} stopped ({reason}). Check model compatibility or try a smaller model.");
+            }
+        }
+        let llama = llama_server();
+        json!({"running":self.proc.is_some(),"kind":self.kind,"port":self.port,
+            "path":self.path,"compute":self.compute,"error":self.error,
+            "installed":{"ollama":exe("ollama").is_some(),"gguf":llama.is_some()},
+            "bundled":llama.is_some_and(|(_, bundled)| bundled)})
     }
     pub fn start(&mut self, a: &V) -> Result<V> {
-        ensure!(!self.info().yes("running"), "Stop the active model first");
+        ensure!(
+            !self.info().yes("running") || a.n("replacePort") == i64::from(self.port),
+            "The active model changed. Check it before switching."
+        );
         let port = std::net::TcpListener::bind("127.0.0.1:0")?
             .local_addr()?
             .port();
         let kind = a.req("kind")?;
+        let compute = a.req("compute").unwrap_or("auto");
+        let mut auth = None;
         let mut c = match kind {
             "ollama" => {
                 let mut cmd = Command::new(exe("ollama").unwrap_or_else(|| PathBuf::from("ollama")));
@@ -35,57 +123,62 @@ impl Runtime {
                     .env("OLLAMA_HOST", format!("127.0.0.1:{port}"))
                     .env("OLLAMA_NO_CLOUD", "1")
                     .env_remove("OLLAMA_ORIGINS");
-                if a["compute"] == "cpu" {
+                if compute == "cpu" {
                     cmd.env("CUDA_VISIBLE_DEVICES", "-1");
                 }
                 cmd
             }
             "gguf" => {
-                let mut cmd = Command::new(exe("llama-server").context("Install llama-server to run GGUF models")?);
-                // HF cache snapshots expose a .gguf link to a hash-named blob.
-                let selected = expand(a.s("path"));
-                let path = selected.canonicalize()?;
-                ensure!(
-                    path.is_file()
-                        && selected
-                            .extension()
-                            .is_some_and(|s| s.eq_ignore_ascii_case("gguf")),
-                    "Select a GGUF file"
-                );
-                let mut h = [0; 4];
-                File::open(&path)?.read_exact(&mut h)?;
-                ensure!(h == *b"GGUF", "Invalid GGUF model");
+                let (bin, bundled) = llama_server().context("No llama-server found. Check your Hex Helper installation.")?;
+                let path = gguf_path(&expand(a.req("path")?))?;
+                let mut cmd = Command::new(bin);
                 cmd.arg("-m").arg(path).args([
-                    "--host",
-                    "127.0.0.1",
-                    "--port",
-                    &port.to_string(),
-                    "--alias",
-                    "hex-helper",
-                    "-c",
-                    "16384",
+                    "--host", "127.0.0.1", "--port", &port.to_string(), "--alias", "hex-helper",
                 ]);
-                match a.s("compute") {
-                    "cpu" => {
-                        cmd.args(["-ngl", "0"]);
-                    }
-                    "gpu" => {
-                        cmd.args(["-ngl", "999"]);
-                    }
+                if bundled {
+                    let key = token();
+                    bundled_options(&mut cmd, &key, compute, crate::accelerator::unified_bytes());
+                    auth = Some((port, key));
+                } else {
+                    // Older standalone llama.cpp builds may not know the new flags.
+                    cmd.args(["-c", "16384"]);
+                }
+                match compute {
+                    "cpu" => { cmd.args(["-ngl", "0"]); }
+                    "gpu" => { cmd.args(["-ngl", "999"]); }
                     _ => {}
                 }
                 cmd
             }
             _ => bail!("Choose Ollama or llama.cpp"),
         };
-        self.proc = Some(Managed(detached(&mut c).spawn()?));
+        // Validate the replacement before releasing the old model's memory.
+        self.clear();
+        self.proc = Some(Managed(detached(&mut c).spawn().context("Could not launch the local model server.")?));
+        *BUNDLED_AUTH.lock().unwrap() = auth;
         self.kind = kind.into();
+        self.compute = compute.into();
+        if kind == "gguf" {
+            self.path = a.s("path").to_owned();
+        }
         self.port = port;
         Ok(self.info())
     }
+    pub fn stop_if_current(&mut self, a: &V) -> Result<V> {
+        // A timeout in an older window must not stop another window's model.
+        if a.get("port").is_some() && port(a)? != self.port {
+            return Ok(self.info());
+        }
+        Ok(self.stop())
+    }
     pub fn stop(&mut self) -> V {
-        self.proc = None;
+        self.clear();
         self.info()
+    }
+}
+impl Drop for Runtime {
+    fn drop(&mut self) {
+        self.clear();
     }
 }
 pub fn local(a: &V, route: &str, payload: Option<&V>) -> Result<V> {
@@ -94,8 +187,9 @@ pub fn local(a: &V, route: &str, payload: Option<&V>) -> Result<V> {
         if payload.is_some() { "POST" } else { "GET" },
         &format!("http://127.0.0.1:{port}/v1/{route}"),
     );
-    if let Ok(key) = a.req("key") {
-        r = r.set("Authorization", &format!("Bearer {}", check_key(key)?))
+    let (key, managed) = local_access(a);
+    if !key.is_empty() {
+        r = r.set("Authorization", &format!("Bearer {}", check_key(&key)?))
     }
     let result = if let Some(v) = payload {
         r.set("Content-Type", "application/json")
@@ -108,17 +202,39 @@ pub fn local(a: &V, route: &str, payload: Option<&V>) -> Result<V> {
         Err(ureq::Error::Status(n, res)) => {
             let detail = read_response(res).unwrap_or_default();
             let message = detail["error"].s("message").to_lowercase() + &detail.s("message").to_lowercase() + &detail.s("error").to_lowercase();
-            let why = if message.contains("not loaded") || message.contains("not running") { "Load the selected model in Jan/LM Studio first." }
-            else if message.contains("not found") || message.contains("unknown model") || message.contains("does not exist") { "The server rejected the model ID. Rescan models." }
-            else if message.contains("context") || message.contains("too long") || message.contains("token limit") { "Context limit exceeded. Reduce the source or increase the server context." }
-            else if message.contains("system") && (message.contains("role") || message.contains("support")) { "system role unsupported" }
-            else if message.contains("embedding") || message.contains("chat template") { "Choose a chat/instruction model, not an embedding or base model." }
-            else if n == 401 || n == 403 { "Check the local API key." }
-            else if n == 503 || n == 429 { "Model server busy or unavailable." }
-            else { "Check the selected model is loaded and supports chat. See the server log." };
+            let why = local_issue(n, &message, managed);
             bail!("Local model HTTP {n}. {why}")
         },
+        _ if managed => bail!("Hex Helper is waiting for the local model. Check its status in AI Market."),
         _ => bail!("Start the local server on 127.0.0.1:{port}"),
+    }
+}
+
+fn local_issue(code: u16, message: &str, managed: bool) -> &'static str {
+    if code == 503 || code == 429 || message.contains("not loaded") || message.contains("not running") {
+        return if managed {
+            "The local model is loading or busy. Wait for it to be ready in Hex Helper."
+        } else {
+            "Check that the selected model is ready on your local server."
+        };
+    }
+    if code == 401 || code == 403 {
+        return if managed {
+            "The local model session changed. Select the model again in Hex Helper."
+        } else {
+            "Check the local API key."
+        };
+    }
+    if message.contains("context") || message.contains("too long") || message.contains("token limit") {
+        "Context limit exceeded. Select a shorter passage or fewer sources."
+    } else if message.contains("system") && (message.contains("role") || message.contains("support")) {
+        "system role unsupported"
+    } else if message.contains("embedding") || message.contains("chat template") {
+        "Choose a chat or instruction model."
+    } else if message.contains("not found") || message.contains("unknown model") || message.contains("does not exist") {
+        "The server rejected the model ID. Rescan models."
+    } else {
+        "Check that the selected model supports chat."
     }
 }
 pub fn is_local(p: &str) -> bool {
@@ -155,9 +271,12 @@ impl Hub {
     fn check(&self, a: &V) -> Result<()> {
         if a["provider"] == "managed" {
             let rt = self.runtime.lock().unwrap().info();
+            if !rt.yes("running") {
+                bail!("{}", rt.req("error").unwrap_or("Choose a local model in Hex Helper's AI Market."));
+            }
             ensure!(
-                rt.yes("running") && rt["port"] == a["port"],
-                "Restart the managed local model"
+                rt["port"] == a["port"],
+                "The local model changed. Select the current model in Hex Helper."
             )
         }
         Ok(())
@@ -734,6 +853,75 @@ fn research_one(a: &V, hub: Option<&Hub>) -> Result<V> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bundled_text_server_is_offline_and_private() {
+        for (compute, ram, context) in [("cpu", 8_u64, "4096"), ("auto", 16_u64, "8192"), ("gpu", 24_u64, "16384")] {
+            let mut cmd = Command::new("llama-server");
+            cmd.env("LLAMA_ARG_HOST", "0.0.0.0");
+            bundled_options(&mut cmd, "test-secret", compute, Some(ram << 30));
+            let args = cmd.get_args().map(|s| s.to_str().unwrap()).collect::<Vec<_>>();
+            assert!(args.contains(&"--offline") && args.contains(&"--no-webui"));
+            assert!(args.contains(&"--no-mmproj") && !args.contains(&"test-secret"));
+            assert!(args.windows(2).any(|s| s == ["-c", context]));
+            assert!(args.windows(2).any(|s| s == ["--parallel", "1"]));
+            assert_eq!(args.windows(2).any(|s| s == ["--device", "none"]), compute == "cpu");
+            assert!(cmd.get_envs().any(|(k, v)| k == "LLAMA_API_KEY" && v.unwrap() == "test-secret"));
+            assert!(!cmd.get_envs().any(|(k, _)| k == "LLAMA_ARG_HOST"));
+        }
+    }
+
+    #[test]
+    fn managed_loading_errors_stay_inside_hex_helper() {
+        assert!(local_issue(503, "not loaded", true).contains("loading"));
+        assert!(local_issue(401, "", true).contains("session"));
+        assert!(local_issue(401, "", false).contains("API key"));
+        assert!(local_issue(400, "exceeds context", true).contains("shorter"));
+        assert_eq!(local_issue(400, "unsupported system role", true), "system role unsupported");
+    }
+
+    #[test]
+    fn downloaded_models_and_cache_links_are_loaded_in_place() {
+        let dir = env::temp_dir().join(format!("Hex Helper {}", hex_id(10)));
+        fs::create_dir_all(&dir).unwrap();
+        let model = dir.join("abcd-Qwen3VL-8B-Instruct-Q4_K_M.gguf");
+        fs::write(&model, b"GGUF").unwrap();
+        assert!(gguf_path(&model).is_err());
+        let header = [
+            b"GGUF\x03\0\0\0".as_slice(), &1u64.to_le_bytes(), &1u64.to_le_bytes(), &[0u8; 96],
+        ].concat();
+        fs::write(&model, header).unwrap();
+        assert_eq!(gguf_path(&model).unwrap(), model.canonicalize().unwrap());
+        #[cfg(unix)]
+        {
+            let blob = dir.join("b0a1");
+            fs::rename(&model, &blob).unwrap();
+            std::os::unix::fs::symlink(&blob, &model).unwrap();
+            assert!(gguf_path(&blob).is_err());
+            assert_eq!(gguf_path(&model).unwrap(), blob.canonicalize().unwrap());
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn managed_runtime_guards_switch_stop_and_credentials() {
+        let mut rt = Runtime::default();
+        rt.proc = Some(Managed(detached(Command::new("/bin/sleep").arg("15")).spawn().unwrap()));
+        rt.kind = "gguf".into();
+        rt.port = 65217;
+        *BUNDLED_AUTH.lock().unwrap() = Some((rt.port, "runtime-secret".into()));
+        let target = json!({"port":rt.port});
+        let stale = json!({"port":65218,"key":"user-key"});
+        assert_eq!(local_key(&target), "runtime-secret");
+        assert_eq!(local_key(&stale), "user-key");
+        assert!(!rt.info().to_string().contains("runtime-secret"));
+        assert!(rt.start(&json!({"kind":"ollama","replacePort":65218})).is_err());
+        assert!(rt.start(&json!({"kind":"gguf","replacePort":rt.port,"path":""})).is_err());
+        assert!(rt.stop_if_current(&stale).unwrap().yes("running"));
+        assert!(!rt.stop_if_current(&target).unwrap().yes("running"));
+        assert!(local_key(&target).is_empty());
+    }
+
     #[test]
     fn search_uses_selected_account_transport() {
         let request=json!({"provider":"chatgpt","model":"user-model","source":"secret transcript","profile":"private ID"});

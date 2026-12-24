@@ -90,13 +90,17 @@ function showAccess(){
  $("modelRunner").hidden=p!=="managed";
  if(p==="managed"){
   if(r.running)$("runner").value=r.kind;
+  else if(r.bundled&&!r.installed.ollama)$("runner").value="gguf";
   $("runner").disabled=r.running;
   $("ggufField").hidden=r.running||val("runner")!=="gguf";
   set("runModel",r.running?tr("Stop managed server","Sunucuyu durdur"):tr("Start local server","Yerel sunucuyu başlat"));
   $("runModel").disabled=!r.running&&!r.installed[val("runner")];
   const exe=val("runner")==="gguf"?"llama-server":"ollama";
-  set("providerHint",r.running?tr("Started on 127.0.0.1:","127.0.0.1 üzerinde başlatıldı · ")+r.port+
+  const selected=r.kind==="gguf"&&r.path&&val("makeModel")==="hex-helper";
+  set("providerHint",selected?r.path.split("/").pop().replace(/^[a-f0-9]{16}-/i,"")+" · 127.0.0.1:"+r.port:
+    r.running?tr("Started on 127.0.0.1:","127.0.0.1 üzerinde başlatıldı · ")+r.port+
     tr(". List models after loading finishes.",". Yükleme bitince modelleri listele."):
+    r.bundled&&val("runner")==="gguf"?tr("Choose a trusted GGUF for local text chat. Hex Helper includes llama.cpp.","Yerel metin sohbeti için güvendiğin bir GGUF seç. llama.cpp Hex Helper’a dahildir."):
     !r.installed[val("runner")]?tr("Missing executable · ","Kurulu değil · ")+exe:
     tr("Starts your installed runtime on loopback. Use trusted model files only.","Kurulu çalıştırıcıyı yerelde başlatır. Yalnız güvendiğin model dosyalarını kullan."))
  }
@@ -214,12 +218,12 @@ async function endAccount(){
    "Uygulamadaki bağlantı kesildi. Sağlayıcı ayarlarından anahtarı veya izni de iptal et."),true)
 }
 async function runModel(){
- resetModel();
  const r=maker.hub.runtime;
  if(r.running){
   if(!confirm(tr("Stop the server started by Hex Helper?","Hex Helper’ın başlattığı sunucu durdurulsun mu?")))return;
-  await api("runtime-stop")
+  await api("runtime-stop",{port:r.port});resetModel()
  }else{
+  resetModel();
   await api("runtime-start",{kind:val("runner"),path:val("modelFile"),compute:val("modelCompute")});
   if(val("runner")==="gguf")$("makeModel").value="hex-helper"
  }

@@ -60,6 +60,7 @@ jobs:
           retention-days: 1
           compression-level: 0
   llama:
+    needs: engine
     runs-on: macos-15
     timeout-minutes: 35
     steps:
@@ -81,3 +82,119 @@ jobs:
           path: llama.tar
           retention-days: 1
           compression-level: 0
+  engine:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile AppKit and verify the audio converter
+        working-directory: hex-helper
+        run: |
+          test "$(uname -m)" = arm64
+          xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macosx13.3 -typecheck macos/HexHelper.swift
+          xcrun swiftc -swift-version 5 -parse-as-library -target arm64-apple-macosx13.3 macos/SystemAudio.swift -o "$RUNNER_TEMP/hex-system-audio"
+          "$RUNNER_TEMP/hex-system-audio" --self-test
+      - name: Check desktop, control, mobile, captions and projects
+        working-directory: hex-helper
+        run: |
+          node --test tests/{audio_clock,language_timing,pairing,popup_devices,project,stop_bridge,ui,mac_bridge}.test.cjs
+          node tests/ui.test.cjs --control
+          node tests/ui.test.cjs --remote
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            hex-helper/target/release
+          key: cargo-mac15-v1-${{ hashFiles('hex-helper/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: cargo-mac15-v1-${{ hashFiles('hex-helper/Cargo.lock') }}-
+      - name: Rust unit tests
+        working-directory: hex-helper
+        run: cargo test --locked --release
+      - name: Build native engine
+        working-directory: hex-helper
+        run: cargo build --locked --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-arm64-engine
+          path: hex-helper/target/release/hex-helper
+          retention-days: 1
+  dmg:
+    needs: [ffmpeg, whisper, llama, engine]
+    timeout-minutes: 35
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: mac-arm64-*
+          merge-multiple: true
+          path: hex-helper/target
+      - name: Restore native dependencies
+        working-directory: hex-helper/target
+        run: |
+          tar xf ffmpeg.tar
+          tar xf speech.tar
+          tar xf llama.tar
+          mkdir -p release
+          install -m755 hex-helper release/hex-helper
+      - name: Bundle, sign and verify the read-only disk image
+        id: pack
+        env:
+          HEX_PREBUILT_SPEECH: '1'
+          HEX_PREBUILT_LLAMA: '1'
+          HEX_PREBUILT_FFMPEG: '1'
+          HEX_PREBUILT_ENGINE: '1'
+        run: bash hex-helper/macos/build-app.sh
+      - name: Open a local session with an empty user profile
+        env:
+          STAGE: ${{ steps.pack.outputs.stage }}
+        run: |
+          export HOME=$(mktemp -d)
+          exe="$STAGE/Hex Helper.app/Contents/MacOS/hex-helper"
+          "$exe" mac-window >/dev/null
+          trap '"$exe" shutdown >/dev/null || true' EXIT
+          "$exe" status | python3 -c 'import json,sys; assert json.load(sys.stdin)["version"]=="0.12.11"'
+          "$STAGE/Hex Helper.app/Contents/MacOS/HexHelper" --smoke-test
+      - name: Load a verified Qwen3-VL 8B GGUF and answer a text question locally
+        env:
+          STAGE: ${{ steps.pack.outputs.stage }}
+        run: bash hex-helper/macos/test-text-model.sh "$STAGE/Hex Helper.app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hex-Helper-0.12.11-arm64
+          path: ${{ steps.pack.outputs.stage }}/Hex-Helper-*.dmg*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+  publish:
+    needs: dmg
+    if: github.ref == 'refs/heads/mac-0.12.11' && github.repository == 'Tihulu/Hex-Helper'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Hex-Helper-0.12.11-arm64
+      - name: Verify the disk image and publish a separate Mac preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          name=Hex-Helper-0.12.11-arm64.dmg
+          tag=v0.12.11-macos
+          sha256sum --check "$name.sha256"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "Leaving the published preview untouched. New build retained as a workflow artifact."
+            exit 0
+          fi
+          gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
+            --title "Hex Helper 0.12.11 · Apple Silicon" \
+            --notes "For Apple Silicon Macs running macOS 13.3 or later. Open the DMG and drag Hex Helper into Applications. New in AI Market → Find models: open an existing GGUF with **Use in place**, or choose **Install & use** for a new download. The app includes the llama.cpp Metal server for local text generation. It selects the model in Assistant and Create. No separate Jan, LM Studio, Homebrew or manual server setup is needed. The 8B Qwen3-VL Q4_K_M release test covers text input only. Model weights for text generation are downloaded separately. Whisper Tiny, Core ML, Metal speech, local FFmpeg and system audio capture remain included. Allow microphone or system audio access only when using those sources. The app has an ad-hoc signature and no Apple notarization. Actual GPU and audio device behavior depends on the Mac. See the [Mac guide](https://github.com/Tihulu/Hex-Helper/blob/$GITHUB_SHA/hex-helper/macos/README.md) for setup and testing." \
+            "$name" "$name.sha256"

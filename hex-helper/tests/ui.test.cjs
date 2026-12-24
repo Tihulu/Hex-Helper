@@ -698,5 +698,72 @@ const evaluate=s=>vm.runInContext(s,context);
  assert.equal(evaluate("maker.draft.sections[0].points[4]"),"5");
  evaluate('showPanel("web")');
  assert.equal(evaluate("maker.draft.theme"),"ocean");
+ // Mac GGUF downloads are reusable after upgrading, without another search or download.
+ evaluate('language="en";maker.busy=maker.researchBusy=workspaceBusy=false;setup.home="/Users/fixture"');
+ const gguf="Qwen3VL-8B-Instruct-Q4_K_M.gguf",prefix="/Users/fixture/Library/Application Support/jarvis/hex-helper/text-models/";
+ const installedFile={name:"0123456789abcdef-"+gguf,path:prefix+"0123456789abcdef-"+gguf,size:5000000000,managed:true};
+ const offer={file:"Second.gguf",id:"verified-id",repo:"fixture/model",size:5000000,downloads:1,sha:"a".repeat(64),fits:true};
+ let runtime={installed:{gguf:true},bundled:true,running:false,port:0};
+ let transfer={},starts=[],checks=0,warnings=[],polls=0;
+ handlers["model-market"]=a=>{
+  if(a.action==="scan"){assert(a.managedOnly);return {runtime:true,bundled:true,items:[installedFile]}}
+  if(a.action==="search")return {groups:[[offer]],folder:prefix,budget:10000000,basis:"unified"};
+  if(a.action==="install"){
+   assert(a.allowInstall);assert.equal(a.id,offer.id);
+   return transfer={id:offer.id,file:offer.file,running:true,size:offer.size,received:100}
+  }
+  assert.equal(a.action,"status");return transfer
+ };
+ handlers.connections=()=>({runtime,accounts:{profiles:[],pending:[],cli:[],tools:{},errors:{}}});
+ handlers["runtime-start"]=a=>{
+  starts.push(a);return runtime={...runtime,...a,running:true,port:48110+starts.length}
+ };
+ handlers.catalog=a=>{
+  assert.equal(a.port,runtime.port);assert.equal(a.provider,"managed");
+  if(++checks===1)throw Error("Loading");
+  return [{id:"hex-helper",label:"hex-helper"},{id:"embed",embedding:true}]
+ };
+ context.confirm=q=>{warnings.push(q);return true};
+ let nextTransferCheck;
+ context.setTimeout=(fn,delay)=>{
+  if(delay===850){assert.equal(++polls,1);queueMicrotask(fn)}
+  if(delay===900)nextTransferCheck=fn
+ };
+ await evaluate("openMarket()");
+ await buttonNamed(fields.content,"Find models").click();
+ const panel=descendants(fields.content).find(x=>x.className==="ggufCatalog");panel.isConnected=true;
+ await new Promise(resolve=>setImmediate(resolve));
+ const useLocal=buttonNamed(panel,"Use in place");
+ assert.ok(useLocal);
+ assert.equal(starts.length,0);
+ await useLocal.click();
+ assert.deepEqual(starts,[{kind:"gguf",path:installedFile.path,compute:"auto"}]);
+ assert.equal(checks,2);assert.equal(warnings.length,1);
+ assert.equal(fields.makeProvider.value,"managed");assert.equal(fields.modelFile.value,installedFile.path);
+ assert.equal(fields.port.value,48111);assert.equal(fields.model.value,"hex-helper");
+ assert.equal(fields.makeModel.value,"hex-helper");assert.equal(fields.assistantModel.value,"local");
+ assert.ok(fields.providerHint.textContent.includes(gguf));
+ assert.ok(descendants(panel).some(x=>x.textContent.startsWith("Selected for Assistant and Create")));
+ await useLocal.click();assert.equal(starts.length,1);assert.equal(warnings.length,1);
+ // Only a successful verification of the explicitly requested file may auto-start it.
+ await buttonNamed(panel,"Find online · Hugging Face").click();
+ await buttonNamed(panel,"Search & recommend").click();
+ await buttonNamed(panel,"Install & use").click();
+ assert.equal(starts.length,1);
+ transfer={...transfer,running:false,error:"SHA-256 mismatch"};await panel.resume();
+ assert.equal(starts.length,1);
+ await buttonNamed(panel,"Install & use").click();
+ transfer={...transfer,running:false,result:{path:prefix+offer.file}};
+ panel.isConnected=false;nextTransferCheck();await new Promise(resolve=>setImmediate(resolve));
+ assert.match(fields.toast.textContent,/Selected for Assistant and Create/);
+ panel.isConnected=true;
+ assert.deepEqual(starts[1],{kind:"gguf",path:prefix+offer.file,compute:"auto",replacePort:48111});
+ assert.match(warnings.at(-1),/replace the active/);assert.equal(fields.port.value,48112);
+ await panel.resume();assert.equal(starts.length,2);
+ // A failed launch leaves no stale loading indicator. The user can retry in place.
+ handlers["runtime-start"]=()=>runtime={...runtime,running:false,port:0,error:"Not enough memory"};
+ await useLocal.click();
+ assert.equal(useLocal.disabled,false);assert.equal(evaluate("loadingGGUF"),false);
+ assert.ok(descendants(panel).some(x=>!x.hidden&&x.textContent==="Not enough memory"));
  console.log("UI logic OK");
 })().catch(err=>{console.error(err);process.exitCode=1});

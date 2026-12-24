@@ -11,6 +11,8 @@ codesign --verify --strict --deep "$app"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 test "$("$exe" --version)" = "$version"
+test -s "$app/Contents/Resources/llama.cpp/llama.cpp-LICENSE"
+env -i HOME="$scratch" TMPDIR="$scratch/" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$app/Contents/Helpers/llama-server" --version
 env -i HOME="$scratch" TMPDIR="$scratch/" PATH=/usr/bin:/bin:/usr/sbin:/sbin "$exe" speech-inventory >"$scratch/inventory.json"
 python3 - "$scratch/inventory.json" "$app" <<'PY'
 import json,sys

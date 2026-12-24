@@ -47,6 +47,12 @@ if [[ ${HEX_PREBUILT_FFMPEG:-0} != 1 ]]; then
 fi
 install -m 755 "$ffmpeg/ffmpeg" "$helpers/"
 cp -R "$ffmpeg/source" "$res/FFmpeg"
+llama="$PWD/target/macos-llama"
+if [[ ${HEX_PREBUILT_LLAMA:-0} != 1 ]]; then
+ bash macos/build-llama.sh "$llama"
+fi
+install -m 755 "$llama/llama-server" "$helpers/"
+cp -R "$llama/notices" "$res/llama.cpp"
 iconset="$stage/HexHelper.iconset"
 mkdir "$iconset"
 "$bin/hex-helper" app-icon "$stage/icon.png" --large
