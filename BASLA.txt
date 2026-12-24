@@ -1,4 +1,4 @@
-Hex Helper 0.12.12 • Apple Silicon • macOS 13.3 ve üzeri
+Hex Helper 0.12.13 • Apple Silicon • macOS 13.3 ve üzeri
 
 Kurulum
 Disk imajındaki Hex Helper uygulamasını Uygulamalar klasörüne sürükle.
@@ -21,9 +21,11 @@ eski Hex Helper sürümlerini kaldırır. Ayarların ve modellerin korunur.
 7. Uzantı kullanıyorsan tarayıcıda eklentiyi yeniden yükle ve video sekmesini yenile.
 
 Whisper modeli seçme
-AI Market → Model ekle → Whisper ara bölümünü aç. Türkçe konuşmalar için
-Çok dilli filtresini kullan. Yazıya dökmek için Large v3 Turbo Q5, konuşmayı
-doğrudan İngilizceye çevirmek için Large v3 Q5 seçeneklerini deneyebilirsin.
+AI Market → Model ekle → Whisper ara bölümünü aç. Türkçe konuşma düğmesini
+seçersen yalnızca Türkçe destekleyen modelleri görürsün. Modeli kullan veya
+İndir ve kullan seçeneği konuşma dilini Türkçe yapar. Dili modelin algılaması
+için Konuşma dili → Otomatik algıla seç. Yazıya dökmek için Large v3 Turbo Q5,
+doğrudan İngilizceye çevirmek için Large v3 Q5 deneyebilirsin.
 İndir ve kullan dosyayı doğrulayıp sonraki oturum için seçer. İndir ile yalnızca
 kaydedebilirsin. Hugging Face’te ara düğmesi çevrimiçi aramayı başlatır.
 

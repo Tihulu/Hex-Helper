@@ -279,6 +279,7 @@ async function openMarket(){
   search.type="search";search.maxLength=96;search.placeholder=tr("Medium, large-v3, Q5, Turkish…","Medium, large-v3, Q5, Türkçe…");
   const scope=field(tools,tr("Filter","Filtre"),"multi",[
    ["all",tr("All models","Tüm modeller")],["multi",tr("Multilingual","Çok dilli")],
+   ["tr",tr("Turkish speech","Türkçe konuşma")],
    ["english",tr("English only","Yalnızca İngilizce")],["translate",tr("Speech → English","Konuşma → İngilizce")],
    ["quant",tr("Quantized","Sıkıştırılmış")],["installed",installed]
   ]);
@@ -313,14 +314,20 @@ async function openMarket(){
    if(scope.value==="multi"&&/\b(?:en|english|ingilizce)\b/.test(normalize(search.value)))scope.value="all";
    offline()
   };
-  scope.onchange=()=>{expanded=false;draw()};
+  scope.onchange=()=>{
+   if(scope.value==="tr"&&(remote||searching)){search.value="";offline();return}
+   expanded=false;draw()
+  };
   const back=button(shortcuts,tr("Back to catalog","Kataloğa dön"),()=>{search.value="";scope.value="multi";offline()});
+  const turkish=button(shortcuts,tr("Turkish speech","Türkçe konuşma"),()=>{search.value="";scope.value="tr";offline()});
+  const supportsTurkish=item=>!remote&&item.repo==="ggerganov/whisper.cpp"&&item.englishOnly===false;
   for(const name of ["Large v3","Turbo","Medium","Q5"]){
-   button(shortcuts,name,()=>{search.value=name;scope.value="multi";offline()})
+   button(shortcuts,name,()=>{search.value=name;if(scope.value!=="tr")scope.value="multi";offline()})
   }
   function draw(){
    online.disabled=searching||lock;
-   back.hidden=!remote;
+   back.hidden=!remote&&scope.value!=="tr";
+   turkish.setAttribute("aria-pressed",String(scope.value==="tr"));
    hits.replaceChildren();
    const all=remote||(setup.media.market?.items||[]).filter(i=>i.speech);
    const models=setup.media.models||[];
@@ -330,7 +337,7 @@ async function openMarket(){
    const found=all.filter(item=>{
     if(exact&&item!==exact)return false;
     const file=item.file||item.title;
-    const valid={all:true,multi:!item.englishOnly,english:item.englishOnly,translate:item.translate,
+    const valid={all:true,multi:!item.englishOnly,tr:supportsTurkish(item),english:item.englishOnly,translate:item.translate,
      quant:/q[458]/i.test(file),installed:item.installed||models.some(m=>match(m,item))};
     const lang=item.englishOnly?"english only ingilizce en":"multilingual çok dilli türkçe turkish tr deutsch german almanca de";
     const text=normalize(item.title+" "+file+" "+lang);
@@ -338,6 +345,7 @@ async function openMarket(){
    });
    count.textContent=(remote?"Hugging Face":tr("Whisper catalog","Whisper kataloğu"))+" · "+found.length+" / "+all.length+
     (remote?tr(" · Community files. Check the publisher and license."," · Topluluk dosyaları. Yayıncıyı ve lisansı kontrol et."):
+     scope.value==="tr"?tr(" · Using a model sets the spoken language to Turkish."," · Modeli kullandığında konuşma dili Türkçe olur."):
      tr(" · Q5 and Q8 use less space."," · Q5 ve Q8 daha az yer kaplar."));
    if(!found.length)hits.append(el("p",remote?
     tr("No compatible GGML files found. Try a different query or filter.","Uyumlu GGML dosyası bulunamadı. Başka bir arama veya filtre dene."):
@@ -356,7 +364,7 @@ async function openMarket(){
      card.href="https://huggingface.co/"+item.repo;card.rel="noreferrer noopener";card.target="_blank";
      const line=el("small");line.append(card,el("span"," · "+(item.license||tr("See model card","Model kartına bak"))));node.children[0].append(line)
     }
-    if(model&&model.id===val("mediaModel")&&val("speechEngine")==="media"){
+    if(model&&model.id===val("mediaModel")&&val("speechEngine")==="media"&&(scope.value!=="tr"||val("language")==="tr")){
      chip(node,tr("Selected","Seçili"));continue
     }
     if(present)chip(node,installed);
@@ -372,12 +380,13 @@ async function openMarket(){
    if(wrap.isConnected&&$("modal").open&&page==="download")message(text,bad);
    else notify(text,bad)
   }
-  async function select(item,result,original){
+  async function select(item,result,original,setTurkish){
    const model=setup.media.models.find(m=>m.id===result.path||m.key&&m.key===result.key);
    if(!model||!(model.cpu||model.gpu))throw Error(tr("Model installed. Rescan and check the speech runtime.","Model kuruldu. Tekrar tara ve konuşma motorunu kontrol et."));
    if(active()||workspaceBusy||job.meetingActive||job.captionSessions>0||speechPrefs()!==original)
     return report(tr("Installed. Choose Use model when your session ends.","Kuruldu. Oturum bitince Modeli kullan’a bas."));
    const settings={speech:"media",mediaModel:model.id};
+   if(setTurkish&&!item.englishOnly)settings.language="tr";
    const compute=val("compute"),encoder=val("appleEncoder");
    if(item.englishOnly&&nonEnglishSpeech())
     return report(tr("Installed. Select English as the spoken language first.","Kuruldu. Önce konuşma dili olarak İngilizce seç."),true);
@@ -388,12 +397,13 @@ async function openMarket(){
    saveQueue=saveQueue.catch(()=>{}).then(async()=>{
     cfg=await api("preferences",{settings});
     $("speechEngine").value="media";$("mediaModel").value=model.id;
+    if(settings.language)$("language").value=settings.language;
     if(settings.compute)$("compute").value=settings.compute;
     if(settings.appleEncoder)$("appleEncoder").value=settings.appleEncoder;
     pending=[];currentFields=[];paintDevices();render()
    });
    await saveQueue;
-   report(tr("Selected for the next session","Sonraki oturum için seçildi")+" · "+model.name)
+   report(tr("Selected for the next session","Sonraki oturum için seçildi")+" · "+model.name+(settings.language?" · Türkçe":""))
   }
   const bar=el("div"),title=el("strong"),meter=el("progress"),bytes=el("small");
   bar.append(title,meter,bytes);transfer.append(bar);
@@ -414,7 +424,7 @@ async function openMarket(){
     currentTransfer=data.transferId;cancel.disabled=false;body.scrollTop=0
    }
   }
-  async function follow(data,item,apply,original){
+  async function follow(data,item,apply,original,setTurkish){
    const id=data.transferId;
    while(data.running){
     showTransfer(data);
@@ -428,7 +438,7 @@ async function openMarket(){
    if(data.error)throw Error(data.error);
    if(!data.result)return;
    resolved.set(data.id,data.result.path);
-   if(apply)await select(item,data.result,original);
+   if(apply)await select(item,data.result,original,setTurkish);
    else report(tr("Ready to use","Kullanıma hazır")+" · "+data.file)
   }
   async function start(item,apply,present){
@@ -436,13 +446,14 @@ async function openMarket(){
    if(apply&&item.englishOnly&&nonEnglishSpeech())
     return message(tr("Select English as the spoken language first, or use Download to save the model for later.","Önce konuşma dili olarak İngilizce seç veya İndir ile modeli daha sonra kullanmak üzere kaydet."),true);
    const original=speechPrefs();
+   const setTurkish=apply&&scope.value==="tr"&&supportsTurkish(item);
    const action=present?tr("Verify and select this file?","Dosya doğrulanıp seçilsin mi?"):
     apply?tr("Download, verify and select this speech model?","Konuşma modeli indirilip doğrulansın ve seçilsin mi?"):tr("Download and verify this speech model?","Konuşma modeli indirilip doğrulansın mı?");
-   if(!confirm([action,item.repo||"ggerganov/whisper.cpp",item.file+" · "+size(item.size),item.license,"SHA-256 "+item.sha].filter(Boolean).join("\n")))return;
+   if(!confirm([action,setTurkish?tr("Spoken language will be set to Turkish.","Konuşma dili Türkçe olarak ayarlanacak."):"",item.repo||"ggerganov/whisper.cpp",item.file+" · "+size(item.size),item.license,"SHA-256 "+item.sha].filter(Boolean).join("\n")))return;
    following=true;inProgress=true;message(tr("Preparing Whisper…","Whisper hazırlanıyor…"));renderMarket();
    try{
     const data=await apiWhisper("install",{id:item.id,allowInstall:true,reuseOnly:present});
-    message("");await follow(data,item,apply,original)
+    message("");await follow(data,item,apply,original,setTurkish)
    }catch(e){report(e.message,true)}
    finally{following=false;inProgress=false;transfer.hidden=true;renderMarket()}
   }

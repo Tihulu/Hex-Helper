@@ -1,4 +1,4 @@
-# Hex Helper 0.12.12 for Apple Silicon
+# Hex Helper 0.12.13 for Apple Silicon
 
 Use macOS 13.3 or later on an Apple Silicon Mac. For captions, project editing, slides, research and model settings see the [desktop manual](../README.md).
 
@@ -40,12 +40,13 @@ Homebrew, a Hex account, external FFmpeg and Python are unnecessary for ordinary
 
 Open **AI Market → Get models → Search Whisper**. The built-in catalog contains 21 multilingual and 12 English-only GGML files, including smaller Q5 and Q8 versions. Typing filters the catalog on this Mac. Choose **Search Hugging Face** to send a search query or a public publisher/repository name. Check the publisher and license before choosing a community model.
 
+- **Turkish speech** shows the 21 multilingual choices. Confirm **Download & use** or **Use model** to set Turkish as the spoken language. For automatic detection, choose **Spoken language → Auto-detect**.
 - **Download & use** checks the size, SHA-256 and Whisper header before installing. The app selects the model for the next session when idle. If you have an active session, finish it and choose **Use model**. **Download** saves the model without changing your selection.
 - **Large v3 Turbo Q5** is a 574 MB multilingual transcription option. For direct speech-to-English translation, choose **Large v3 Q5** (1.08 GB) or **Medium Q5** (539 MB). English-only files are marked with `.en`.
 - **Local models → Whisper → English** sets the direct translation model independently. With automatic selection, the app looks for a compatible multilingual model when the transcription model is Turbo or English-only.
 - Downloads live in the app's `models` directory under Application Support. If the file already exists, verification can reuse it without another download. Stop an in-progress transfer with **Cancel**. The app leaves the previous selection in place if verification fails.
 
-The Mac release test downloads Large v3 Turbo Q5 through the app and runs it against a short [whisper.cpp speech fixture](https://github.com/ggml-org/whisper.cpp/tree/v1.9.5/samples). A successful check confirms compatibility with this recording. Recognition quality depends on language and audio.
+The Mac release test downloads Large v3 Turbo Q5 through the app and checks automatic detection and fixed Turkish on a [Google FLEURS Turkish development clip](https://huggingface.co/datasets/google/fleurs) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), converted to mono PCM for testing). It also transcribes a short [whisper.cpp speech fixture](https://github.com/ggml-org/whisper.cpp/tree/v1.9.5/samples). A successful check confirms compatibility with this recording. Recognition quality depends on language and audio.
 
 ## Choose a speech engine
 

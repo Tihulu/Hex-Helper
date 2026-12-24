@@ -18,9 +18,15 @@ curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 60 \
   https://raw.githubusercontent.com/ggml-org/whisper.cpp/d1be6fde11ac6e0407606b4e42fe72d34add8037/samples/jfk.wav \
   -o "$HOME/speech.wav"
 (cd "$HOME" && echo '59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e  speech.wav' | shasum -a 256 -c -)
+# Google FLEURS, Turkish development set (CC BY 4.0). Read only the
+# prefix containing our fixture. No test recording ships in the DMG.
+curl -q --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 150 \
+  --range 0-4194303 --max-filesize 198683867 \
+  https://huggingface.co/datasets/google/fleurs/resolve/70bb2e84b976b7e960aa89f1c648e09c59f894dd/data/tr_tr/audio/dev.tar.gz \
+  -o "$HOME/tr-first.tar.gz"
 
 python3 -u - "$engine" "$decoder" <<'PY'
-import contextlib, ctypes, hashlib, http.client, json, os, re, subprocess, sys, time, wave
+import contextlib, ctypes, hashlib, http.client, json, os, re, subprocess, sys, tarfile, time, wave
 from pathlib import Path
 
 engine, decoder = [Path(p).resolve() for p in sys.argv[1:]]
@@ -33,6 +39,20 @@ model = home / "Library/Application Support/jarvis/hex-helper/models/ggml-large-
 sha256 = "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 size = 574041195
 auth = None
+
+with tarfile.open(home / "tr-first.tar.gz", mode="r|gz") as archive:
+    for member in archive:
+        if member.name == "dev/10005228519380753710.wav":
+            assert member.isfile() and member.size == 1075258
+            wav = archive.extractfile(member).read()
+            assert hashlib.sha256(wav).hexdigest() == "dd59d619f546fcfa8eaca0e1ed06ab98dcc978e28bc657577c814772ead16e67"
+            (home / "tr-source.wav").write_bytes(wav)
+            break
+    else:
+        raise RuntimeError("Missing Turkish fixture")
+subprocess.run([decoder.parent / "ffmpeg", "-nostdin", "-v", "error", "-i", "tr-source.wav",
+                "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", "tr.wav"],
+               env=env, cwd=home, check=True, timeout=30)
 
 def api(op, expected=200, **args):
     with contextlib.closing(http.client.HTTPConnection("127.0.0.1", auth["port"], timeout=45)) as c:
@@ -112,8 +132,9 @@ try:
     assert item["installed"] and item["ready"] and item["key"] == entry["key"]
     assert entry["kind"] == "ggml" and entry["cpu"] and not entry["coreml"]
     assert not entry["english"], "Turbo must not offer direct Whisper translation"
-    api("preferences", settings=dict(speech="media", mediaModel=entry["id"], appleEncoder="auto"))
-    assert api("preferences", settings={})["mediaModel"] == entry["id"]
+    api("preferences", settings=dict(speech="media", mediaModel=entry["id"], appleEncoder="auto", language="tr"))
+    prefs = api("preferences", settings={})
+    assert prefs["mediaModel"] == entry["id"] and prefs["language"] == "tr"
     before = model.stat()
     assert install()["reused"]
     after = model.stat()
@@ -155,6 +176,22 @@ try:
     transcript = (home / "spoken.txt").read_text().lower()
     assert "country" in transcript and "ask" in transcript, "Expected words absent from the sample"
     print("Turbo Q5 recognized the expected words in the upstream spoken English sample.")
+    for language in ("auto", "tr"):
+        stem = "turkish-" + language
+        speech = [decoder, "-m", model, "-f", "tr.wav", "-l", language, "-ojf",
+                  "-otxt", "-of", stem, "-t", "3"]
+        if not gpu:
+            speech.append("-ng")
+        run = subprocess.run(speech, env=env, cwd=home, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, text=True, timeout=180)
+        if run.returncode:
+            raise RuntimeError("Turkish fixture failed: " + run.stdout[-1800:])
+        output = json.loads((home / (stem + ".json")).read_text())
+        assert output["result"]["language"] == "tr", output["result"]
+        transcript = (home / (stem + ".txt")).read_text().lower()
+        hits = sum(word in transcript for word in ("teknoloji", "sanal", "öğrenci", "müze", "akvaryum"))
+        assert hits >= 3, "Missing expected Turkish words"
+        print(f"FLEURS Turkish ({language} → tr): {hits}/5 expected terms in the transcript.")
 finally:
     if auth and proc.poll() is None:
         with contextlib.suppress(Exception):
