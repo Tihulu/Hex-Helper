@@ -1,6 +1,20 @@
-# Hex Helper 0.12.6
+# Hex Helper
 
 Independent desktop speech, translation and document studio, with optional browser captions. Hex CLI and Media Center are optional model sources, not requirements. This repository is the new upstream.
+
+## macOS · Apple Silicon (M series) · One-line installation
+
+**Hex Helper 0.12.10** for macOS 13.3 or later. Save drafts, stop recordings and captions, then quit Hex Helper before updating.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.sh | /bin/bash
+```
+
+The [installer](install-mac.sh) verifies the DMG and the installed app, then removes older Hex Helper copies and dated app backups you own in the two Applications folders. It preserves recordings, settings and downloaded models. New installs go to `~/Applications/Hex Helper.app`. A writable installation you own in `/Applications` is updated in place. No Homebrew, Xcode or sudo is needed.
+
+[Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.10-macos/Hex-Helper-0.12.10-arm64.dmg) · [Mac guide](https://github.com/Tihulu/Hex-Helper/tree/mac-0.12.10) · [Türkçe kurulum](https://github.com/Tihulu/Hex-Helper/tree/mac-0.12.10#türkçe-kurulum)
+
+The Mac preview is ad-hoc signed and has no Apple notarization. The Linux installer below builds 0.12.6.
 
 ## Linux x86_64 · One-line installation
 
@@ -41,10 +55,9 @@ For English videos with Turkish subtitles, stop captions and select **EN → TR 
 | Platform | Preview build |
 | --- | --- |
 | Linux x86_64 | [Download tar.gz](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/Hex-Helper-Linux-x86_64.tar.gz) |
-| macOS Apple Silicon | [Download ZIP](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/Hex-Helper-macOS-AppleSilicon.zip) |
 | Windows x64 | [Download ZIP](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/Hex-Helper-Windows-x64.zip) |
 
-The macOS preview uses an ad-hoc signature and lacks Apple notarization. See the [portable guide](hex-helper/PORTABLE.md) for runtime requirements.
+For the current Mac installer, see [Apple Silicon releases](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.10-macos).
 
 ## 0.12.0 · Studio and AI Market
 
