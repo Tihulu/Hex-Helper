@@ -1,0 +1,117 @@
+name: Linux external model storage
+on:
+  push:
+    branches: [linux-0.12.15]
+    paths:
+      - 'install.sh'
+      - 'hex-helper/bootstrap.sh'
+      - '.github/workflows/linux-release.yml'
+permissions:
+  contents: read
+concurrency:
+  group: hex-helper-linux-0.12.15
+  cancel-in-progress: true
+env:
+  VERSION: '0.12.15'
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check both pinned installer manifests
+        run: |
+          set -euo pipefail
+          python3 scripts/pin-installers.py --check
+          grep -Fx "version = \"$VERSION\"" hex-helper/Cargo.toml
+          cmp <(grep "^ revision=" install.sh) <(grep "^ revision=" hex-helper/bootstrap.sh)
+      - name: Install CPU and Vulkan build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake glslc libvulkan-dev spirv-headers ffmpeg
+      - name: Test engine and AI Market interface
+        working-directory: hex-helper
+        run: |
+          set -euo pipefail
+          cargo test --release --locked
+          node tests/ui.test.cjs
+          node tests/storage.test.cjs
+      - name: Install the pinned Linux source and test the installed desktop API
+        run: |
+          set -euo pipefail
+          export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
+          export HOME="$RUNNER_TEMP/Hex Linux test" CARGO_TARGET_DIR="$PWD/hex-helper/target"
+          export XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config" XDG_RUNTIME_DIR="$HOME/run"
+          mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
+          export HEX_HELPER_NO_HOSTS=1 HEX_HELPER_NO_LAUNCH=1 HEX_HELPER_BUILD_SPEECH=0
+          # Exercise the same remote source and checksum path as a piped installation.
+          bash < install.sh
+          cli="$HOME/.local/bin/hex-helper"
+          test "$("$cli" --version)" = "$VERSION"
+          "$cli" speech-inventory | python3 -c 'import json,sys; assert "models" in json.load(sys.stdin)'
+          HEX_TEST_BIN="$cli" python3 hex-helper/tests/test_model_storage.py -v
+      - name: Build and verify portable CPU and Vulkan runtimes
+        working-directory: hex-helper
+        run: |
+          set -euo pipefail
+          bash build-portable.sh
+          out=target/Hex-Helper-Linux-x86_64
+          test "$("$out/hex-helper" --version)" = "$VERSION"
+          test -s "$out/models/ggml-tiny-q5_1.bin"
+          "$out/runtimes/whisper-cli-cpu" --help
+          "$out/runtimes/whisper-cli-vulkan" --help
+          "$out/hex-helper" speech-inventory | python3 -c 'import json,sys; m=json.load(sys.stdin); assert m["whisperCPU"] and any(x["name"]=="ggml-tiny-q5_1.bin" for x in m["models"])'
+          mkdir -p ../packages
+          tar -czf ../packages/Hex-Helper-Linux-x86_64.tar.gz -C target Hex-Helper-Linux-x86_64
+      - name: Build and smoke-test optional Flatpak
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y flatpak flatpak-builder pulseaudio-utils
+          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y flathub org.gnome.Platform//49 org.gnome.Sdk//49
+          bash hex-helper/flatpak/build.sh
+          test -s Hex-Helper-Linux-x86_64.flatpak
+          mv Hex-Helper-Linux-x86_64.flatpak packages/
+      - name: Archive source and checksums
+        run: |
+          set -euo pipefail
+          git archive --format=zip --prefix=Hex-Helper/ HEAD > "packages/Hex-Helper-${VERSION}-Source.zip"
+          cp install.sh "packages/Hex-Helper-${VERSION}-install.sh"
+          (cd packages && sha256sum Hex-Helper-* > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hex-Helper-Linux-x86_64
+          path: packages/*
+          if-no-files-found: error
+  release:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Hex-Helper-Linux-x86_64
+          path: packages
+      - name: Publish Linux preview after the required checks pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          (cd packages && sha256sum --strict --check SHA256SUMS)
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release already exists. The checked artifacts are available in this run."
+            exit 0
+          fi
+          notes="Linux x86_64 preview with CPU and Vulkan Whisper runtimes in the portable archive. Choose an external model folder in AI Market → Storage. Copy local Whisper and GGUF models without deleting the originals. Includes the pinned Linux source installer and checksums."
+          if test -s packages/Hex-Helper-Linux-x86_64.flatpak; then
+            notes+=" Flatpak users should grant access to their chosen model folder."
+          fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --prerelease --title "Hex Helper $VERSION · Linux" --notes "$notes" packages/*
