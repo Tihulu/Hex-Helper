@@ -14,8 +14,8 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 IFS=. read -r major minor patch <<<"$(sw_vers -productVersion)"
 (( major > 13 || (major == 13 && minor >= 3) )) || fail 'macOS 13.3 or later is required.'
 
-version=0.12.10
-sha=0628998dc2cfd48cc4c08c5b665fdc5989c965a09c59111b6b5d57e51d903ea7
+version=0.12.11
+sha=103723a51390a46c0624e697edfba2e9dbe2188f9df249ed2a16a551a05a92d6
 [[ $sha =~ ^[0-9a-f]{64}$ ]] || fail 'The release checksum is missing.'
 url="https://github.com/Tihulu/Hex-Helper/releases/download/v$version-macos/Hex-Helper-$version-arm64.dmg"
 bundle_id=com.tihulu.hex-helper
@@ -131,7 +131,7 @@ engine="$contents/MacOS/hex-helper"
 [[ $(plutil -extract CFBundleIdentifier raw "$plist") == "$bundle_id" &&
    $(plutil -extract CFBundleShortVersionString raw "$plist") == "$version" &&
    $(plutil -extract CFBundleExecutable raw "$plist") == HexHelper ]] || fail 'Unexpected app identity or version.'
-for binary in "$contents/MacOS/"{HexHelper,hex-helper} "$contents/Helpers/"{ffmpeg,whisper-cli-coreml,whisper-cli-metal,hex-system-audio}; do
+for binary in "$contents/MacOS/"{HexHelper,hex-helper} "$contents/Helpers/"{llama-server,ffmpeg,whisper-cli-coreml,whisper-cli-metal,hex-system-audio}; do
     [[ -x "$binary" ]] || fail "Missing component at $binary."
 done
 [[ -s "$contents/Resources/models/ggml-tiny-q5_1.bin" &&
