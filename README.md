@@ -1,20 +1,12 @@
-# Hex Helper · Apple Silicon and Linux
+# Hex Helper · Apple Silicon
 
-**0.12.15 source preview** · [External model storage](hex-helper/README.md#store-models-on-an-external-drive)
-
-Open **AI Market → Storage → Choose folder → Use this folder**. Use an existing folder on a connected SSD or USB drive. Whisper, GGUF, Argos, NLLB and MADLAD downloads go there. **Copy local models** verifies and copies local Whisper and GGUF downloads and keeps the originals. Reconnect a missing drive and press **Refresh**.
-
-Build this preview from the extracted source directory with `bash Build.command --install` on Apple Silicon or `bash install.sh` on Linux. For a first Linux build with Whisper, install CMake and a C++ compiler and use `HEX_HELPER_BUILD_SPEECH=1 bash install.sh`.
-
-## Previous Mac release
-
-**0.12.14** · M-series Macs · macOS 13.3 or later · [Türkçe kurulum](#türkçe-kurulum)
+**0.12.15** · M-series Macs · macOS 13.3 or later · [Türkçe kurulum](#türkçe-kurulum)
 
 Transcribe a microphone or recording, caption computer audio and turn a transcript into a document or slide deck. The native Mac app includes Whisper Tiny, Core ML, Metal, FFmpeg and a local **llama.cpp** server. **Already downloaded a GGUF?** [Open it directly in AI Market](#local-text-models).
 
-[Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.14-macos/Hex-Helper-0.12.14-arm64.dmg) · [Release and checksum](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.14-macos) · [Mac guide](hex-helper/macos/README.md) · [Desktop manual](hex-helper/README.md) · [Linux and Windows](https://github.com/Tihulu/Hex-Helper/tree/main)
+[Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.15-macos/Hex-Helper-0.12.15-arm64.dmg) · [Release and checksum](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.15-macos) · [Mac guide](hex-helper/macos/README.md) · [Desktop manual](hex-helper/README.md) · [Linux and Windows](https://github.com/Tihulu/Hex-Helper/tree/main)
 
-## Apple Silicon · 0.12.14 installer
+## Apple Silicon · 0.12.15 installer
 
 Save drafts, end recordings and caption sessions, then quit Hex Helper. Run this in Terminal as your regular user. The same command installs the current Mac release and updates an existing copy.
 
@@ -24,13 +16,19 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.
 
 - **New installation** goes to `~/Applications/Hex Helper.app`. A writable copy you own in `/Applications` is updated in place.
 - **Automatic cleanup** removes older Hex Helper apps and their dated installer backups in the two Applications folders after verification. The installer skips symlinks, unrelated apps and copies owned by another user. If activation fails, it attempts to restore the previous version.
-- **Your data** stays in place. The journal and settings live in `~/Library/Application Support/jarvis/hex-helper`. Its `text-models` folder holds your GGUF downloads.
+- **Your data** stays in place. The journal and settings live in `~/Library/Application Support/jarvis/hex-helper`. Its `text-models` folder is the default location for GGUF downloads.
 
 To install manually, open the DMG, drag **Hex Helper** into **Applications**, eject the image and launch the installed copy. Use the Terminal installer for automatic cleanup. The preview has an ad-hoc signature and no Apple notarization. Local speech works without a Hex account, Homebrew or Xcode.
 
-[Inspect the 0.12.14 installer](install-mac.sh) · [Upgrade tests from 0.12.6 and 0.12.13](https://github.com/Tihulu/Hex-Helper/actions/runs/51511773314)
+[Inspect the 0.12.15 installer](install-mac.sh) · [Upgrade tests from 0.12.6 and 0.12.14](https://github.com/Tihulu/Hex-Helper/actions/runs/51666035159)
 
-### Floating captions
+## External model storage
+
+Connect your SSD or USB drive. In **AI Market → Storage → Choose folder**, select an existing folder on the drive and click **Use this folder**. Hex Helper finds compatible models there and saves new Whisper, GGUF, Argos, NLLB and MADLAD downloads to that folder.
+
+**Copy local models** copies Whisper and GGUF files downloaded by Hex Helper, verifies the copies and keeps the originals. Select the external copy in AI Market to use it. If the drive disconnects, reconnect it and click **Refresh**. To save future downloads on the computer again, choose **Restore default**. [Folder layout and safe removal](hex-helper/README.md#store-models-on-an-external-drive)
+
+## Floating captions
 
 Select **Captions** or press **Option+C**. Start recording or open a transcript to see text in the floating window. **Aa** adjusts the style, and **Translate** opens the language and display options. Closing the captions keeps your recording running.
 
@@ -40,7 +38,7 @@ If a separate window cannot open, the controls stay available in a panel inside 
 
 Open **AI Market → Get models → Search Whisper**. Type a name like `large-v3` or `medium q5` to search 33 catalog entries offline. The default filter shows the 21 multilingual options. Select **All models** to include the 12 English-only files.
 
-Choose **Turkish speech → Large v3 Turbo Q5 → Download & use** to set Turkish as the spoken language. To let Whisper identify the language, choose **Spoken language → Auto-detect**. The [Mac test](https://github.com/Tihulu/Hex-Helper/actions/runs/51509963298) checks both modes with a spoken Turkish recording.
+Choose **Turkish speech → Large v3 Turbo Q5 → Download & use** to set Turkish as the spoken language. To let Whisper identify the language, choose **Spoken language → Auto-detect**. The [Mac test](https://github.com/Tihulu/Hex-Helper/actions/runs/51664647438) checks both modes with a spoken Turkish recording.
 
 ![AI Market showing the three Turbo downloads for Turkish speech](docs/whisper-en.png)
 
@@ -66,7 +64,7 @@ For a new model, select **Find online · Hugging Face → Search & recommend**. 
 
 **GGUF patch · Needs a base model** means the file contains only part of a model. Choose **Find a complete model** to look for a standalone GGUF. The original patch stays on disk.
 
-The [Apple Silicon test](https://github.com/Tihulu/Hex-Helper/actions/runs/51509963298) used `Qwen3VL-8B-Instruct-Q4_K_M.gguf` for a local question and answer. This integration handles **text only**. Large models need memory beyond their file size. If loading fails, close other models or choose a smaller GGUF.
+The [Apple Silicon test](https://github.com/Tihulu/Hex-Helper/actions/runs/51664647438) used `Qwen3VL-8B-Instruct-Q4_K_M.gguf` for a local question and answer. This integration handles **text only**. Large models need memory beyond their file size. If loading fails, close other models or choose a smaller GGUF.
 
 The bundled server listens on `127.0.0.1` with a temporary key. Local inference works offline after download. Hugging Face search, cloud providers and web research use the network. [Runtime details](hex-helper/macos/README.md#run-a-gguf-text-model)
 
@@ -85,9 +83,11 @@ Use **⌥⌘B** for the browser view. Get permission before recording other peop
 
 ## Türkçe kurulum
 
-**0.12.15 kaynak paketi** için klasörü aç, Mac’te Terminal’den `bash Build.command --install`, Linux’ta `bash install.sh` çalıştır. Mac’te Apple Command Line Tools ve internet gerekir. Ardından **AI Market → Depolama → Klasör seç → Bu klasörü kullan** yolunu izle. **Yerel modelleri kopyala** ile indirilen Whisper ve GGUF dosyalarını asıllarını silmeden kopyalayabilirsin. Yeniden bağladığında **Yenile**’ye bas.
+**Harici diskteki modelleri kullanmak için** SSD veya USB diski bağla. **AI Market → Depolama → Klasör seç** ile diskte bir klasör seçip **Bu klasörü kullan** düğmesine bas. Hex Helper klasördeki modelleri bulur ve yeni Whisper, GGUF ve çeviri modellerini oraya indirir.
 
-### Önceki Mac sürümü 0.12.14
+**Yerel modelleri kopyala** ile daha önce indirdiğin Whisper ve GGUF dosyalarını diske kopyalayabilirsin. Hex Helper kopyaları doğrular ve asıllarını korur. AI Market’ten harici diskteki kopyayı seç. Diski yeniden bağladığında **Yenile**’ye bas. **Varsayılana dön** ile sonraki indirmeleri tekrar bilgisayara kaydedebilirsin.
+
+### Mac kurulumu ve güncelleme 0.12.15
 
 M serisi Mac’te macOS 13.3 veya üzeri gerekir. Taslaklarını kaydet, açık kayıtları ve altyazı oturumlarını bitir, ardından Hex Helper’ı kapat. İlk kurulum ve güncelleme için Terminal’de aynı komutu çalıştır.
 
@@ -95,7 +95,7 @@ M serisi Mac’te macOS 13.3 veya üzeri gerekir. Taslaklarını kaydet, açık 
 curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.sh | /bin/bash
 ```
 
-Kurucu yeni uygulamayı doğruladıktan sonra sana ait eski Hex Helper kopyalarını ve tarihli uygulama yedeklerini kaldırır. **Kayıtların, ayarların ve indirdiğin modeller korunur.** Yeni kurulumun konumu `~/Applications/Hex Helper.app`. Sana ait ve yazılabilir bir `/Applications/Hex Helper.app` varsa onu yerinde günceller. Elle kurmak için [DMG’yi indir](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.14-macos/Hex-Helper-0.12.14-arm64.dmg) ve uygulamayı **Uygulamalar** klasörüne sürükle.
+Kurucu yeni uygulamayı doğruladıktan sonra sana ait eski Hex Helper kopyalarını ve tarihli uygulama yedeklerini kaldırır. **Kayıtların, ayarların ve indirdiğin modeller korunur.** Yeni kurulumun konumu `~/Applications/Hex Helper.app`. Sana ait ve yazılabilir bir `/Applications/Hex Helper.app` varsa onu yerinde günceller. Elle kurmak için [DMG’yi indir](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.15-macos/Hex-Helper-0.12.15-arm64.dmg) ve uygulamayı **Uygulamalar** klasörüne sürükle.
 
 Uygulamayı açıp dil menüsünden **TR** seç.
 
