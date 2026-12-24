@@ -46,3 +46,46 @@ jobs:
           cat "$RUNNER_TEMP/installer.sh" | /bin/bash | tee "$RUNNER_TEMP/result.txt"
           grep -F 'already installed' "$RUNNER_TEMP/result.txt"
           test -z "$(find "$HOME/Applications" -name 'Hex Helper Backup*' -print)"
+      - name: Upgrade the 0.12.6 Mac release without removing user data or unrelated apps
+        env:
+          HEX_HELPER_NO_LAUNCH: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/Hex Upgrade Örnek"
+          base="$HOME/Applications"
+          prefs="$HOME/Library/Application Support/jarvis/hex-helper"
+          legacy="$RUNNER_TEMP/old-release"
+          mkdir -p "$base" "$prefs/models" "$HOME/Hex-Notlar" "$legacy"
+          cd "$legacy"
+          curl -fsSL --retry 4 --retry-all-errors --max-time 180 \
+            https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.6/Hex-Helper-macOS-AppleSilicon.zip -o old.zip
+          echo 'c06de797574117901cfeb5cdfc63109e5e3a9add94e4c5a1dfea43b963969554  old.zip' | shasum -a 256 -c -
+          ditto -x -k old.zip "$legacy"
+          old="$legacy/Hex Helper.app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$old/Contents/Info.plist")" = 0.12.6
+          test "$(plutil -extract CFBundleIdentifier raw "$old/Contents/Info.plist")" = com.tihulu.hex-helper
+          dest="$base/Hex Helper.app"
+          versioned="$base/Hex Helper 0.12.6.app"
+          backup="$base/Hex Helper Backup 20261224-020304-123.app"
+          other="$base/Hex Helper 0.12.7.app"
+          link="$base/Hex Helper 0.12.8.app"
+          for fixture in "$dest" "$versioned" "$backup" "$other"; do
+            ditto "$old" "$fixture"
+          done
+          plutil -replace CFBundleIdentifier -string org.example.unrelated "$other/Contents/Info.plist"
+          ln -s "$old" "$link"
+          printf 'settings\n' > "$prefs/test-settings"
+          printf 'model\n' > "$prefs/models/test-model.bin"
+          printf 'journal\n' > "$HOME/Hex-Notlar/Örnek kayıt.txt"
+          shasum -a 256 "$other/Contents/Info.plist" "$old/Contents/MacOS/hex-helper" \
+            "$prefs/test-settings" "$prefs/models/test-model.bin" "$HOME/Hex-Notlar/Örnek kayıt.txt" > preserved.sha256
+          cat "$RUNNER_TEMP/installer.sh" | /bin/bash
+          bash "$GITHUB_WORKSPACE/hex-helper/macos/verify-app.sh" "$dest" 0.12.10
+          [[ ! -e "$versioned" && ! -L "$versioned" ]]
+          [[ ! -e "$backup" && ! -L "$backup" ]]
+          test -z "$(find "$base" -maxdepth 1 -name 'Hex Helper Backup*.app' -print)"
+          echo 'Verified replacement of 0.12.6 and removal of the versioned app and timestamped backup.'
+          test -L "$link"
+          test "$(readlink "$link")" = "$old"
+          shasum -a 256 -c preserved.sha256
+          echo 'Verified preservation of unrelated app, symlink, linked app, settings, model and journal.'

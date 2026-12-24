@@ -6,16 +6,18 @@ Use the native Mac window to transcribe a microphone, import audio or video, cap
 
 [**Download the Mac disk image**](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.10-macos/Hex-Helper-0.12.10-arm64.dmg) · [Release and checksum](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.10-macos) · [Mac guide](hex-helper/macos/README.md) · [All features](hex-helper/README.md) · [Linux and Windows](https://github.com/Tihulu/Hex-Helper/tree/main)
 
-## Install or update
+## Apple Silicon · One-line install or update
 
 Save drafts, end active recording and caption sessions, then quit any previous copy. Choose one installation method.
 
 - **Finder** — Open the DMG, drag **Hex Helper.app** to **Applications**, eject the image and launch the installed copy.
-- **Terminal** — The command below checks the download, installs to `~/Applications/Hex Helper.app` and keeps a backup of an existing copy at that location. A separate copy in `/Applications` stays in place. [Inspect the installer](install-mac.sh).
+- **Terminal** — The installer verifies the download and updates your app in place. It removes older Hex Helper bundles and dated installer backups after checking the new copy. [Inspect the installer](install-mac.sh).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/mac-0.12.10/install-mac.sh | /bin/bash
 ```
+
+New installations go to `~/Applications/Hex Helper.app`. A writable copy you own in `/Applications` is updated there. Cleanup checks the bundle ID and version in both Applications folders. It skips symbolic links, unrelated apps and copies owned by another user. If activation fails, the installer attempts to restore the previous version. Your journal, settings and downloaded models stay in place.
 
 The preview has an ad-hoc signature and no Apple notarization. macOS may ask you to review the application before opening it. Keep your system protections enabled. Local speech works without Homebrew, a Hex account, Xcode or a separate model installation. Optional models and connected services have their own setup.
 
@@ -36,7 +38,13 @@ Use **⌥⌘B** for the browser view. The journal and model downloads stay in `~
 
 M serisi Mac’te macOS 13.3 veya üzeri gerekir. Önce açık kayıtları ve altyazı oturumlarını bitir, taslakları kaydet ve eski uygulamayı kapat.
 
-[DMG’yi indir](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.10-macos/Hex-Helper-0.12.10-arm64.dmg), aç ve **Hex Helper** uygulamasını **Uygulamalar** klasörüne sürükle. Terminal ile kurmak istersen yukarıdaki tek satırlık komutu kullan. Terminal kurulumu uygulamayı kullanıcı klasörüne yerleştirir. Finder’da **⇧⌘G** ile `~/Applications` yolunu açabilirsin.
+[DMG’yi indir](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.10-macos/Hex-Helper-0.12.10-arm64.dmg), aç ve **Hex Helper** uygulamasını **Uygulamalar** klasörüne sürükle. Eski sürümlerin de kaldırılması için Terminal’de şu komutu çalıştır.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/mac-0.12.10/install-mac.sh | /bin/bash
+```
+
+Kurucu yeni uygulamayı doğruladıktan sonra sana ait eski Hex Helper kopyalarını ve eski sürümlerin tarihli uygulama yedeklerini kaldırır. Kayıtların, ayarların ve modellerin korunur. Yeni kurulumun konumu `~/Applications/Hex Helper.app`. Sana ait ve yazılabilir bir `/Applications/Hex Helper.app` varsa onu yerinde günceller.
 
 Uygulamayı açıp dil menüsünden **TR** seç. İlk deneme için **Yerel Whisper → Otomatik** ayarını kullan. Mikrofon ve sistem sesi izinleri ayrıdır. Sistem sesini seçtiğinde diğer uygulamaların sesi de alınabilir. Bu önizleme yerel olarak imzalanmıştır ve Apple noter onayı yoktur. [Türkçe başlangıç kılavuzu](BASLA.txt)
 

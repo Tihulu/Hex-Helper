@@ -18,15 +18,48 @@ version=0.12.10
 sha=0628998dc2cfd48cc4c08c5b665fdc5989c965a09c59111b6b5d57e51d903ea7
 [[ $sha =~ ^[0-9a-f]{64}$ ]] || fail 'The release checksum is missing.'
 url="https://github.com/Tihulu/Hex-Helper/releases/download/v$version-macos/Hex-Helper-$version-arm64.dmg"
-base="$HOME/Applications"
-dest="$base/Hex Helper.app"
 bundle_id=com.tihulu.hex-helper
+user_apps="$HOME/Applications"
+shared_apps=/Applications
+[[ ! -L "$user_apps" ]] || fail "Refusing to follow a symbolic link at $user_apps."
+# Only recognize regular Hex Helper bundles owned by this user. Never run
+# anything from an old copy to find its version.
+app_version() {
+    local app=$1 info="$1/Contents/Info.plist" program value
+    [[ -d "$app" && -O "$app" && ! -L "$app" && ! -L "$app/Contents" &&
+       -f "$info" && ! -L "$info" && ! -L "$app/Contents/MacOS" &&
+       -x "$app/Contents/MacOS/hex-helper" && ! -L "$app/Contents/MacOS/hex-helper" ]] || return 1
+    [[ $(plutil -extract CFBundleIdentifier raw "$info" 2>/dev/null) == "$bundle_id" ]] || return 1
+    program=$(plutil -extract CFBundleExecutable raw "$info" 2>/dev/null) || return 1
+    [[ $program == HexHelper || $program == hex-helper ]] || return 1
+    value=$(plutil -extract CFBundleShortVersionString raw "$info" 2>/dev/null) || return 1
+    [[ $value =~ ^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}$ ]] || return 1
+    printf '%s\n' "$value"
+}
+older() {
+    local a b c x y z
+    IFS=. read -r a b c <<<"$1"
+    IFS=. read -r x y z <<<"$2"
+    (( 10#$a < 10#$x || (10#$a == 10#$x && (10#$b < 10#$y ||
+       (10#$b == 10#$y && 10#$c < 10#$z))) ))
+}
+# Upgrade a writable, user-owned Finder installation in place. Otherwise
+# keep the original per-user location. Never request administrator access.
+base=$user_apps
+shared="$shared_apps/Hex Helper.app"
+if [[ -d "$shared_apps" && ! -L "$shared_apps" && -w "$shared_apps" ]] &&
+   app_version "$shared" >/dev/null; then
+    base=$shared_apps
+elif [[ -e "$shared" || -L "$shared" ]]; then
+    printf 'Leaving the unmanaged or protected copy in place at %s\n' "$shared" >&2
+fi
+dest="$base/Hex Helper.app"
 check_existing() {
-    [[ ! -L "$dest" ]] || fail "An existing symbolic link was left untouched at $dest."
+    local current
+    [[ ! -L "$base" && ! -L "$dest" ]] || fail "A symbolic link was left untouched at $dest."
     if [[ -e "$dest" ]]; then
-        local id
-        id=$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist" 2>/dev/null || true)
-        [[ $id == "$bundle_id" ]] || fail "An unrelated item was left untouched at $dest."
+        current=$(app_version "$dest") || fail "Unrecognized application left untouched at $dest."
+        if older "$version" "$current"; then fail "A newer version ($current) is already installed at $dest."; fi
     fi
 }
 check_existing
@@ -35,14 +68,31 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/hex-helper.XXXXXXXX")
 image="$work/release.dmg"
 mount="$work/mount"
 stage=''
-backup=''
+previous=''
+candidate=''
+candidate_id=''
+committed=0
 attached=0
+identity() { stat -f '%d:%i' "$1"; }
 cleanup() {
     local rc=$?
     trap - EXIT INT TERM HUP
     set +e
-    if [[ -n "$backup" && -d "$backup" && ! -e "$dest" && ! -L "$dest" ]]; then
-        mv -n "$backup" "$dest" || printf 'The previous app is available at %s\n' "$backup" >&2
+    # Roll back only our own replacement. Never overwrite another install.
+    if [[ -n "$previous" && -d "$previous" && $committed == 0 ]]; then
+        if [[ ! -e "$candidate" && ! -L "$dest" && -d "$dest" &&
+              $(identity "$dest") == "$candidate_id" ]]; then
+            mv -n "$dest" "$candidate"
+        fi
+        if [[ ! -e "$dest" && ! -L "$dest" ]]; then
+            mv -n "$previous" "$dest"
+        fi
+        if [[ -d "$previous" ]]; then
+            printf 'Previous app retained at %s\n' "$previous" >&2
+            stage=''
+        else
+            printf 'Restored the previous app at %s\n' "$dest" >&2
+        fi
     fi
     if [[ -n "$stage" ]]; then rm -rf -- "$stage"; fi
     if [[ $attached == 1 ]]; then
@@ -88,25 +138,71 @@ done
    -d "$contents/Resources/models/ggml-tiny-encoder.mlmodelc" ]] || fail 'The bundled Whisper model is incomplete.'
 [[ $("$engine" --version) == "$version" ]] || fail 'Unexpected engine version.'
 
+# Enumerate only the exact names used by older installers. Check the
+# version inside each app, including on an otherwise idempotent install.
+is_old_copy() {
+    local path=$1 name=${1##*/} v numeric dated
+    [[ $path != "$dest" && -d "$path" && ! -L "$path" ]] || return 1
+    numeric='^Hex Helper [0-9]+\.[0-9]+\.[0-9]+\.app$'
+    dated='^Hex Helper Backup [0-9]{8}-[0-9]{6}(-[0-9]+)?\.app$'
+    [[ $name == 'Hex Helper.app' || $name =~ $numeric || $name =~ $dated ]] || return 1
+    v=$(app_version "$path") || return 1
+    older "$v" "$version"
+}
+old_count=0
+for dir in "$user_apps" "$shared_apps"; do
+    [[ -d "$dir" && -w "$dir" && ! -L "$dir" ]] || continue
+    for copy in "$dir/Hex Helper.app" "$dir/Hex Helper "[0-9]*.app "$dir/Hex Helper Backup "*.app; do
+        if is_old_copy "$copy"; then
+            old_paths[$old_count]=$copy
+            old_ids[$old_count]=$(identity "$copy")
+            old_count=$((old_count+1))
+        fi
+    done
+done
 check_existing
+same=0
 if [[ -d "$dest" ]] && cmp -s "$dest/Contents/MacOS/HexHelper" "$contents/MacOS/HexHelper" &&
    cmp -s "$dest/Contents/_CodeSignature/CodeResources" "$contents/_CodeSignature/CodeResources" &&
    codesign --verify --deep --strict "$dest" >/dev/null 2>&1; then
+    same=1
     printf 'Hex Helper %s is already installed.\n' "$version"
-else
-    "$engine" prepare-upgrade
+fi
+if (( !same || old_count > 0 )); then "$engine" prepare-upgrade; fi
+if (( !same )); then
+    check_existing
+    candidate_id=$(identity "$candidate")
     if [[ -e "$dest" ]]; then
-        backup="$base/Hex Helper Backup $(date +%Y%m%d-%H%M%S)-$$.app"
-        [[ ! -e "$backup" && ! -L "$backup" ]] || fail 'Backup already exists.'
-        mv -n "$dest" "$backup"
-        printf 'Previous app saved at %s\n' "$backup"
+        previous="$stage/previous.app"
+        mv -n "$dest" "$previous"
+        [[ -d "$previous" && ! -e "$dest" ]] || fail 'Could not stage the previous app.'
     fi
     [[ ! -e "$dest" && ! -L "$dest" ]] || fail 'Installation location changed. Please retry.'
     mv -n "$candidate" "$dest"
-    [[ ! -e "$candidate" && -x "$dest/Contents/MacOS/HexHelper" ]] || fail 'Could not install Hex Helper.'
+    [[ ! -e "$candidate" && $(identity "$dest") == "$candidate_id" ]] || fail 'Could not install Hex Helper.'
 fi
+codesign --verify --deep --strict "$dest"
+[[ $(app_version "$dest") == "$version" && $("$dest/Contents/MacOS/hex-helper" --version) == "$version" ]] ||
+    fail 'The installed app failed its version check.'
+if [[ ${HEX_HELPER_NO_LAUNCH:-0} != 1 ]]; then
+    open "$dest" || fail 'Cannot open Hex Helper. Review any macOS security prompts.'
+fi
+# The previous canonical app is still recoverable until this point.
+committed=1
+if [[ -n "$previous" ]]; then
+    rm -rf -- "$previous"
+    printf 'Removed the previous installation.\n'
+fi
+for ((i=0; i<old_count; ++i)); do
+    copy=${old_paths[$i]}
+    if [[ ! -L ${copy%/*} ]] && is_old_copy "$copy" && [[ $(identity "$copy") == "${old_ids[$i]}" ]]; then
+        if rm -rf -- "$copy"; then
+            printf 'Removed older Hex Helper copy at %s\n' "$copy"
+        else
+            printf 'Could not fully remove %s. The current version is installed.\n' "$copy" >&2
+        fi
+    fi
+done
 printf 'Hex Helper %s  •  %s\n' "$version" "$dest"
-if [[ ${HEX_HELPER_NO_LAUNCH:-0} == 1 ]]; then exit 0; fi
-open -R "$dest" || true
-open "$dest" || fail 'Installed. Open Hex Helper from Finder and review any macOS security prompts.'
+if [[ ${HEX_HELPER_NO_LAUNCH:-0} != 1 ]]; then open -R "$dest" || true; fi
 ) </dev/null
