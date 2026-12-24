@@ -4,7 +4,7 @@ Independent desktop speech, translation and document studio, with optional brows
 
 ## macOS · Apple Silicon (M series) · One-line installation
 
-**Hex Helper 0.12.10** for macOS 13.3 or later. Save drafts, stop recordings and captions, then quit Hex Helper before updating.
+**Hex Helper 0.12.11** for macOS 13.3 or later. Save drafts, stop recordings and captions, then quit Hex Helper before updating.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.sh | /bin/bash
@@ -12,7 +12,9 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.
 
 The [installer](install-mac.sh) verifies the DMG and the installed app, then removes older Hex Helper copies and dated app backups you own in the two Applications folders. It preserves recordings, settings and downloaded models. New installs go to `~/Applications/Hex Helper.app`. A writable installation you own in `/Applications` is updated in place. No Homebrew, Xcode or sudo is needed.
 
-[Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.10-macos/Hex-Helper-0.12.10-arm64.dmg) · [Mac guide](https://github.com/Tihulu/Hex-Helper/tree/mac-0.12.10) · [Türkçe kurulum](https://github.com/Tihulu/Hex-Helper/tree/mac-0.12.10#türkçe-kurulum)
+[Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.11-macos/Hex-Helper-0.12.11-arm64.dmg) · [Mac guide](https://github.com/Tihulu/Hex-Helper/tree/mac-0.12.11) · [Türkçe kurulum](https://github.com/Tihulu/Hex-Helper/tree/mac-0.12.11#türkçe-kurulum)
+
+**Local GGUF text models** now run with the app’s built-in llama.cpp Metal server. In **AI Market → Find models → On this computer**, choose **Use in place** on an existing download. For a new model, choose **Install & use** on the Hugging Face tab. Hex Helper selects it for Assistant and Create. No separate Jan or LM Studio setup is required. The [Apple Silicon test](https://github.com/Tihulu/Hex-Helper/actions/runs/51502484713) opened Qwen3-VL 8B Instruct Q4_K_M and answered a question locally. This mode accepts text only.
 
 The Mac preview is ad-hoc signed and has no Apple notarization. The Linux installer below builds 0.12.6.
 
@@ -57,7 +59,7 @@ For English videos with Turkish subtitles, stop captions and select **EN → TR 
 | Linux x86_64 | [Download tar.gz](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/Hex-Helper-Linux-x86_64.tar.gz) |
 | Windows x64 | [Download ZIP](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.0/Hex-Helper-Windows-x64.zip) |
 
-For the current Mac installer, see [Apple Silicon releases](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.10-macos).
+For the current Mac installer, see [Apple Silicon releases](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.11-macos).
 
 ## 0.12.0 · Studio and AI Market
 
