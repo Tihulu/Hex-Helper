@@ -1,0 +1,60 @@
+Hex Helper 0.12.15 • Apple Silicon • macOS 13.3 ve üzeri
+
+Kurulum
+Disk imajındaki Hex Helper uygulamasını Uygulamalar klasörüne sürükle.
+Önceki oturumları kapat. Eski kayıtların ve modellerin kullanıcı klasöründe kalır.
+Terminal’den tek satırlık kurulum yeni uygulamayı doğruladıktan sonra sana ait
+eski Hex Helper sürümlerini kaldırır. Ayarların ve modellerin korunur.
+
+İlk kullanım
+1. Uygulamayı Finder’dan aç. Türkçe için dil düğmesinden TR’yi seç.
+2. AI Market’te Yerel Whisper ve Otomatik seç. Çok dilli Tiny model pakete dahildir.
+3. Mikrofondan kayıt için Mikrofon iznini ver. Dosya aktarmak için bu izin gerekmez.
+4. Bilgisayar sesini dinlemek için Ses kaynağı → Bilgisayar sesi ve macOS · System audio
+   seç. İstendiğinde Sistem Ayarları → Gizlilik ve Güvenlik altında ekran ve sistem
+   sesi kaydına izin ver. Gerekirse uygulamayı kapatıp tekrar aç. Tüm uygulamaların
+   sesi alınabilir. Sistem sesi modunda ekran görüntüsü kaydedilmez.
+5. AI Market → GPU ve motor bölümünde GPU testini çalıştır.
+   Metal + Core ML görünürse iki işlem aşaması da başarılıdır. Neural Engine ve CPU
+   arasındaki iş bölümünü macOS seçer.
+6. Alternatif tarayıcı görünümü için ⌥⌘B tuşlarını kullan.
+7. Uzantı kullanıyorsan tarayıcıda eklentiyi yeniden yükle ve video sekmesini yenile.
+
+Harici diskte model kullanma
+AI Market → Depolama → Klasör seç ile diskte bir klasör seç ve Bu klasörü kullan’a bas.
+macOS izin isterse çıkarılabilir diske erişim izni ver. Yerel modelleri kopyala,
+indirilen Whisper ve GGUF dosyalarını asıllarını silmeden kopyalar. Yerel modeller
+sekmesinde Seçili klasör yazan kopyayı seç. Çeviri modellerinin yeni indirmeleri de
+seçili diske kaydedilir. Diski çıkarmadan önce indirmeleri ve modeli kullanan
+işlemleri bitir. Diski tekrar bağladığında Yenile’ye bas. Varsayılana dön dosya silmez.
+
+Yüzen altyazı
+Üst çubukta Altyazı’ya tıkla veya Option+C tuşlarına bas. Açılan pencere diğer
+pencerelerin üzerinde kalır. Metin görmek için bir kayıt aç veya kaydı başlat.
+Aa ile yazıyı, Çevir ile çeviri dilini ayarla. Pencereyi kapatsan da kayıt sürer.
+Ayrı pencere açılamazsa altyazı uygulamanın içinde görünür. Okla paneli yukarı
+veya aşağı taşıyabilir, × ile kapatabilirsin. Tarayıcı ayarını değiştirmen gerekmez.
+
+Whisper modeli seçme
+AI Market → Model ekle → Whisper ara bölümünü aç. Türkçe konuşma düğmesini
+seçersen yalnızca Türkçe destekleyen modelleri görürsün. Modeli kullan veya
+İndir ve kullan seçeneği konuşma dilini Türkçe yapar. Dili modelin algılaması
+için Konuşma dili → Otomatik algıla seç. Yazıya dökmek için Large v3 Turbo Q5,
+doğrudan İngilizceye çevirmek için Large v3 Q5 deneyebilirsin.
+İndir ve kullan dosyayı doğrulayıp sonraki oturum için seçer. İndir ile yalnızca
+kaydedebilirsin. Hugging Face’te ara düğmesi çevrimiçi aramayı başlatır.
+
+Yerel metin modeli
+AI Market → Model bul → Bu bilgisayarda bölümünde mevcut GGUF dosyan için
+Yerinde kullan’a bas. Onay verdiğinde uygulama modeli açar ve Asistan ile
+Üret için seçer. Yeni modelde Kur ve kullan indirme ve doğrulamayı da yapar.
+Metin motoru pakete dahildir. Belleği boşaltmak için Üret bölümünden sunucuyu
+durdur. Qwen3-VL bu akışta yalnızca metin işler.
+
+Kaynak paketi için
+İnternet bağlantısı ve Apple Command Line Tools gerekir. Kurulum penceresi
+açılırsa işlemi tamamlayıp komutu yeniden çalıştır. Homebrew gerekmez.
+Terminal’de kaynak klasöründen bash Build.command --install çalıştır.
+Yalnızca uygulamayı ve DMG'yi üretmek için bash Build.command çalıştır.
+
+Bu sürüm yerel olarak imzalanır. Apple noter onayı yoktur.

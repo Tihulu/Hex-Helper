@@ -12,6 +12,7 @@ pub struct Meetings(Mutex<Option<Arc<Session>>>);
 struct Clip { side:usize, start:i64, end:i64, pcm:Vec<u8> }
 struct Track { source:String, target:String }
 struct Session {
+    controller:bool,
     id:String, start:Instant, seen:Mutex<Instant>, cancel:Arc<AtomicBool>, finished:AtomicBool,
     children:Mutex<Vec<Managed>>, pending:Mutex<VecDeque<Clip>>, cues:Mutex<VecDeque<V>>,
     errors:Mutex<[String;2]>, backend:Mutex<String>, dropped:[AtomicUsize;2],
@@ -57,6 +58,10 @@ impl Session {
 fn valid_source(s:&str)->bool{s=="auto"||subtitles::SOURCES.split_whitespace().any(|v|v==s)}
 fn valid_target(s:&str)->bool{s=="none"||subtitles::TARGETS.split_whitespace().any(|v|v==s)}
 impl Meetings {
+    pub fn current(&self)->Option<V> {
+        self.0.lock().unwrap().as_ref()
+            .filter(|s|!s.cancel.load(SeqCst)&&!s.finished.load(SeqCst)).map(|s|s.snapshot())
+    }
     pub fn active(&self)->bool{self.0.lock().unwrap().as_ref().is_some_and(|s|!s.finished.load(SeqCst))}
     fn session(&self,a:&V)->Result<Arc<Session>>{
         let s=self.0.lock().unwrap().as_ref().filter(|s|s.id==a.s("id")).cloned().context("Meeting ended")?;
@@ -84,7 +89,7 @@ impl Meetings {
         let dec=media::Decoder::new(&cfg)?;
         let translator=if target.iter().any(|t|*t!="none"){Some(subtitles::MeetingTranslator::new(a,cfg,cancel.clone())?)}else{None};
         let commands=[audio::capture_command(names[0],false)?,audio::capture_command(names[1],true)?];
-        let s=Arc::new(Session{id:token(),start:Instant::now(),seen:Mutex::new(Instant::now()),cancel,finished:AtomicBool::new(false),
+        let s=Arc::new(Session{controller:a.yes("controller"),id:token(),start:Instant::now(),seen:Mutex::new(Instant::now()),cancel,finished:AtomicBool::new(false),
             children:Mutex::new(vec![]),pending:Mutex::new(VecDeque::new()),cues:Mutex::new(VecDeque::new()),
             errors:Mutex::new([String::new(),String::new()]),backend:Mutex::new(dec.name.clone()),dropped:[AtomicUsize::new(0),AtomicUsize::new(0)],camera:Mutex::new(None)});
         *slot=Some(s.clone());let snapshot=s.snapshot();
@@ -97,6 +102,7 @@ impl Meetings {
     pub fn reap(&self){
         if let Some(s)=self.0.lock().unwrap().as_ref(){if s.seen.lock().unwrap().elapsed()>Duration::from_secs(90){s.halt()}}
     }
+    pub fn close_remote(&self){if let Some(s)=self.0.lock().unwrap().as_ref().filter(|s|s.controller&&!s.cancel.load(SeqCst)){s.halt()}}
     pub fn close(&self){if let Some(s)=self.0.lock().unwrap().as_ref(){s.halt()}}
     pub fn camera_start(&self,a:&V)->Result<V>{
         let s=self.session(a)?;
@@ -202,7 +208,12 @@ fn capture(s:Arc<Session>,side:usize,mut cmd:Command,timing:String)->Result<()>{
         let mut block=Vec::with_capacity(6400);
         (&mut pipe).take(6400).read_to_end(&mut block)?;
         block.truncate(block.len()/2*2);
-        if block.is_empty(){bail!("Audio input disconnected")}
+        if block.is_empty() {
+            if Path::new(cmd.get_program()).ends_with("hex-system-audio") {
+                bail!("Allow Screen & System Audio Recording in macOS Privacy & Security, then reopen Hex Helper.");
+            }
+            bail!("Audio input disconnected")
+        }
         let duration=block.len() as i64/32;
         if let Some(clip)=seg.push(side,block,at,&timing){s.enqueue(clip)}
         at+=duration;

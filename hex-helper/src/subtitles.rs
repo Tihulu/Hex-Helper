@@ -174,6 +174,7 @@ pub fn capabilities(cfg: &V) -> V {
     // Only advertise direct translation for the model the decoder would select.
     let mut prefer = cfg.clone();
     prefer["preferEnglish"] = json!(true);
+    prefer["directEnglish"] = json!(true);
     prefer["compute"] = json!("auto");
     if !cfg.s("englishModel").is_empty() {
         prefer["mediaModel"] = cfg["englishModel"].clone();
@@ -749,7 +750,7 @@ impl Translator {
         // outstanding request, while the user's shared model server stays up.
         ensure!(!self.cancel.load(SeqCst), "Session stopped");
         let request = json!({"port":port(&self.cfg)?, "model":self.cfg.req("model")?,
-                             "text":job.text,"source":job.lang,"target":to,"key":self.cfg.s("key")});
+                             "text":job.text,"source":job.lang,"target":to,"key":crate::providers::local_key(&self.cfg)});
         if self.local_client.is_none() {
             let client =
                 LineWorker::spawn(Command::new(env::current_exe()?).arg("caption-translator"))?;

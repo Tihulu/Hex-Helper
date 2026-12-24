@@ -171,7 +171,7 @@ async function openMeeting(){
   if(!state.stream)paint();
   if(state.id)setStatus([s.active?tr("Live","Canlı"):s.finishing?tr("Stopping…","Durduruluyor…"):tr("Stopped","Durdu"),clock(s.elapsed),s.backend,...errors,(s.dropped||[]).some(Boolean)?tr("Late segments dropped: ","Geciken parçalar atlandı: ")+s.dropped.join(" / "):""].filter(Boolean).join(" · "));
   if(s.camera?.error)camStatus.textContent=s.camera.error;
-  if(state.id&&!s.active&&!s.finishing){state.id="";state.virtual=false;settings.disabled=false;startButton.disabled=false;stopButton.disabled=true;virtualButton.disabled=true}
+  if(state.id&&!s.active&&!s.finishing){state.id="";state.virtual=false;settings.hidden=false;settings.disabled=false;startButton.disabled=false;stopButton.disabled=true;virtualButton.disabled=true}
  }
  display.onchange=readingMode.onchange=render;
  async function cameraOff(){
@@ -194,16 +194,22 @@ async function openMeeting(){
   if(!confirm(tr("Send your camera image with outgoing captions to the chosen local virtual camera device? Your meeting app can broadcast it.","Kamera görüntün ve altyazın seçilen yerel sanal kamera aygıtına gönderilsin mi? Toplantı uygulaması bunu yayınlayabilir.")))return;
   await api("meeting-camera-start",{id:state.id,device:output.value});state.virtual=true;virtualButton.textContent=tr("Stop virtual camera","Sanal kamerayı durdur");camStatus.textContent=tr("Virtual camera output requested · select device in meeting app","Sanal kamera çıkışı başlatıldı · toplantıda aygıtı seç")
  });virtualButton.disabled=true;
+ if(hardware.platform==="macos"){
+  if(output.parentElement)output.parentElement.hidden=true;
+  virtualButton.hidden=true;
+  outputHint.textContent=tr("Use Clean preview as an OBS window source for virtual camera output.","Sanal kamera için Temiz önizleme penceresini OBS’ye pencere kaynağı olarak ekle.");
+  if(initial.monitors?.some(d=>d.id==="mac:system"))hint.textContent+=tr(" For system audio, allow Screen & System Audio Recording in macOS Privacy & Security."," Sistem sesi için macOS Gizlilik ve Güvenlik bölümünde ekran ve sistem sesi kaydına izin ver.")
+ }
  output.onchange=()=>{virtualButton.disabled=!state.id||!state.stream||!output.value||!hardware.ffmpeg};
  button(cameraControls,tr("Clean preview / OBS","Temiz önizleme / OBS"),()=>{
   if(state.preview&&!state.preview.closed){state.preview.focus();return}
-  const w=window.open("","_blank","popup,width=960,height=540");if(!w)throw Error(tr("Allow pop-ups","Açılır pencereye izin ver"));
+  const w=window.open("about:blank","_blank","popup,width=960,height=540");if(!w)throw Error(tr("Allow pop-ups","Açılır pencereye izin ver"));
   state.preview=w;w.document.title="Hex Helper · Meeting Camera";
   const c=w.document.createElement("canvas");c.width=1280;c.height=720;c.style.cssText="display:block;width:100vw;height:100vh;object-fit:contain;background:#10171c";w.document.body.style.margin="0";w.document.body.replaceChildren(c);paint()
  });
  button(right,tr("Pop out incoming captions","Gelen altyazıyı ayrı aç"),()=>{
   if(state.readWindow&&!state.readWindow.closed){state.readWindow.focus();return}
-  const w=window.open("","_blank","popup,width=640,height=360");if(!w)throw Error(tr("Allow pop-ups","Açılır pencereye izin ver"));
+  const w=window.open("about:blank","_blank","popup,width=640,height=360");if(!w)throw Error(tr("Allow pop-ups","Açılır pencereye izin ver"));
   state.readWindow=w;w.document.title="Hex Helper · Incoming captions";
   const link=w.document.createElement("link");link.rel="stylesheet";link.href=location.origin+"/desktop.css";w.document.head.append(link);
   const box=w.document.createElement("div");box.className="meetingReadout";w.document.body.className="meetingReadoutWindow";w.document.body.replaceChildren(box);render()
@@ -216,7 +222,7 @@ async function openMeeting(){
   try{
    const result=await api("meeting-start",{allowCapture:true,settings:{...preferences(),delay:0,mode:"clips"},mic:microphone.value,monitor:monitor.value,outSource:outgoing.value,inSource:incoming.value,outTarget:outTarget.value,inTarget:inTarget.value,engine:engine.value,timing:timing.value,...(engine.value==="local"?{...localArgs(),allowLocal:true}:{})});
    if(state.closed){await api("meeting-stop",{id:result.id});return}
-   state.id=result.id;state.snapshot=result;stopButton.disabled=false;virtualButton.disabled=!state.stream||!output.value||!hardware.ffmpeg;render()
+   state.joined=false;state.id=result.id;state.snapshot=result;stopButton.disabled=false;virtualButton.disabled=!state.stream||!output.value||!hardware.ffmpeg;render()
   }catch(e){settings.disabled=false;startButton.disabled=false;setStatus(e.message)}
   finally{state.starting=false}
  },"primary");
@@ -224,6 +230,12 @@ async function openMeeting(){
   if(!state.id)return;
   stopButton.disabled=true;state.snapshot=await api("meeting-stop",{id:state.id});state.virtual=false;virtualButton.disabled=true;virtualButton.textContent=tr("Start virtual camera","Sanal kamerayı başlat");await cameraOff();render()
  });stopButton.disabled=true;
+ // Opening a second view must not take ownership of an existing meeting.
+ if(hardware.current?.active){
+  state.joined=true;state.id=hardware.current.id;state.snapshot=hardware.current;
+  settings.hidden=true;startButton.disabled=true;stopButton.disabled=false;
+  title.querySelector("small").textContent=tr("Joined live meeting · Closing this view keeps it running","Canlı toplantıya bağlandın · Bu ekranı kapatınca toplantı sürer")
+ }
  async function pollMeeting(){
   if(state.closed)return;
   if(state.id){try{state.snapshot=await api("meeting-status",{id:state.id});render()}catch(e){setStatus(e.message)}}
@@ -232,7 +244,8 @@ async function openMeeting(){
  function cleanup(){
   if(state.closed)return;
   state.closed=true;clearTimeout(state.poll);clearInterval(state.draw);
-  if(state.id)api("meeting-stop",{id:state.id}).catch(()=>{});
+  if(state.id&&!state.joined)api("meeting-stop",{id:state.id}).catch(()=>{});
+  else if(state.id&&state.virtual)api("meeting-camera-stop",{id:state.id}).catch(()=>{});
   state.stream?.getTracks().forEach(t=>t.stop());state.preview?.close();state.readWindow?.close();
   window.removeEventListener("pagehide",cleanup);meetingDesk=null
  }

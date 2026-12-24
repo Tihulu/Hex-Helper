@@ -9,7 +9,44 @@ on:
 permissions:
   contents: read
 jobs:
+  published:
+    runs-on: ubuntu-24.04
+    outputs:
+      reuse: ${{ steps.check.outputs.reuse }}
+      version: ${{ steps.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Match both published tags to the exact application tree
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version=$(awk -F'"' '/^version = /{print $2; exit}' hex-helper/Cargo.toml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          tree=$(git rev-parse HEAD:hex-helper)
+          for tag in "v$version" "v$version-macos"; do
+            [[ $(git rev-parse --verify --quiet "refs/tags/$tag:hex-helper") == "$tree" ]] || exit 0
+          done
+          assets() {
+            gh release view "$1" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name'
+          }
+          linux=$(assets "v$version") || exit 0
+          mac=$(assets "v$version-macos") || exit 0
+          dmg="Hex-Helper-$version-arm64.dmg"
+          grep -Fxq Hex-Helper-Linux-x86_64.tar.gz <<< "$linux" || exit 0
+          grep -Fxq SHA256SUMS <<< "$linux" || exit 0
+          grep -Fxq "$dmg" <<< "$mac" || exit 0
+          grep -Fxq "$dmg.sha256" <<< "$mac" || exit 0
+          echo "reuse=true" >> "$GITHUB_OUTPUT"
   package:
+    needs: published
+    env:
+      VERSION: ${{ needs.published.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -23,11 +60,13 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Verify the pinned one-line installer manifest
         if: runner.os == 'Linux'
         run: python3 scripts/pin-installers.py --check
       - name: Install Linux GPU build dependencies
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.published.outputs.reuse != 'true'
         run: sudo apt-get update && sudo apt-get install -y cmake glslc libvulkan-dev spirv-headers ffmpeg
       - name: Verify native Apple Silicon runner
         if: runner.os == 'macOS'
@@ -38,16 +77,35 @@ jobs:
       - name: Verify workspace UI logic
         if: runner.os == 'Linux'
         working-directory: hex-helper
-        run: node tests/ui.test.cjs
+        run: |
+          node tests/ui.test.cjs
+          node tests/storage.test.cjs
+          cargo build --release --locked
+          HEX_TEST_BIN="$PWD/target/release/hex-helper" python3 tests/test_model_storage.py -v
+      - name: Check existing Linux release
+        if: runner.os == 'Linux' && needs.published.outputs.reuse == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          archive=Hex-Helper-Linux-x86_64.tar.gz
+          gh release download "v$VERSION" -p "$archive" -p Hex-Helper-Linux-x86_64.flatpak -p SHA256SUMS
+          unset GH_TOKEN
+          test -s "$archive"
+          for file in Hex-Helper-Linux-x86_64.*; do
+            awk -v file="$file" '$2 == file {print $1 "  " file}' SHA256SUMS | sha256sum --strict -c -
+          done
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          test "$("$RUNNER_TEMP/Hex-Helper-Linux-x86_64/hex-helper" --version)" = "$VERSION"
       - name: Package Linux
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.published.outputs.reuse != 'true'
         run: |
           cd hex-helper
           bash build-portable.sh
           target/Hex-Helper-Linux-x86_64/hex-helper --version
           tar -czf ../Hex-Helper-Linux-x86_64.tar.gz -C target Hex-Helper-Linux-x86_64
       - name: Build and verify Flatpak preview
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && needs.published.outputs.reuse != 'true'
         continue-on-error: true
         run: |
           sudo apt-get install -y flatpak flatpak-builder pulseaudio-utils
@@ -57,27 +115,30 @@ jobs:
           flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           flatpak install --user -y flathub org.gnome.Platform//49 org.gnome.Sdk//49
           bash hex-helper/flatpak/build.sh
-      - name: Package native macOS app
-        if: runner.os == 'macOS'
+      - name: Check existing Apple Silicon release
+        if: runner.os == 'macOS' && needs.published.outputs.reuse == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          cd hex-helper
-          bash build-portable.sh
-          app="Hex Helper.app"
-          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-          cp -R target/Hex-Helper-Darwin-arm64/. "$app/Contents/MacOS/"
-          cp macos/Info.plist "$app/Contents/"
-          iconset="$(mktemp -d)/HexHelper.iconset"
-          mkdir "$iconset"
-          "$app/Contents/MacOS/hex-helper" app-icon "$iconset/source.png" --large
-          for size in 16 32 128 256 512; do
-            sips -z "$size" "$size" "$iconset/source.png" --out "$iconset/icon_${size}x${size}.png" >/dev/null
-            sips -z "$((size*2))" "$((size*2))" "$iconset/source.png" --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
-          done
-          rm "$iconset/source.png"
-          iconutil -c icns "$iconset" -o "$app/Contents/Resources/HexHelper.icns"
-          codesign --force --deep --sign - "$app"
-          "$app/Contents/MacOS/hex-helper" --version
-          ditto -c -k --sequesterRsrc --keepParent "$app" ../Hex-Helper-macOS-AppleSilicon.zip
+          set -euo pipefail
+          dmg="Hex-Helper-$VERSION-arm64.dmg"
+          gh release download "v$VERSION-macos" -p "$dmg" -p "$dmg.sha256"
+          unset GH_TOKEN
+          awk -v file="$dmg" '$2 == file {print $1 "  " file}' "$dmg.sha256" | shasum -a 256 -c -
+          mount=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" >/dev/null
+          trap 'hdiutil detach "$mount" >/dev/null' EXIT
+          bash hex-helper/macos/verify-app.sh "$mount/Hex Helper.app" "$VERSION"
+          ditto -c -k --sequesterRsrc --keepParent "$mount/Hex Helper.app" Hex-Helper-macOS-AppleSilicon.zip
+      - name: Build native macOS app
+        id: mac
+        if: runner.os == 'macOS' && needs.published.outputs.reuse != 'true'
+        run: HEX_INSTALL_DIRECT=1 bash hex-helper/macos/build-app.sh
+      - name: Package native macOS app
+        if: runner.os == 'macOS' && needs.published.outputs.reuse != 'true'
+        env:
+          STAGE: ${{ steps.mac.outputs.stage }}
+        run: ditto -c -k --sequesterRsrc --keepParent "$STAGE/Hex Helper.app" Hex-Helper-macOS-AppleSilicon.zip
       - name: Package Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -92,7 +153,8 @@ jobs:
           path: Hex-Helper-${{ matrix.platform }}.*
           if-no-files-found: error
   release:
-    needs: package
+    needs: [published, package]
+    if: needs.published.outputs.reuse != 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -20,13 +20,20 @@ class View {
   get childElementCount(){return this.children.length}
   setAttribute(key,value){this[key]=value}
   showModal(){this.open=true}
+  show(){this.open=true}
+  prepend(...args){this.children.unshift(...args)}
+  before(){}
+  remove(){
+    if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(n=>n!==this);
+    this.parentElement=null;
+  }
   close(){this.open=false}
   dispatchEvent(e){this["on"+e.type]?.(e)}
   focus(){}
   scrollIntoView(){}
 }
 const fields={};
-for(const [,tag,attrs,id] of source("index.html").matchAll(/<(\w+)([^>]*? id="([\w-]+)"[^>]*)>/g)){
+for(const [,tag,attrs,id] of (source("index.html")+source("lan.html")).matchAll(/<(\w+)([^>]*? id="([\w-]+)"[^>]*)>/g)){
   let node=fields[id]=new View(tag,id);
   node.hidden=attrs.includes(" hidden");node.checked=/\bchecked\b/.test(attrs);
 }
@@ -96,6 +103,75 @@ const evaluate=s=>vm.runInContext(s,context);
  assert.equal(evaluate("meetingCaption("+JSON.stringify(spoken)+",1,'both',2100)"),"other speaker");
  assert.equal(evaluate("meetingCaption("+JSON.stringify(spoken)+",0,'translated',25000)"),"");
 
+ if(process.argv.includes("--control")){
+  const invite="k".repeat(43),credential="a".repeat(43);
+  context.location={host:"192.168.10.100:8765",protocol:"https:",hash:"#"+invite,replace(){this.hash=""}};
+  context.history={replaceState(){context.location.hash=""}};
+  context.document.querySelector=()=>new View();
+  fields.pairHost.nextElementSibling=new View();
+  let stored="",approved=false;
+  context.sessionStorage={getItem:()=>stored,setItem:(k,v)=>stored=v,removeItem:()=>stored=""};
+  context.setTimeout=(fn,delay)=>{if(delay===1400)queueMicrotask(fn)};
+  handlers.pair=()=>({code:"1234ABCD",key:credential});
+  handlers.paired=()=>{const was=approved;approved=true;return {approved:was,code:"1234ABCD"}};
+  handlers.disconnect=()=>({});
+  const original=context.fetch;
+  context.fetch=(url,opt)=>{
+   assert.equal(opt.headers.Authorization,"Bearer "+(url==="/api/pair"?invite:credential));
+   assert(approved||["/api/paired","/api/pair"].includes(url));
+   return original(url,opt)
+  };
+  evaluate(source("control.js"));
+  await evaluate(source("app.js").replace(/init\(\)\.catch.*$/m,"init()"));
+  assert.deepEqual(requests.slice(0,5),["pair","paired","paired","setup","status"],fields.pairStatus.textContent);
+  assert(!requests.includes("window"));
+  assert(fields.pairing.hidden,fields.pairStatus.textContent);
+  assert.equal(stored,credential);
+  for(const name of ["record","libraryDesk","market","researchDesk","studioDesk","settingsDesk","integration","meetingDesk","translationDesk","batch"])
+    assert.equal(typeof fields[name].onclick,"function",name);
+  await fields.record.click();assert(requests.includes("start"));
+  await fields.record.click();assert(requests.includes("stop"));
+  await fields.studioDesk.click();assert(fields.creator.open);
+  await fields.closeMaker.click();
+  await evaluate("HexControl.leave()");
+  assert.equal(stored,"");
+  assert(requests.includes("disconnect"));
+  console.log("Full controller pairing, desktop navigation, record, stop, studio and sign-out OK");return
+ }
+ if(process.argv.includes("--remote")){
+  context.location.hash="#"+"k".repeat(43);
+  context.navigator.language="tr";context.history={replaceState(){context.location.hash=""}};
+  context.location.host="100.64.0.2:8765";
+  context.sessionStorage={setItem(){throw Error("unexpected storage access")}};
+  context.setTimeout=(fn,delay)=>{if(delay<2000)queueMicrotask(fn)};
+  handlers.status=()=>({version:"test",model:"host-llm"});
+  const ready=handlers.production;
+  let lost=true;
+  handlers.production=data=>{
+   if(data.cancel)return {state:"cancelled"};
+   assert(data.retain);
+   if(lost){lost=false;throw evaluate('new TypeError("disconnected")')}
+   return ready(data)
+  };
+  evaluate(source("remote.js"));
+  await evaluate(source("app.js").replace(/init\(\)\.catch.*$/m,"init()"));
+  assert.equal(fields.pairStatus.textContent,"Bağlanıyor…");
+  assert(fields.creator.open);assert.equal(context.location.hash,"");
+  assert.equal(fields.makeModel.value,"host-llm");
+  assert.equal(fields.reviewDock.hidden,false);
+  fields.makeProvider.value="offline";fields.makeProvider.onchange();
+  assert(fields.reviewDock.hidden);
+  fields.docSource.value="Sample passage.";fields.makeSize.value=5;
+  fields.makeIntent.value="slides";fields.makeIntent.onchange();
+  await fields.createDoc.click();
+  assert.equal(evaluate("maker.tab"),"slides",fields.makeStatus.textContent);
+  assert(fields.draftView.children.some(n=>n.className==="deckViewer"));
+  assert.deepEqual(requests,["status","prepare","compose","production","production","production"]);
+  await fields.saveTab.click();
+  assert(fields.draftView.children.some(n=>n.className==="exports"));
+  await assert.rejects(evaluate('api("browse")'));
+  assert(!requests.includes("browse"));console.log("Remote desktop studio and interrupted response OK");return
+ }
  await evaluate(source("app.js").replace(/init\(\)\.catch.*$/m,"init()"));
  handlers["research-transcript-plan"]=a=>{assert(a.source.includes("actual lecture"));assert(a.allowPlan);return {queries:[{query:"public term one",reason:"evidence"},{query:"public term two",reason:"context"}]}};
  handlers["research"]=a=>{assert(!Object.hasOwn(a,"source"));assert(a.allowSearch);return {items:[{url:"https://example.org/shared",title:a.query,text:"evidence"},{url:"https://example.org/"+a.query.replaceAll(" ","-"),title:a.query,text:"evidence"}]}};
@@ -214,6 +290,69 @@ const evaluate=s=>vm.runInContext(s,context);
  assert.equal(requests.filter(op=>op==="live").length,1);
  await fields.captions.onclick();
  assert(!evaluate("hasCaptions()"));
+ // A blocked browser window must keep the original studio DOM, captions and
+ // translation alive. Closing its overlay must release only the caption lease.
+ {
+  const page=context.document,win=context.window,picture=win.documentPictureInPicture;
+  const before=page.body.children.slice(),toast=fields.toast.textContent,oldTitle=page.title,oldClass=page.body.className;
+  page.title="Hex Helper · Studio";page.body.className="focus hideRail";
+  const oldLang=page.documentElement.lang;
+  page.documentElement.lang="en";
+  win.documentPictureInPicture={requestWindow:async()=>{throw Error("blocked")}};
+  win.open=()=>null;
+  evaluate('cfg.desktopCaptionMode="both";cfg.desktopCaptionTarget="de"');
+  const stops=()=>requests.filter(name=>name==="desktop-caption-stop").length;
+  const initialStops=stops();
+  await fields.captions.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  const overlay=evaluate("floating");
+  assert.equal(overlay.win,null);
+  assert.equal(overlay.root.className,"captionWindow captionInline");
+  assert.equal(overlay.root.role,"region");
+  assert.equal(overlay.close.title,"Altyazıyı kapat");
+  assert.equal(overlay.close["aria-label"],overlay.close.title);
+  assert.equal(fields.captions["aria-pressed"],"true");
+  assert.equal(overlay.source.textContent,"İstanbul denemesi");
+  assert.equal(overlay.translated.textContent,"Deutsche Übersetzung");
+  assert.equal(overlay.translationLine.hidden,false);
+  await overlay.root.children[0].children.find(n=>n.textContent==="↑").click();
+  assert.equal(overlay.root.dataset.dock,"top");
+  await overlay.langButton.click();assert.equal(overlay.panel.hidden,false);
+  await overlay.langButton.click();assert.equal(overlay.panel.hidden,true);
+  await overlay.close.click();
+  assert.equal(stops(),initialStops+1);assert.equal(overlay.cache.size,0);
+  assert.equal(evaluate("floating"),null);assert.equal(fields.captions["aria-pressed"],"false");
+  assert.equal(page.body.className,"focus hideRail");assert.equal(page.documentElement.lang,"en");
+  assert.equal(page.title,"Hex Helper · Studio");assert.deepEqual(page.body.children,before);
+  assert.equal(fields.toast.textContent,toast);
+  // WKWebView must not consume the trusted click on PiP. Test a throwing open,
+  // then a native popup for which the red close button skips pagehide.
+  let attempts=0,pipCalls=0,nativeWindow,openedUrl;
+  win.documentPictureInPicture={requestWindow:async()=>{pipCalls++;return pip}};
+  context.webkit={messageHandlers:{hexDesktop:{}}};
+  win.open=url=>{openedUrl=url;if(++attempts===1)throw Error("blocked");return nativeWindow};
+  evaluate('language="en";cfg.desktopCaptionMode="original"');
+  await fields.captions.click();
+  assert.equal(evaluate("floating.close.title"),"Close captions");
+  assert.equal(evaluate("floating.translated.textContent"),"");
+  assert.equal(evaluate("floating.notice.textContent"),"");
+  await fields.captions.click();
+  assert.deepEqual(page.body.children,before);
+  nativeWindow={...pip,closed:false};
+  evaluate('cfg.desktopCaptionMode="both"');
+  await fields.captions.click();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(pipCalls,0);assert.equal(openedUrl,"about:blank");assert.equal(attempts,2);
+  assert.equal(evaluate("floating.root"),nativeWindow.document.body);
+  assert.equal(fields.toast.textContent,toast);
+  nativeWindow.closed=true;
+  evaluate("captionDraw()");
+  assert.equal(evaluate("floating"),null);assert.equal(fields.captions["aria-pressed"],"false");
+  assert.equal(stops(),initialStops+2);
+  delete context.webkit;delete win.open;win.documentPictureInPicture=picture;
+  page.title=oldTitle;page.body.className=oldClass;page.documentElement.lang=oldLang;
+  evaluate('language="tr";cfg.desktopCaptionMode="original"');
+ }
  await fields.bookmark.onclick();
  assert.equal(fields.rows.childElementCount,2);
  await fields.pause.onclick();
@@ -499,6 +638,12 @@ const evaluate=s=>vm.runInContext(s,context);
  await btn(fields.content,"Needs attention · 1","Kontrol et · 1").click();
  assert.ok(btn(fields.content,"Retry failed · 1","Hatalıları dene · 1"));
  const advice=evaluate("hardwareAdvice");
+ const macPlan=advice({memory:{unified:true,ram:16384}},{models:[
+   {name:"Small",cpu:true,gpu:true},{name:"Tiny",gpu:true,cpu:true,coreml:true}
+ ]},"en-tr",new Map());
+ assert.equal(macPlan.speech.name,"Tiny");
+ assert.equal(macPlan.chat,"3–4B Q4");
+ assert.equal(macPlan.compute,"auto");
  const hardware={memory:{cards:[{name:"RTX 5080",free:13700,total:16384}],available:40000}};
  const inventory={models:[{kind:"ct2",name:"Turbo",gpu:true},{name:"Tiny",cpu:true}],translation:{pairs:["en-tr"],nllb:true,madlad:true}};
  const records=new Map();
@@ -619,5 +764,176 @@ const evaluate=s=>vm.runInContext(s,context);
  assert.equal(evaluate("maker.draft.sections[0].points[4]"),"5");
  evaluate('showPanel("web")');
  assert.equal(evaluate("maker.draft.theme"),"ocean");
+ // Whisper filters never reach the network. Only a verified requested transfer may select a model.
+ {
+  const priorTimeout=context.setTimeout,priorConfirm=context.confirm,confirmations=[],transfers=[];
+  const files=JSON.parse(source("../src/whisper-models.json")).map(item=>{
+   const turbo=item.file.includes("turbo"),englishOnly=item.file.includes(".en");
+   return {...item,speech:true,repo:"ggerganov/whisper.cpp",turbo,englishOnly,translate:!turbo&&!englishOnly}
+  });
+  const whisperMedia={models:[],translation:{},market:{items:[...files,{id:"tr-en",title:"Argos · TR → EN",mb:121}],neural:[]}};
+  const publicFile={...files.find(f=>f.id==="medium-q5"),repo:"fixture/turkish",id:"hf-id",title:"ggml-turkish-q5.bin",file:"ggml-turkish-q5.bin"};
+  let nextPoll,download,fail=false;
+  handlers.media=()=>({media:whisperMedia});
+  handlers["whisper-market"]=a=>{
+   transfers.push(a);
+   if(a.action==="search"){
+    assert.equal(a.query,"fixture/turkish");assert.equal(a.allowSearch,true);return {items:[publicFile]}
+   }
+   if(a.action==="install"){
+    assert.equal(a.allowInstall,true);
+    const item=[...files,publicFile].find(f=>f.id===a.id);assert.ok(item);
+    return download={...item,transferId:"token-"+transfers.length,running:true,stage:"downloading",received:1000}
+   }
+   if(a.action==="cancel"){
+    assert.equal(a.transferId,download.transferId);download={...download,running:false,stage:"cancelled"};return download
+   }
+   assert.equal(a.action,"status");
+   if(!download.running)return download;
+   if(fail)return {...download,running:false,stage:"failed",error:"Checksum mismatch"};
+   const key=download.id+"-key",path="/models/"+download.file;
+   const reused=whisperMedia.models.some(m=>m.id===path);
+   if(!reused)whisperMedia.models.push({id:path,key,kind:"ggml",cpu:true,gpu:true,name:download.file,english:download.translate});
+   const local=files.find(f=>f.id===download.id);if(local)Object.assign(local,{installed:true,key});
+   return {...download,running:false,stage:"done",result:{key,path,reused}}
+  };
+  context.confirm=q=>{confirmations.push(q);return true};
+  context.setTimeout=(fn,delay)=>{if(delay===950)nextPoll=fn;else priorTimeout(fn,delay)};
+  evaluate('language="en";job={state:"idle"};workspaceBusy=false;setup.media={translation:{},market:{items:[],neural:[]}}');
+  fields.language.value="tr";fields.mediaModel.value="";fields.appleEncoder.value="coreml";fields.compute.value="gpu";
+  await evaluate("openMarket()");
+  const market=descendants(fields.content).find(x=>x.className==="aiMarket");market.isConnected=true;
+  await buttonNamed(market,"Rescan").click();
+  await buttonNamed(market,"Get models").click();
+  const panel=descendants(market).find(x=>x.className==="whisperCatalog");
+  const input=fieldNamed(panel,"Search Whisper"),selector=fieldNamed(panel,"Filter");
+  const type=q=>{input.value=q;input.oninput()};
+  const textIn=(root,q)=>descendants(root).some(n=>n.textContent?.includes(q));
+  const run=async(name,cancel=false)=>{
+   nextPoll=null;
+   const task=buttonNamed(panel,name).click();
+   await new Promise(resolve=>setImmediate(resolve));assert.ok(nextPoll);
+   assert.ok(descendants(market).find(n=>n.nodeName==="progress"&&n.value===1000));
+   if(cancel)await buttonNamed(market,"Cancel").click();
+   nextPoll();await task
+  };
+  assert.equal(selector.value,"multi");assert.ok(textIn(panel,"Large v3 Turbo"));
+  assert.ok(textIn(market,"Argos · TR → EN"));
+  type("large-v3");assert.ok(textIn(panel,"3.10 GB"));assert.ok(textIn(panel,"No direct English translation"));
+  type("large-v3-q5");assert.ok(textIn(panel,"Whisper Large v3 · Q5"));assert(!textIn(panel,"Whisper Large v3 Turbo"));
+  type("large-v3");
+  selector.value="translate";selector.onchange();assert(!textIn(panel,"Whisper Large v3 Turbo"));
+  await buttonNamed(panel,"Medium").click();type("medium q5");assert.equal(transfers.length,0);
+  assert.ok(textIn(panel,"Whisper Medium · Q5"));assert(!textIn(panel,"Whisper Tiny"));
+  await run("Download & use",true);assert.ok(textIn(market,"Download cancelled"));assert.equal(fields.mediaModel.value,"");
+  fail=true;await run("Download & use");fail=false;assert.ok(textIn(market,"Checksum mismatch"));assert.equal(fields.mediaModel.value,"");
+  await run("Download");assert.equal(fields.mediaModel.value,"");
+  await run("Use model");assert.equal(fields.mediaModel.value,"/models/ggml-medium-q5_0.bin");
+  assert.equal(transfers.filter(t=>t.action==="install").at(-1).reuseOnly,true);
+  assert.equal(fields.compute.value,"gpu");assert.equal(fields.appleEncoder.value,"auto");assert.equal(fields.speechEngine.value,"media");
+  assert.deepEqual(sent.filter(([op])=>op==="preferences").at(-1)[1].settings,{speech:"media",mediaModel:fields.mediaModel.value,appleEncoder:"auto"});
+  assert(confirmations.some(c=>c.includes("SHA-256")));
+  const selected=fields.mediaModel.value;
+  type("small.en q5");assert.ok(textIn(panel,"English only"));
+  const attempt=transfers.length;
+  await buttonNamed(panel,"Download & use").click();
+  assert.equal(transfers.length,attempt);assert.equal(fields.mediaModel.value,selected);assert.ok(textIn(market,"Select English"));
+  type("fixture/turkish");assert(!transfers.some(a=>a.action==="search"));
+  await buttonNamed(panel,"Search Hugging Face").click();assert.ok(textIn(panel,"fixture/turkish"));
+  evaluate('job.state="recording"');await run("Download & use");assert.equal(fields.mediaModel.value,selected);
+  evaluate('job.state="idle"');await run("Use model");assert.equal(fields.mediaModel.value,"/models/ggml-turkish-q5.bin");
+  await buttonNamed(panel,"Back to catalog").click();await buttonNamed(panel,"Turbo").click();
+  await run("Download & use");assert.equal(fields.mediaModel.value,"/models/ggml-large-v3-turbo-q5_0.bin");
+  fields.language.value="en";
+  await buttonNamed(panel,"Turkish speech").click();
+  assert.equal(selector.value,"tr");assert.ok(textIn(panel,"21 / 33"));
+  type("medium.en");assert.ok(textIn(panel,"No matches"));
+  await buttonNamed(panel,"Turbo").click();assert.equal(selector.value,"tr");
+  type("large-v3-turbo-q5");
+  await run("Use model",true);assert.equal(fields.language.value,"en");
+  fail=true;await run("Use model");fail=false;assert.equal(fields.language.value,"en");
+  evaluate('job.state="recording"');await run("Use model");assert.equal(fields.language.value,"en");
+  evaluate('job.state="idle"');
+  await run("Use model");assert.equal(fields.language.value,"tr");
+  assert.equal(sent.filter(([op])=>op==="preferences").at(-1)[1].settings.language,"tr");
+  assert.ok(confirmations.at(-1).includes("set to Turkish"));
+  fields.language.value="auto";type("large-v3-q5");
+  await run("Download");assert.equal(fields.language.value,"auto");
+  type("base q5");await run("Download & use");assert.equal(fields.language.value,"tr");
+  await buttonNamed(panel,"Back to catalog").click();assert.equal(selector.value,"multi");
+  await buttonNamed(panel,"Turbo").click();await run("Use model");
+  await buttonNamed(market,"GPU & runtime").click();assert.equal(buttonNamed(market,"Test EN").disabled,false);
+  context.setTimeout=priorTimeout;context.confirm=priorConfirm;
+  delete handlers.media
+ }
+ // Mac GGUF downloads are reusable after upgrading, without another search or download.
+ evaluate('language="en";maker.busy=maker.researchBusy=workspaceBusy=false;setup.home="/Users/fixture"');
+ const gguf="Qwen3VL-8B-Instruct-Q4_K_M.gguf",prefix="/Users/fixture/Library/Application Support/jarvis/hex-helper/text-models/";
+ const installedFile={name:"0123456789abcdef-"+gguf,path:prefix+"0123456789abcdef-"+gguf,size:5000000000,managed:true};
+ const offer={file:"Second.gguf",id:"verified-id",repo:"fixture/model",size:5000000,downloads:1,sha:"a".repeat(64),fits:true};
+ let runtime={installed:{gguf:true},bundled:true,running:false,port:0};
+ let transfer={},starts=[],checks=0,warnings=[],polls=0;
+ handlers["model-market"]=a=>{
+  if(a.action==="scan"){assert(a.managedOnly);return {runtime:true,bundled:true,items:[installedFile],patches:["weights-patch-all-5.gguf"]}}
+  if(a.action==="search")return {groups:[[offer]],folder:prefix,budget:10000000,basis:"unified"};
+  if(a.action==="install"){
+   assert(a.allowInstall);assert.equal(a.id,offer.id);
+   return transfer={id:offer.id,file:offer.file,running:true,size:offer.size,received:100}
+  }
+  assert.equal(a.action,"status");return transfer
+ };
+ handlers.connections=()=>({runtime,accounts:{profiles:[],pending:[],cli:[],tools:{},errors:{}}});
+ handlers["runtime-start"]=a=>{
+  starts.push(a);return runtime={...runtime,...a,running:true,port:48110+starts.length}
+ };
+ handlers.catalog=a=>{
+  assert.equal(a.port,runtime.port);assert.equal(a.provider,"managed");
+  if(++checks===1)throw Error("Loading");
+  return [{id:"hex-helper",label:"hex-helper"},{id:"embed",embedding:true}]
+ };
+ context.confirm=q=>{warnings.push(q);return true};
+ let nextTransferCheck;
+ context.setTimeout=(fn,delay)=>{
+  if(delay===850){assert.equal(++polls,1);queueMicrotask(fn)}
+  if(delay===900)nextTransferCheck=fn
+ };
+ await evaluate("openMarket()");
+ await buttonNamed(fields.content,"Find models").click();
+ const panel=descendants(fields.content).find(x=>x.className==="ggufCatalog");panel.isConnected=true;
+ await new Promise(resolve=>setImmediate(resolve));
+ const useLocal=buttonNamed(panel,"Use in place");
+ assert.ok(buttonNamed(panel,"Find a complete model"));
+ assert.equal(descendants(panel).filter(x=>x.textContent==="Use in place").length,1);
+ assert.ok(useLocal);
+ assert.equal(starts.length,0);
+ await useLocal.click();
+ assert.deepEqual(starts,[{kind:"gguf",path:installedFile.path,compute:"auto"}]);
+ assert.equal(checks,2);assert.equal(warnings.length,1);
+ assert.equal(fields.makeProvider.value,"managed");assert.equal(fields.modelFile.value,installedFile.path);
+ assert.equal(fields.port.value,48111);assert.equal(fields.model.value,"hex-helper");
+ assert.equal(fields.makeModel.value,"hex-helper");assert.equal(fields.assistantModel.value,"local");
+ assert.ok(fields.providerHint.textContent.includes(gguf));
+ assert.ok(descendants(panel).some(x=>x.textContent.startsWith("Selected for Assistant and Create")));
+ await useLocal.click();assert.equal(starts.length,1);assert.equal(warnings.length,1);
+ // Only a successful verification of the explicitly requested file may auto-start it.
+ await buttonNamed(panel,"Find online · Hugging Face").click();
+ await buttonNamed(panel,"Search & recommend").click();
+ await buttonNamed(panel,"Install & use").click();
+ assert.equal(starts.length,1);
+ transfer={...transfer,running:false,error:"SHA-256 mismatch"};await panel.resume();
+ assert.equal(starts.length,1);
+ await buttonNamed(panel,"Install & use").click();
+ transfer={...transfer,running:false,result:{path:prefix+offer.file}};
+ panel.isConnected=false;nextTransferCheck();await new Promise(resolve=>setImmediate(resolve));
+ assert.match(fields.toast.textContent,/Selected for Assistant and Create/);
+ panel.isConnected=true;
+ assert.deepEqual(starts[1],{kind:"gguf",path:prefix+offer.file,compute:"auto",replacePort:48111});
+ assert.match(warnings.at(-1),/replace the active/);assert.equal(fields.port.value,48112);
+ await panel.resume();assert.equal(starts.length,2);
+ // A failed launch leaves no stale loading indicator. The user can retry in place.
+ handlers["runtime-start"]=()=>runtime={...runtime,running:false,port:0,error:"Not enough memory"};
+ await useLocal.click();
+ assert.equal(useLocal.disabled,false);assert.equal(evaluate("loadingGGUF"),false);
+ assert.ok(descendants(panel).some(x=>!x.hidden&&x.textContent==="Not enough memory"));
  console.log("UI logic OK");
 })().catch(err=>{console.error(err);process.exitCode=1});

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // This script runs only in the authenticated desktop, never on a video page.
+function nonEnglishSpeech(){return !["","auto","en"].includes(val("language"))}
 function marketInstallPrompt(id,summary){
   if(id==="repair-argos"||id==="repair-neural"){
    const neural=id==="repair-neural";
@@ -31,7 +32,7 @@ function hardwareAdvice(gpu,media,direction,results){
  const turbo=models.find(m=>m.kind==="ct2"&&m.gpu);
  const small=models.filter(m=>m.cpu&&/tiny|base|small/i.test(m.name))
   .sort((a,b)=>Number(/tiny/i.test(b.name))-Number(/tiny/i.test(a.name)))[0];
- const speech=constrained?small:(free>=6144&&turbo)||models.find(m=>m.gpu&&/small|base/i.test(m.name))||small;
+ const speech=(memory.unified&&models.find(m=>m.coreml&&m.gpu))||(constrained?small:(free>=6144&&turbo)||models.find(m=>m.gpu&&/small|base/i.test(m.name))||small);
  const usable=(id)=>{
   if(startupFailures.has(id))return false;
 
@@ -51,8 +52,105 @@ function hardwareAdvice(gpu,media,direction,results){
  const provider=proven?.[0]||candidates[0]?.[0]||"offline";
  const profile=constrained?"light":speech===turbo&&turbo?"performance":"auto";
  const compute=constrained&&speech?.cpu?"cpu":"auto";
- const chat=free>=12288?"7–8B Q4":free>=6144?"3–4B Q4":ram>=8192?"1–3B Q4 · CPU":null;
+ const chat=memory.unified?(memory.ram>=24576?"7–8B Q4":memory.ram>=16384?"3–4B Q4":memory.ram>=8192?"1–3B Q4":null):free>=12288?"7–8B Q4":free>=6144?"3–4B Q4":ram>=8192?"1–3B Q4 · CPU":null;
  return {card,memory,constrained,speech,compute,profile,provider,chat}
+}
+
+function storageWarning(storage){
+ if(!storage?.available)return tr("Folder unavailable. Reconnect the drive and refresh, or restore the default folder.","Klasöre erişilemiyor. Diski yeniden bağlayıp yenile veya varsayılan klasöre dön.");
+ if(!storage.writable)return tr("Read-only. You can use existing models. Choose a writable folder for downloads.","Salt okunur. Mevcut modelleri kullanabilirsin. İndirmeler için yazılabilir bir klasör seç.");
+ return ""
+}
+
+function modelStoragePanel(wrap,refreshModels){
+ const panel=el("section",null,"modelStorage");
+ const location=el("div",null,"storageLocation"),details=el("div"),title=el("strong"),path=el("small");
+ const warning=el("small"),message=el("div",null,"marketNotice");
+ message.setAttribute("role","status");message.hidden=true;
+ details.append(title,path,warning);location.append(details);
+ const reload=button(location,tr("Refresh","Yenile"),()=>request("status",true));
+ const editor=el("div",null,"storageEditor");
+ const folder=field(editor,tr("Model folder","Model klasörü"),"");
+ folder.autocomplete="off";folder.spellcheck=false;
+ folder.placeholder=tr("Enter a full path or choose a folder","Tam yolu yaz veya klasör seç");
+ const browse=button(editor,tr("Choose folder","Klasör seç"),()=>choose("directory",folder.value||setup.home,chosen=>{
+  // The built-in browser temporarily replaces the market dialog on systems without a native picker.
+  if(!wrap.isConnected)dialog("AI Market").append(wrap);
+  folder.value=chosen;controls();save.focus()
+ },true));
+ const actions=el("div",null,"storageActions");
+ const save=button(actions,tr("Use this folder","Bu klasörü kullan"),()=>request("set",true,folder.value),"primary");
+ const restore=button(actions,tr("Restore default","Varsayılana dön"),()=>request("set",true,""));
+ const local=el("div",null,"storageLocal"),count=el("strong"),result=el("small"),meter=el("progress");
+ const copyActions=el("div",null,"storageActions");
+ const size=n=>n>=1073741824?(n/1073741824).toFixed(2)+" GiB":Math.ceil((n||0)/1048576)+" MiB";
+ const copy=button(copyActions,tr("Copy local models","Yerel modelleri kopyala"),()=>{
+  if(confirm(tr("Copy local Whisper and GGUF files to this folder? Originals will stay in place.","Yerel Whisper ve GGUF dosyaları bu klasöre kopyalansın mı? Orijinaller korunacak.")+"\n"+state.path+"\n"+size(state.localBytes)))
+   return request("copy")
+ });
+ const cancel=button(copyActions,tr("Cancel copy","Kopyalamayı iptal et"),()=>request("cancel"));
+ meter.setAttribute("aria-label",tr("Copy progress","Kopyalama ilerlemesi"));meter.hidden=true;
+ result.setAttribute("role","status");
+ local.append(count,el("small",tr(
+  "Copy Whisper and GGUF files downloaded by Hex Helper. Originals stay in the default folder.",
+  "Hex Helper ile indirdiğin Whisper ve GGUF dosyalarını kopyala. Orijinaller varsayılan klasörde kalır.")),meter,result,copyActions);
+ panel.append(location,el("p",tr(
+  "Choose an existing folder on a connected drive. Hex Helper will scan it for models and save new Whisper, GGUF and translation downloads there.",
+  "Bağlı diskte bir klasör seç. Hex Helper bu klasördeki modelleri tarar ve yeni Whisper, GGUF ve çeviri modellerini buraya indirir.")),editor,actions,message,local);
+ let state,locked=false,pending=false,timer;
+ function controls(){
+  const running=state?.copy?.running;
+  const disabled=!state||pending||locked||running;
+  folder.disabled=browse.disabled=!!disabled;
+  reload.disabled=pending;
+  save.disabled=!!disabled||!folder.value.trim()||folder.value===state.path;
+  restore.disabled=!!disabled||!state.path&&state.available;
+  local.hidden=!state?.path;
+  copy.hidden=!state?.localCount||!!running;
+  copy.disabled=!!disabled||!state.available||!state.writable||folder.value!==state.path;
+  cancel.hidden=!running;cancel.disabled=pending||!!state?.copy?.cancelled
+ }
+ function display(){
+  const problem=storageWarning(state),job=state.copy||{};
+  title.textContent=state.path?tr("Selected folder","Seçili klasör"):tr("Default folder","Varsayılan klasör");
+  if(state.available&&Number.isFinite(state.freeBytes))title.textContent+=" · "+size(state.freeBytes)+tr(" free"," boş");
+  path.textContent=state.path||state.defaultPath;
+  warning.textContent=state.path?problem:state.error||problem;warning.hidden=!warning.textContent;
+  location.classList.toggle("unavailable",!!warning.textContent);
+  count.textContent=tr("Local models","Yerel modeller")+" · "+state.localCount+" · "+size(state.localBytes);
+  meter.hidden=!job.running;meter.max=job.size||1;meter.value=job.received||0;
+  result.classList.toggle("error",!!job.error);
+  result.textContent=job.error||(job.running?tr("Copying","Kopyalanıyor")+" · "+size(job.received)+" / "+size(job.size):
+   job.cancelled?tr("Copy cancelled.","Kopyalama iptal edildi."):
+   job.copied||job.skipped?tr("Copied","Kopyalanan")+" · "+job.copied+"  /  "+tr("Skipped","Atlanan")+" · "+job.skipped:"");
+  result.hidden=!result.textContent
+ }
+ async function request(action,rescan=false,value){
+  if(pending)return;
+  clearTimeout(timer);
+  pending=true;controls();message.hidden=true;
+  const previous=state;
+  try{
+   state=await api("model-storage",action==="set"?{action,path:value}:{action});
+   if(!previous||action==="set"||previous.path!==state.path)folder.value=state.path;
+   display();
+   if(action==="set"){
+    message.textContent=state.path?tr("Model folder saved.","Model klasörü kaydedildi."):tr("Default folder restored.","Varsayılan klasöre dönüldü.");
+    message.classList.remove("error");message.hidden=false
+   }
+   if(rescan||!state.copy?.running&&(previous?.copy?.running||action==="copy"))await refreshModels()
+  }catch(e){
+   message.textContent=e.message;message.classList.add("error");message.hidden=false
+  }finally{
+   pending=false;controls();
+   if(state?.copy?.running)timer=setTimeout(()=>{if(wrap.isConnected&&$("modal").open)return request("status")},950)
+  }
+ }
+ folder.oninput=controls;
+ folder.onkeydown=e=>{if(e.key==="Enter"&&!save.disabled){e.preventDefault();save.click()}};
+ panel.update=busy=>{locked=busy;controls()};
+ panel.check=()=>request("status");
+ return panel
 }
 
 const marketResults=new Map(),startupFailures=new Set();
@@ -65,12 +163,16 @@ async function openMarket(){
  const banner=el("div",null,"marketHeader"),tabs=el("div",null,"marketTabs");
  const notice=el("div",null,"marketNotice"),pane=el("div",null,"marketPane");
  notice.setAttribute("role","status");
- wrap.append(banner,tabs,notice,pane);
+ const transfer=el("div",null,"whisperTransfer");
+ transfer.hidden=true;wrap.append(banner,tabs,notice,transfer,pane);
+ let whisper,storage;
  let page="installed",inProgress=false,refreshing=false,issue=null,discovery=null;
  const installed=tr("Installed","Kurulu"),local=tr("Local models","Yerel modeller");
  const choices=[["installed",local],["download",tr("Get models","Model ekle")],["discover",tr("Find models","Model bul")],["hardware",tr("GPU & runtime","GPU ve motor")],["chat",tr("Chat models","Sohbet modelleri")]];
+ const desktop=!globalThis.HexControl&&!globalThis.HexRemote;
+ if(desktop)choices.push(["storage",tr("Storage","Depolama")]);
  function message(text,warning=false){
-  notice.textContent=text;notice.classList.toggle("error",warning);notice.hidden=!text
+  notice.textContent=text;notice.classList.toggle("error",warning);notice.hidden=!text||page==="discover"
  }
  function row(parent,title,detail){
   const node=el("div",null,"modelRow"),col=el("div");
@@ -173,7 +275,7 @@ async function openMarket(){
   try{
    const r=await api("neural-check",{kind:name});
    const result=(r.private?tr("Private runtime","Özel motor"):tr("Shared runtime","Paylaşılan motor"))+
-    (r.cuda?" · CUDA":" · CPU")+" · "+tr("Imports and tokenizer passed. Use Test to check the weights.","Kitaplıklar ve tokenizer çalışıyor. Ağırlıklar için Dene’ye bas.");
+    (r.cuda?" · CUDA":r.mps?" · Apple MPS":" · CPU")+" · "+tr("Imports and tokenizer passed. Use Test to check the weights.","Kitaplıklar ve tokenizer çalışıyor. Ağırlıklar için Dene’ye bas.");
    startupFailures.delete(name);issue={id:name,text:result,diagnosed:true};message(result)
   }catch(e){
    const repair=/model folder|files missing|tokenizer files/i.test(e.message)?null:"repair-neural";
@@ -269,7 +371,212 @@ async function openMarket(){
    message(captionPreset?tr("Preset saved. Reconnect in the browser to use it.","Ön ayar kaydedildi. Tarayıcıda tekrar bağlan."):tr("Preset cleared.","Ön ayar silindi."))
   }finally{inProgress=false;renderMarket()}
  }
+ // Keep the search controls alive across rescans and tab switches.
+ function whisperCatalog(){
+  const panel=el("section",null,"whisperCatalog"),tools=el("div",null,"whisperTools");
+  const search=field(tools,tr("Search Whisper","Whisper ara"),"");
+  search.type="search";search.maxLength=96;search.placeholder=tr("Medium, large-v3, Q5, Turkish…","Medium, large-v3, Q5, Türkçe…");
+  const scope=field(tools,tr("Filter","Filtre"),"multi",[
+   ["all",tr("All models","Tüm modeller")],["multi",tr("Multilingual","Çok dilli")],
+   ["tr",tr("Turkish speech","Türkçe konuşma")],
+   ["english",tr("English only","Yalnızca İngilizce")],["translate",tr("Speech → English","Konuşma → İngilizce")],
+   ["quant",tr("Quantized","Sıkıştırılmış")],["installed",installed]
+  ]);
+  const shortcuts=el("div",null,"whisperShortcuts"),hits=el("div"),count=el("small");
+  count.setAttribute("role","status");
+  const info=el("small",tr("Typing filters the catalog offline. Only Search Hugging Face sends your search terms online.",
+   "Yazdıkça katalog çevrimdışı süzülür. Yalnızca Hugging Face’te ara düğmesi arama terimlerini internete gönderir."));
+  panel.append(tools,info,shortcuts,count,hits);
+  const apiWhisper=(action,args={})=>api("whisper-market",{action,...args});
+  const size=n=>n>=1e9?(n/1e9).toFixed(2)+" GB":(n/1e6).toFixed(1)+" MB";
+  const normalize=s=>s.toLowerCase().replace(/i\u0307/g,"i").replace(/ı/g,"i").replace(/[._-]/g," ").trim();
+  const match=(m,item)=>m.key&&m.key===item.key||m.id===resolved.get(item.id);
+  const resolved=new Map();
+  let lock=false,expanded=false,remote=null,revision=0,searching=false,following=false;
+  const online=button(tools,tr("Search Hugging Face","Hugging Face’te ara"),async()=>{
+   const query=search.value.trim();
+   if(!query)return message(tr("Enter a model name, language or owner/repository.","Model adı, dil veya sahip/depo gir."),true);
+   const request=++revision;searching=true;online.disabled=true;
+   message(tr("Checking Hugging Face for Whisper GGML files…","Hugging Face’te Whisper GGML dosyaları aranıyor…"));
+   try{
+    const result=await apiWhisper("search",{query,allowSearch:true});
+    if(request!==revision)return;
+    remote=result.items;scope.value="all";expanded=false;
+    message(result.failed?result.failed+tr(" repositories unavailable."," depoya erişilemedi."):"",!!result.failed)
+   }catch(e){if(request===revision)message(e.message,true)}
+   finally{if(request===revision){searching=false;draw()}}
+  });
+  function offline(){
+   ++revision;searching=false;remote=null;expanded=false;message("");draw()
+  }
+  search.oninput=()=>{
+   if(scope.value==="multi"&&/\b(?:en|english|ingilizce)\b/.test(normalize(search.value)))scope.value="all";
+   offline()
+  };
+  scope.onchange=()=>{
+   if(scope.value==="tr"&&(remote||searching)){search.value="";offline();return}
+   expanded=false;draw()
+  };
+  const back=button(shortcuts,tr("Back to catalog","Kataloğa dön"),()=>{search.value="";scope.value="multi";offline()});
+  const turkish=button(shortcuts,tr("Turkish speech","Türkçe konuşma"),()=>{search.value="";scope.value="tr";offline()});
+  const supportsTurkish=item=>!remote&&item.repo==="ggerganov/whisper.cpp"&&item.englishOnly===false;
+  for(const name of ["Large v3","Turbo","Medium","Q5"]){
+   button(shortcuts,name,()=>{search.value=name;if(scope.value!=="tr")scope.value="multi";offline()})
+  }
+  function draw(){
+   online.disabled=searching||lock;
+   back.hidden=!remote&&scope.value!=="tr";
+   turkish.setAttribute("aria-pressed",String(scope.value==="tr"));
+   hits.replaceChildren();
+   const all=remote||(setup.media.market?.items||[]).filter(i=>i.speech);
+   const models=setup.media.models||[];
+   const terms=remote?[]:normalize(search.value).split(/\s+/).filter(Boolean);
+   // A specific quantization ID should not also select its Turbo sibling.
+   const exact=!remote&&terms.some(t=>/^q[458]$/.test(t))&&all.find(i=>normalize(i.id)===terms.join(" "));
+   const found=all.filter(item=>{
+    if(exact&&item!==exact)return false;
+    const file=item.file||item.title;
+    const valid={all:true,multi:!item.englishOnly,tr:supportsTurkish(item),english:item.englishOnly,translate:item.translate,
+     quant:/q[458]/i.test(file),installed:item.installed||models.some(m=>match(m,item))};
+    const lang=item.englishOnly?"english only ingilizce en":"multilingual çok dilli türkçe turkish tr deutsch german almanca de";
+    const text=normalize(item.title+" "+file+" "+lang);
+    return valid[scope.value]&&terms.every(word=>text.includes(word))
+   });
+   count.textContent=(remote?"Hugging Face":tr("Whisper catalog","Whisper kataloğu"))+" · "+found.length+" / "+all.length+
+    (remote?tr(" · Community files. Check the publisher and license."," · Topluluk dosyaları. Yayıncıyı ve lisansı kontrol et."):
+     scope.value==="tr"?tr(" · Using a model sets the spoken language to Turkish."," · Modeli kullandığında konuşma dili Türkçe olur."):
+     tr(" · Q5 and Q8 use less space."," · Q5 ve Q8 daha az yer kaplar."));
+   if(!found.length)hits.append(el("p",remote?
+    tr("No compatible GGML files found. Try a different query or filter.","Uyumlu GGML dosyası bulunamadı. Başka bir arama veya filtre dene."):
+    tr("No matches. Change the filter or search Hugging Face.","Eşleşme yok. Filtreyi değiştir veya Hugging Face’te ara.")));
+   for(const item of expanded?found:found.slice(0,6)){
+    const model=models.find(m=>match(m,item));
+    const present=model||item.installed;
+    const notes=[size(item.size||item.mb*1e6)];
+    if(item.englishOnly)notes.push(nonEnglishSpeech()?tr("English only · Select English before use","Yalnızca İngilizce · Önce İngilizce seç"):tr("English only","Yalnızca İngilizce"));
+    else if(item.turbo)notes.push(tr("Fast transcription · No direct English translation","Hızlı yazıya dökme · Doğrudan İngilizceye çevirmez"));
+    else if(!remote)notes.push(/large-v3/.test(item.id)?tr("Accuracy · Higher memory use","Doğruluk · Daha fazla bellek"):/medium|small/.test(item.id)?tr("Balanced","Dengeli"):/tiny|base/.test(item.id)?tr("Lightweight","Hafif"):tr("Multilingual","Çok dilli"));
+    if(item.translate&&!remote)notes.push(tr("Speech → English","Konuşma → İngilizce"));
+    const node=row(hits,item.title,notes.join(" · "));
+    if(remote){
+     const card=el("a",item.repo);
+     card.href="https://huggingface.co/"+item.repo;card.rel="noreferrer noopener";card.target="_blank";
+     const line=el("small");line.append(card,el("span"," · "+(item.license||tr("See model card","Model kartına bak"))));node.children[0].append(line)
+    }
+    if(model&&model.id===val("mediaModel")&&val("speechEngine")==="media"&&(scope.value!=="tr"||val("language")==="tr")){
+     chip(node,tr("Selected","Seçili"));continue
+    }
+    if(present)chip(node,installed);
+    else button(node,tr("Download","İndir"),()=>start(item,false,false)).disabled=lock;
+    button(node,present?tr("Use model","Modeli kullan"):tr("Download & use","İndir ve kullan"),
+     ()=>start(item,true,!!present),"whisperUse").disabled=lock
+   }
+   if(found.length>6)button(hits,expanded?tr("Show fewer","Daha az göster"):tr("Show all","Tümünü göster")+" · "+found.length,
+    ()=>{expanded=!expanded;draw()},"whisperMore")
+  }
+  const speechPrefs=()=>[val("mediaModel"),val("speechEngine"),val("language"),val("compute"),val("appleEncoder")].join("\n");
+  function report(text,bad=false){
+   if(wrap.isConnected&&$("modal").open&&page==="download")message(text,bad);
+   else notify(text,bad)
+  }
+  async function select(item,result,original,setTurkish){
+   const model=setup.media.models.find(m=>m.id===result.path||m.key&&m.key===result.key);
+   if(!model||!(model.cpu||model.gpu))throw Error(tr("Model installed. Rescan and check the speech runtime.","Model kuruldu. Tekrar tara ve konuşma motorunu kontrol et."));
+   if(active()||workspaceBusy||job.meetingActive||job.captionSessions>0||speechPrefs()!==original)
+    return report(tr("Installed. Choose Use model when your session ends.","Kuruldu. Oturum bitince Modeli kullan’a bas."));
+   const settings={speech:"media",mediaModel:model.id};
+   if(setTurkish&&!item.englishOnly)settings.language="tr";
+   const compute=val("compute"),encoder=val("appleEncoder");
+   if(item.englishOnly&&nonEnglishSpeech())
+    return report(tr("Installed. Select English as the spoken language first.","Kuruldu. Önce konuşma dili olarak İngilizce seç."),true);
+   if((compute==="cpu"&&!model.cpu)||(compute==="gpu"&&!model.gpu))settings.compute="auto";
+   if((settings.compute||compute)!=="cpu"&&encoder==="coreml"&&!model.coreml)settings.appleEncoder="auto";
+   if((settings.compute||settings.appleEncoder)&&!confirm(tr("This model needs Automatic device or encoder selection. Switch the incompatible setting to Automatic?","Bu modelde cihaz veya kodlayıcı ayarının Otomatik olması gerekiyor. Uyumsuz ayar Otomatik yapılsın mı?")))
+    return report(tr("Installed. Current settings kept.","Kuruldu. Mevcut ayarlar korundu."));
+   saveQueue=saveQueue.catch(()=>{}).then(async()=>{
+    cfg=await api("preferences",{settings});
+    $("speechEngine").value="media";$("mediaModel").value=model.id;
+    if(settings.language)$("language").value=settings.language;
+    if(settings.compute)$("compute").value=settings.compute;
+    if(settings.appleEncoder)$("appleEncoder").value=settings.appleEncoder;
+    pending=[];currentFields=[];paintDevices();render()
+   });
+   await saveQueue;
+   report(tr("Selected for the next session","Sonraki oturum için seçildi")+" · "+model.name+(settings.language?" · Türkçe":""))
+  }
+  const bar=el("div"),title=el("strong"),meter=el("progress"),bytes=el("small");
+  bar.append(title,meter,bytes);transfer.append(bar);
+  let currentTransfer="";
+  const cancel=button(transfer,tr("Cancel","İptal"),async()=>{
+   cancel.disabled=true;
+   try{await apiWhisper("cancel",{transferId:currentTransfer})}catch(e){cancel.disabled=false;throw e}
+  });
+  function showTransfer(data){
+   transfer.hidden=!data.running;
+   if(!data.running)return;
+   meter.max=data.size||1;meter.value=data.received||0;
+   const stages={checking:tr("Checking local files","Yerel dosyalar kontrol ediliyor"),downloading:tr("Downloading","İndiriliyor"),verifying:tr("Verifying SHA-256","SHA-256 doğrulanıyor")};
+   title.textContent=(stages[data.stage]||tr("Preparing","Hazırlanıyor"))+" · "+data.file;
+   meter.setAttribute("aria-label",title.textContent);
+   bytes.textContent=size(data.received||0)+" / "+size(data.size);
+   if(currentTransfer!==data.transferId){
+    currentTransfer=data.transferId;cancel.disabled=false;body.scrollTop=0
+   }
+  }
+  async function follow(data,item,apply,original,setTurkish){
+   const id=data.transferId;
+   while(data.running){
+    showTransfer(data);
+    await new Promise(resolve=>setTimeout(resolve,950));
+    data=await apiWhisper("status");
+    if(data.transferId!==id)throw Error(tr("Download changed. Rescan to see installed files.","İndirme değişti. Kurulu dosyaları görmek için tekrar tara."))
+   }
+   showTransfer(data);
+   Object.assign(setup,await api("media"));paintDevices();
+   if(data.stage==="cancelled")return report(tr("Download cancelled.","İndirme iptal edildi."));
+   if(data.error)throw Error(data.error);
+   if(!data.result)return;
+   resolved.set(data.id,data.result.path);
+   if(apply)await select(item,data.result,original,setTurkish);
+   else report(tr("Ready to use","Kullanıma hazır")+" · "+data.file)
+  }
+  async function start(item,apply,present){
+   if(lock||following)return;
+   if(apply&&item.englishOnly&&nonEnglishSpeech())
+    return message(tr("Select English as the spoken language first, or use Download to save the model for later.","Önce konuşma dili olarak İngilizce seç veya İndir ile modeli daha sonra kullanmak üzere kaydet."),true);
+   const original=speechPrefs();
+   const setTurkish=apply&&scope.value==="tr"&&supportsTurkish(item);
+   const action=present?tr("Verify and select this file?","Dosya doğrulanıp seçilsin mi?"):
+    apply?tr("Download, verify and select this speech model?","Konuşma modeli indirilip doğrulansın ve seçilsin mi?"):tr("Download and verify this speech model?","Konuşma modeli indirilip doğrulansın mı?");
+   const destination=!present&&desktop&&setup.media.market?.storage?.path;
+   if(!confirm([action,setTurkish?tr("Spoken language will be set to Turkish.","Konuşma dili Türkçe olarak ayarlanacak."):"",item.repo||"ggerganov/whisper.cpp",item.file+" · "+size(item.size),destination,item.license,"SHA-256 "+item.sha].filter(Boolean).join("\n")))return;
+   following=true;inProgress=true;message(tr("Preparing Whisper…","Whisper hazırlanıyor…"));renderMarket();
+   try{
+    const data=await apiWhisper("install",{id:item.id,allowInstall:true,reuseOnly:present});
+    message("");await follow(data,item,apply,original,setTurkish)
+   }catch(e){report(e.message,true)}
+   finally{following=false;inProgress=false;transfer.hidden=true;renderMarket()}
+  }
+  function update(disabled){
+   lock=disabled;draw();
+   // A second view can observe or cancel a transfer, but only its initiator saves the choice.
+   if(!following&&setup.media.market?.busy&&!inProgress){
+    following=true;
+    apiWhisper("status").then(async data=>{
+     if(data.running)await follow(data);
+     else Object.assign(setup,await api("media"))
+    }).catch(e=>report(e.message,true)).finally(()=>{transfer.hidden=true;renderMarket();following=false})
+   }
+  }
+  return {panel,update}
+ }
+ function showPage(key){
+  page=key;body.scrollTop=0;if(!inProgress)message("");renderMarket();
+  if(page==="storage")return storage.check()
+ }
  function renderMarket(){
+  // Speech/translation installs have a separate status from local text models.
+  notice.hidden=page==="discover"||!notice.textContent;
   const m=setup.media||{},list=m.models||[],a=m.translation||{},summary=m.market||{items:[]};
   const known=Object.keys(summary.files||{}),pairs=[...new Set([...(a.pairs||[]),...known])];
   const lock=inProgress||testing||summary.busy;
@@ -279,18 +586,38 @@ async function openMarket(){
   const ready=list.filter(model=>model.gpu||model.cpu);
   banner.replaceChildren();
   const intro=el("div");
-  intro.append(el("b",page==="discover"?tr("Local text models","Yerel metin modelleri"):tr("Speech & translation","Konuşma ve çeviri")),
-   el("small",page==="discover"?tr("GGUF files and running servers","GGUF dosyaları ve çalışan sunucular"):ready.length+tr(" speech models"," konuşma modeli")+"  ·  "+pairs.length+tr(" language pairs"," dil çifti")));
+  if(page==="storage")intro.append(el("b",tr("Model storage","Model depolama")),el("small",tr("Local or external drive","Dahili veya harici disk")));
+  else intro.append(el("b",page==="discover"?tr("Local text models","Yerel metin modelleri"):tr("Speech & translation","Konuşma ve çeviri")),
+   el("small",page==="discover"?tr("GGUF files and running servers","GGUF dosyaları ve çalışan sunucular"):ready.length+tr(ready.length===1?" speech model":" speech models"," konuşma modeli")+"  ·  "+pairs.length+tr(pairs.length===1?" language pair":" language pairs"," dil çifti")));
   banner.append(intro);
+  if(page==="discover")button(banner,tr("Search Whisper","Whisper ara"),()=>{
+   page="download";body.scrollTop=0;message("");renderMarket();pane.querySelector(".whisperTools input")?.focus()
+  },"outline");
   const scan=button(banner,tr("Rescan","Tekrar tara"),async()=>{message("");liveResult=null;liveEngine=liveDevice="";marketResults.clear();startupFailures.clear();issue=null;await refresh()});
-  scan.disabled=lock;scan.hidden=page==="discover";
+  scan.disabled=inProgress||testing;scan.hidden=page==="discover"||page==="storage";
   tabs.replaceChildren();
   for(const [key,title] of choices){
-   const b=button(tabs,title,()=>{page=key;body.scrollTop=0;if(!inProgress)message("");renderMarket()},"");
+   const b=button(tabs,title,()=>showPage(key),"");
    b.setAttribute("aria-pressed",String(page===key))
   }
   pane.replaceChildren();
-  if(page==="installed"){
+  if(desktop&&summary.storage?.path&&["installed","download","discover"].includes(page)){
+   const problem=storageWarning(summary.storage);
+   if(problem||page!=="installed"){
+    const bar=el("div",null,"storageSummary");
+    const detail=el("small",problem||tr("Download folder","İndirme klasörü")+" · "+summary.storage.path);
+    bar.classList.toggle("unavailable",!!problem);bar.append(detail);
+    button(bar,tr("Storage settings","Depolama ayarları"),()=>showPage("storage"),"");pane.append(bar)
+   }
+  }
+  if(page==="storage"){
+   if(!storage)storage=modelStoragePanel(wrap,async()=>{
+    // Drop cached GGUF results and download destinations when the drive changes.
+    discovery=null;liveResult=null;liveEngine=liveDevice="";marketResults.clear();startupFailures.clear();issue=null;
+    await refresh()
+   });
+   pane.append(storage);storage.update(lock)
+  }else if(page==="installed"){
    const plan=hardwareAdvice(setup.gpu,m,direction,marketResults);
    const checked=liveResult?.result;
    if(checked&&a[checked.engine])plan.provider=checked.engine;
@@ -299,12 +626,12 @@ async function openMarket(){
    const specs=[];
    if(plan.card)specs.push(plan.card.name+" · "+mib(plan.card.free)+" / "+mib(plan.card.total)+" VRAM");
    else specs.push(setup.gpu?.description||tr("VRAM unknown","VRAM bilinmiyor"));
-   if(plan.memory.ram)specs.push((plan.memory.available!=null?mib(plan.memory.available)+" / ":"")+mib(plan.memory.ram)+" RAM");
+   if(plan.memory.ram)specs.push((plan.memory.available!=null?mib(plan.memory.available)+" / ":"")+mib(plan.memory.ram)+(plan.memory.unified?tr(" unified memory"," birleşik bellek"):" RAM"));
    if(plan.memory.threads)specs.push(plan.memory.threads+tr(" threads"," iş parçacığı"));
    const pairName=direction.toUpperCase().replace("-"," → ");
    const status=plan.constrained?tr("Low free memory","Boş bellek az"):tr("Hardware suggestions","Donanım önerileri");
-   card.append(el("strong",status),el("small",tr("Free / total · ","Boş / toplam · ")+specs.join(" · ")));
-   const speechName=plan.speech?.name||tr("Auto","Otomatik");
+   card.append(el("strong",status),el("small",(plan.memory.unified?"":tr("Free / total · ","Boş / toplam · "))+specs.join(" · ")));
+   const speechName=(plan.speech?.name||tr("Auto","Otomatik"))+(plan.speech?.coreml?" · Core ML + Metal":"");
    const transName=({argos:"Argos",nllb:"NLLB 600M",madlad:"MADLAD 400"})[plan.provider];
    card.append(el("div",tr("Speech · ","Konuşma · ")+speechName+"  /  "+pairName+" · "+(transName||tr("Test an offline model","Çevrimdışı bir modeli dene"))));
    const why=checked?tr("Three lines completed on ","Üç satır çevrildi · ")+checked.device.toUpperCase()+".":
@@ -320,7 +647,7 @@ async function openMarket(){
     const entries=[["",auto]];
     for(const model of ready.filter(m=>!english||m.english)){
      const same=list.filter(x=>x.name===model.name).length>1;
-     entries.push([model.id,model.name+(same?" · "+model.id.split(/[\\/]/).slice(-3,-1).join("/"):"")])
+     entries.push([model.id,speechModelName(model)+(model.coreml?" · Core ML":"")+(same?" · "+model.id.split(/[\\/]/).slice(-3,-1).join("/"):"")])
     }
     if(preferred&&!entries.some(([v])=>v===preferred))entries.push([preferred,tr("Unavailable · reselect","Bulunamadı · tekrar seç")]);
     return entries
@@ -340,11 +667,14 @@ async function openMarket(){
    }
    explain();provider.onchange=explain;
    const preset=field(grid,tr("Model profile","Model profili"),cfg.performance||"auto",profiles);
-   currentFields=[engine,compute,provider,english,preset];
+   const apple=plan.memory.unified?field(grid,tr("Apple speech encoder","Apple ses kodlayıcı"),val("appleEncoder"),
+    [["auto",auto],["coreml","Core ML + Metal"],["metal",tr("Metal only","Yalnız Metal")]]):null;
+   currentFields=[engine,compute,provider,english,preset,...(apple?[apple]:[])];
    currentFields.forEach((f,i)=>{if(pending[i]!=null&&Array.from(f.options||[]).some(x=>x.value===pending[i]))f.value=pending[i];f.disabled=lock});
    explain();
    preset.onchange=()=>{engine.value="";english.value=""};
    button(card,tr("Fill suggested settings","Önerilen ayarları doldur"),()=>{
+    if(apple)apple.value="auto";
     engine.value=plan.speech?.id||"";compute.value=plan.compute;
     provider.value=plan.provider;preset.value=plan.profile;english.value="";
     explain();
@@ -352,11 +682,15 @@ async function openMarket(){
    }).disabled=lock||(!plan.speech&&!transName);
    const save=button(pane,tr("Use selected models","Seçili modelleri kullan"),async()=>{
     const chosen=ready.find(m=>m.id===engine.value);
+    if(chosen&&/\.en[.-]/i.test(chosen.name)&&nonEnglishSpeech())return message(tr("Select English as the spoken language or choose a multilingual model.","Konuşma dili olarak İngilizce veya çok dilli bir model seç."),true);
     if(engine.value&&!chosen)return message(tr("Rescan and select an available speech model.","Tekrar tara ve kullanılabilir bir konuşma modeli seç."),true);
     if(compute.value!=="auto"&&!(chosen?[chosen]:ready).some(m=>m[compute.value]))return message(tr("Choose a compatible device or install a runtime.","Uyumlu bir cihaz seç veya motor kur."),true);
     if(english.value&&!ready.some(m=>m.english&&m.id===english.value))return message(tr("Select multilingual Whisper.","Çok dilli Whisper seç."),true);
     if(["argos","nllb","madlad"].includes(provider.value)&&!a[provider.value])return message(tr("Translation model unavailable.","Çeviri modeli kullanılamıyor."),true);
     if(provider.value==="local"&&!val("model").trim())return message(tr("Choose a model in your local server settings first.","Önce yerel sunucu ayarlarından bir model seç."),true);
+    if(apple?.value==="coreml"&&compute.value!=="cpu"&&(!ready.some(m=>m.coreml)||chosen&&!chosen.coreml||english.value&&!ready.some(m=>m.id===english.value&&m.coreml)))
+     return message(tr("Select a model marked Core ML or use Auto.","Core ML işaretli model veya Otomatik seç."),true);
+    if(apple)$("appleEncoder").value=apple.value;
     $("mediaModel").value=engine.value;$("compute").value=compute.value;$("performance").value=preset.value;
     if(ready.length)$("speechEngine").value="media";
     await saveQueue.catch(()=>{});
@@ -439,14 +773,13 @@ async function openMarket(){
    }
    if(!pairs.length&&!a.whisperEnglish&&!a.nllb&&!a.madlad)pane.append(el("p",tr("Choose a language pair in Get models.","Model ekle bölümünden dil çifti seç.")))
   }else if(page==="download"){
-   pane.append(el("p",tr("Existing files are reused in place. New downloads are verified before installation.","Mevcut dosyalar yerinde kullanılır. Yeni indirmeler kurulumdan önce doğrulanır.")));
-   for(const speech of [true,false]){
-    section(speech?tr("Multilingual Whisper","Çok dilli Whisper"):tr("Offline translation · Argos","Çevrimdışı çeviri · Argos"));
-    for(const item of summary.items.filter(i=>i.speech===speech)){
-     const r=row(pane,item.title,item.installed?tr("Found locally","Bilgisayarda bulundu"):item.mb+" MB · "+(speech?"Hugging Face":"Argos Open Tech"));
-     if(item.installed&&(speech||item.ready))chip(r,installed);
-     else button(r,item.installed?tr("Enable","Etkinleştir"):tr("Download","İndir"),()=>install(item.id)).disabled=lock
-    }
+   if(!whisper)whisper=whisperCatalog();
+   pane.append(whisper.panel);whisper.update(lock);
+   section(tr("Offline translation · Argos","Çevrimdışı çeviri · Argos"));
+   for(const item of summary.items.filter(i=>!i.speech)){
+    const r=row(pane,item.title,item.installed?tr("Found locally","Bilgisayarda bulundu"):item.mb+" MB · Argos Open Tech");
+    if(item.installed&&item.ready)chip(r,installed);
+    else button(r,item.installed?tr("Enable","Etkinleştir"):tr("Download","İndir"),()=>install(item.id)).disabled=lock
    }
    pane.append(el("p",tr("First-time Argos setup also installs a private Python runtime for translation. German and Turkish can translate via English when both pairs are available.","İlk Argos kurulumunda çeviri için özel Python ortamı da hazırlanır. Gerekli iki çift kuruluysa Türkçe ve Almanca arasında İngilizce üzerinden çeviri yapılır.")))
   }else if(page==="discover"){
@@ -484,10 +817,15 @@ async function openMarket(){
    const kinds=[...new Set([...(m.cudaWorker?["CUDA · Faster Whisper"]:[]),...(m.accelerators||[]).map(k=>k==="Auto"?"Whisper CLI":k)])];
    row(pane,setup.gpu?.description||tr("No GPU identified","GPU algılanmadı"),tr("Device scan","Donanım taraması"));
    row(pane,kinds.join(" / ")||tr("No GPU runtime found","GPU motoru bulunamadı"),tr("Installed speech backends","Kurulu konuşma motorları"));
+   if(setup.gpu?.memory?.unified){
+    const paired=ready.filter(model=>model.coreml).map(model=>model.name);
+    row(pane,"Core ML + Metal",paired.length?paired.join(" · ")+" — "+tr("macOS chooses Neural Engine or CPU for encoding. Metal handles decoding. First use may take longer.","Ses kodlamada Neural Engine veya CPU seçimini macOS yapar. Çözümleme Metal ile yapılır. İlk başlatma uzun sürebilir."):tr("No matching encoder. Auto will try Metal.","Eşleşen kodlayıcı yok. Otomatik mod Metal’i dener."));
+    row(pane,"NLLB · MADLAD",tr("Use GPU only in translation tests to verify PyTorch MPS on this Mac.","Bu Mac’te PyTorch MPS desteğini doğrulamak için çeviri testlerinde Sadece GPU seç."));
+   }
    section(tr("Verify speech acceleration","Konuşma hızlandırmasını doğrula"));
    const pick=val("mediaModel");
    const verify=(english)=>{
-    const selected=english?(cfg.englishModel||pick):pick;
+    const selected=english?(cfg.englishModel||ready.find(m=>m.id===pick&&m.english)?.id||""):pick;
     const model=ready.find(m=>m.id===selected);
     const title=english?tr("English captions","İngilizce altyazı"):tr("Speech recognition","Konuşma tanıma");
     const detail=english?tr("Turkish → English · 3-second caption settings","Türkçe → İngilizce · 3 saniyelik altyazı ayarları"):tr("Synthetic audio · No microphone","Yapay ses · Mikrofon kullanılmaz");

@@ -221,16 +221,77 @@ pub fn binary(path: PathBuf) -> PathBuf {
         path
     }
 }
+// Finder, command-line launches and App Translocation can put the same
+// application at different locations. Never resolve a helper using cwd.
+fn mac_contents_at(exe: &Path) -> Option<&Path> {
+    let bin = exe.parent()?;
+    let contents = bin.parent()?;
+    (exe.is_absolute()
+        && bin.ends_with("Contents/MacOS")
+        && contents.parent()?.extension()? == "app")
+        .then_some(contents)
+}
+pub fn mac_contents() -> Option<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    mac_contents_at(&env::current_exe().ok()?).map(Path::to_owned)
+}
+#[test]
+#[cfg(unix)]
+fn mac_bundle_detection() {
+    let p = Path::new("/Users/Zoë/Applications/Hex Helper.app/Contents/MacOS/hex-helper");
+    let contents = mac_contents_at(p).unwrap();
+    assert_eq!(contents, Path::new("/Users/Zoë/Applications/Hex Helper.app/Contents"));
+    for path in [
+        "/tmp/Hex Helper/Contents/MacOS/hex-helper",
+        "/tmp/Hex Helper.app/Contents/Resources/hex-helper",
+        "/tmp/Hex Helper.app/MacOS/hex-helper",
+        "Hex Helper.app/Contents/MacOS/hex-helper",
+        "/opt/homebrew/bin/hex-helper",
+    ] {
+        assert!(mac_contents_at(Path::new(path)).is_none());
+    }
+}
 pub fn exe(name: &str) -> Option<PathBuf> {
     let path = env::var_os("PATH").unwrap_or_default();
     let mut dirs: Vec<_> = env::split_paths(&path)
         .filter(|p| p.is_absolute())
         .collect();
     if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") {
+            dirs.insert(0, PathBuf::from("/opt/homebrew/bin"));
+            if name == "openssl" {
+                dirs.insert(0, PathBuf::from("/opt/homebrew/opt/openssl@3/bin"));
+            }
+        }
         dirs.extend([
             PathBuf::from("/opt/homebrew/bin"),
             PathBuf::from("/usr/local/bin"),
         ]);
+        if matches!(name, "python" | "python3") {
+            // /usr/bin/python3 may be a stub that opens the developer-tools
+            // installer. Optional translation can use a real interpreter.
+            dirs.retain(|d| d != Path::new("/usr/bin"));
+            if name == "python3" {
+                let mut preferred = Vec::new();
+                for version in ["3.12", "3.11", "3.10"] {
+                    if cfg!(target_arch = "aarch64") {
+                        preferred.push(PathBuf::from(format!(
+                            "/opt/homebrew/opt/python@{version}/libexec/bin"
+                        )));
+                    }
+                    preferred.push(PathBuf::from(format!(
+                        "/Library/Frameworks/Python.framework/Versions/{version}/bin"
+                    )));
+                }
+                dirs.splice(..0, preferred);
+            }
+        }
+        if let Some(contents) = mac_contents() {
+            // Prefer the signed binaries shipped with this copy of the app.
+            dirs.insert(0, contents.join("Helpers"));
+        }
     }
     dirs.into_iter()
         .map(|p| binary(p.join(name)))

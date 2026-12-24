@@ -80,6 +80,18 @@ fn memory_snapshot_preserves_zero_and_unknown(){
     assert!(memory_snapshot("","")["ram"].is_null());
 }
 pub fn gpu() -> V {
+    if accelerator::APPLE_SILICON {
+        let mut memory = memory_snapshot("", "");
+        memory["unified"] = json!(true);
+        memory["ram"] = json!(accelerator::unified_bytes().map(|n| n / 1048576));
+        let mut adapters = accelerator::adapters();
+        if adapters.is_empty() {
+            adapters.push(output(Command::new("/usr/sbin/sysctl").args(["-n", "machdep.cpu.brand_string"]), 2)
+                .map(|s| plain(s.trim(), 90)).unwrap_or_else(|_| "Apple Silicon".into()));
+        }
+        return json!({"memory":memory,"platform":"macos","arch":"aarch64",
+            "adapters":adapters,"nvidia":false,"description":adapters.join(" · ")});
+    }
     let smi = exe("nvidia-smi").unwrap_or_else(|| {
         if cfg!(target_os = "linux") {
             PathBuf::from("/usr/bin/nvidia-smi")
@@ -149,7 +161,7 @@ fn cuda_root(h: &Path) -> PathBuf {
 fn standalone_cuda()->Option<PathBuf>{crate::runtime::selected(&data().join("faster-whisper-runtime-v1"))}
 pub fn enable_faster()->Result<V>{
     ensure!(cfg!(target_os="linux")||cfg!(target_os="windows"),"CUDA Faster-Whisper requires Linux or Windows with NVIDIA CUDA");
-    ensure!(profiles().iter().any(|(_,cfg)|["model.bin","config.json","tokenizer.json"].iter().all(|n|turbo(cfg).join(n).is_file())), "No complete local Faster-Whisper Turbo model found");
+    ensure!(external_turbo().is_some() || profiles().iter().any(|(_,cfg)|turbo_complete(&turbo(cfg))), "No complete local Faster-Whisper Turbo model found");
     let packages=if cfg!(target_os="linux"){vec!["faster-whisper>=1.1,<2","ctranslate2>=4.5,<5","nvidia-cublas-cu12>=12,<13","nvidia-cudnn-cu12>=9,<10"]}else{vec!["faster-whisper>=1.1,<2","ctranslate2>=4.5,<5"]};
     crate::runtime::setup(&data().join("faster-whisper-runtime-v1"),&packages,
         "import faster_whisper,ctranslate2,numpy;assert ctranslate2.get_cuda_device_count()>0",1500)?;
@@ -162,6 +174,16 @@ fn media_cuda_ready(h: &Path) -> bool {
         && package().is_some()
 }
 fn cuda_ready(h:&Path)->bool{media_cuda_ready(h)||standalone_cuda().is_some()}
+fn turbo_complete(path: &Path) -> bool {
+    ["model.bin","config.json","tokenizer.json"].iter().all(|n|path.join(n).is_file())
+}
+fn external_turbo() -> Option<PathBuf> {
+    if !cfg!(any(target_os="linux", windows)) { return None }
+    let dir = crate::model_storage::external()?.join("faster-whisper-models");
+    let path = dir.join("large-v3-turbo");
+    (!crate::model_storage::is_link(&dir) && crate::market::plain_model_dir(&path)
+        && turbo_complete(&path)).then_some(path)
+}
 fn turbo(cfg: &V) -> PathBuf {
     PathBuf::from(cfg.s("model_dir")).join("faster-whisper-models/large-v3-turbo")
 }
@@ -273,7 +295,7 @@ fn cuda_command(model: &Path) -> Result<Command> {
         .env("PYTHONDONTWRITEBYTECODE", "1");
     Ok(c)
 }
-fn ggml(path: &Path) -> bool {
+pub(crate) fn ggml(path: &Path) -> bool {
     if path.extension().is_none_or(|e| e != "bin")
         || path.file_name().is_some_and(|n| n == "model.bin")
         || !path
@@ -288,7 +310,22 @@ fn ggml(path: &Path) -> bool {
         .is_ok()
         && h == *b"lmgg"
 }
-fn scan(p: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize) {
+// Use the encoded vocabulary and decoder depth even if a cached model has
+// been renamed. Fall back to the filename for older or custom model layouts.
+fn speech_capabilities(path: &Path, name: &str) -> (bool, bool) {
+    let mut bytes = [0; 44];
+    if File::open(path).and_then(|mut file| file.read_exact(&mut bytes)).is_ok()
+        && &bytes[..4] == b"lmgg" {
+        let word = |i: usize| u32::from_le_bytes(bytes[i*4..i*4+4].try_into().unwrap());
+        match word(1) {
+            51864 => return (true, false),
+            51865 | 51866 => return (false, word(5) == 32 && word(9) == 4 || name.contains("turbo")),
+            _ => {}
+        }
+    }
+    (name.contains(".en.") || name.contains(".en-"), name.contains("turbo"))
+}
+fn scan(p: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize, external: bool) {
     if !p.is_dir() || depth == 0 {
         return;
     }
@@ -299,6 +336,8 @@ fn scan(p: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize) {
             }
             *budget -= 1;
             let file = e.path();
+            if external && (crate::model_storage::is_link(&file)
+                || e.file_name().to_string_lossy().starts_with(".hex-stage-")) { continue; }
             if file.is_symlink() {
                 if file.is_file() && ggml(&file) && !files.contains(&file) {
                     files.push(file)
@@ -306,7 +345,7 @@ fn scan(p: &Path, depth: u8, files: &mut Vec<PathBuf>, budget: &mut usize) {
                 continue;
             }
             if file.is_dir() {
-                scan(&file, depth - 1, files, budget)
+                scan(&file, depth - 1, files, budget, external)
             } else if ggml(&file) && !files.contains(&file) {
                 files.push(file)
             }
@@ -319,6 +358,11 @@ pub fn inventory() -> V {
     let mut files = vec![];
     let mut fast = vec![];
     let mut cuda = false;
+    if let Some(path) = external_turbo() {
+        // Only the weights are external. Keep using the local trusted worker.
+        cuda = standalone_cuda().is_some();
+        fast.push((path, cuda));
+    }
     let mut dirs = vec![];
     if let Some(d) = env::var_os("HEX_HELPER_MODELS") {
         dirs.extend(env::split_paths(&d));
@@ -332,13 +376,7 @@ pub fn inventory() -> V {
         dirs.push(h.join(".local/share/TIHULU/tihulu-media-center/models"));
         dirs.push(h.join(".local/share/tihulu-tv-center/models"));
         let faster = turbo(cfg);
-        let ready = [
-            "model.bin",
-            "config.json",
-            "tokenizer.json",
-        ]
-        .iter()
-        .all(|n| faster.join(n).is_file());
+        let ready = turbo_complete(&faster);
         let installed = cuda_ready(h);
         cuda |= installed;
         if ready && !fast.iter().any(|(p, _)| *p == faster) {
@@ -354,6 +392,16 @@ pub fn inventory() -> V {
     ]);
     dirs.extend(accelerator::model_dirs());
     let mut visited = std::collections::HashSet::new();
+    if let Some(root) = crate::model_storage::external() {
+        // Give downloads their own budget, even in a large existing library.
+        let speech = root.join("models");
+        if !crate::model_storage::is_link(&speech) {
+            scan(&speech, 4, &mut files, &mut 4096, true);
+            visited.insert(speech);
+        }
+        scan(&root, 4, &mut files, &mut 4096, true);
+        visited.insert(root);
+    }
     for d in dirs {
         if d.is_absolute()
             && d.parent().is_some()
@@ -361,7 +409,7 @@ pub fn inventory() -> V {
             && d != root()
             && visited.insert(d.clone())
         {
-            scan(&d, 4, &mut files, &mut 4096)
+            scan(&d, 4, &mut files, &mut 4096, false)
         }
     }
     // Prefer a real model filename over a second alias of that same file.
@@ -372,15 +420,19 @@ pub fn inventory() -> V {
     let engines = accelerator::candidates();
     let options = accelerator::description(&engines);
     let cpu = engines.iter().any(|e| e.force_cpu);
-    let gpu = !options.is_empty();
+    let gpu = options.iter().any(|k| *k != "Core ML");
     let mut models = vec![];
     for (faster, available) in fast {
         models.push(json!({"id":faster,"name":"Faster-Whisper Large v3 Turbo · CUDA","cpu":false,"gpu":available,"kind":"ct2"}))
     }
     for path in files {
         let name = path.file_name().unwrap().to_string_lossy().to_lowercase();
-        let english = !(name.contains(".en.") || name.contains(".en-") || name.contains("turbo"));
-        models.push(json!({"id":path,"english":english,"name":path.file_name().unwrap().to_string_lossy(),"cpu":cpu,"gpu":gpu,"kind":"ggml"}))
+        let (english_only, turbo) = speech_capabilities(&path, &name);
+        let english = !english_only && !turbo;
+        let coreml = options.contains(&"Core ML")
+            && accelerator::encoder_path(&path).is_some_and(|p| p.is_dir());
+        models.push(json!({"id":path,"coreml":coreml,"english":english,"englishOnly":english_only,
+            "turbo":turbo,"name":path.file_name().unwrap().to_string_lossy(),"cpu":cpu,"gpu":gpu||coreml,"kind":"ggml"}))
     }
     for m in &mut models {
         m["key"] = json!(model_key(m.s("id")));
@@ -390,7 +442,8 @@ pub fn inventory() -> V {
     }
     let mut translation = crate::subtitles::installed(&dir);
     translation["whisperEnglish"] = json!((cpu || gpu) && models.iter().any(|m| m.yes("english")));
-    let market = crate::market::catalog(&models, &translation);
+    let mut market = crate::market::catalog(&models, &translation);
+    market["storage"] = crate::model_storage::summary();
     json!({"market":market,"models":models,"root":dir,"whisperCPU":cpu,"whisperCUDA":options.contains(&"CUDA"),"accelerators":options,"platform":env::consts::OS,"arch":env::consts::ARCH,"cudaWorker":cuda,"package":package(),"translation":translation})
 }
 struct Worker {
@@ -447,19 +500,55 @@ impl Drop for Temp {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
+fn require_coreml(cfg: &V) -> bool {
+    accelerator::APPLE_SILICON && cfg.s("compute") != "cpu" && cfg.s("appleEncoder") == "coreml"
+}
+fn speech_engine(pref: &str, apple: &str, paired: bool, e: &accelerator::Candidate) -> bool {
+    if pref == "cpu" { return e.force_cpu && e.kind != "Core ML"; }
+    if apple == "coreml" { return paired && e.kind == "Core ML"; }
+    if e.kind == "Core ML" { return paired && apple != "metal"; }
+    pref != "gpu" || !e.force_cpu
+}
+#[test]
+fn apple_compute_modes() {
+    let engine = |kind, force_cpu| accelerator::Candidate {path:PathBuf::new(),kind,force_cpu};
+    let core = engine("Core ML",false);
+    let metal = engine("Metal",false);
+    let cpu = engine("CPU",true);
+    assert!(speech_engine("auto","auto",true,&core));
+    assert!(!speech_engine("auto","auto",false,&core));
+    assert!(speech_engine("auto","auto",true,&metal));
+    assert!(!speech_engine("gpu","metal",true,&core));
+    assert!(!speech_engine("gpu","auto",true,&cpu));
+    assert!(!speech_engine("auto","coreml",true,&metal));
+    assert!(!speech_engine("cpu","coreml",true,&core));
+    assert!(speech_engine("cpu","coreml",true,&cpu));
+}
 pub(crate) fn selected_model<'a>(cfg: &V, inv: &'a V) -> Option<&'a V> {
     let pick = cfg.s("mediaModel");
     let pref = cfg.s("compute");
+    let ms = inv["models"].rows();
+    // Keep an explicit transcription model for normal sessions. Direct
+    // speech-to-English needs a different model when that choice is Turbo
+    // or English-only. Never overwrite the saved selection.
+    let translate = cfg.yes("directEnglish");
+    let pick = if translate && cfg.s("englishModel").is_empty()
+        && ms.iter().any(|m| m["id"] == pick && !m.yes("english")) {
+        ""
+    } else { pick };
     let allowed = |m: &&V| {
         (pick.is_empty() || m["id"] == pick)
+            && (!translate || m.yes("english"))
+            && (!m.yes("englishOnly") || cfg.s("language") == "en"
+                || !pick.is_empty() && matches!(cfg.s("language"), "" | "auto"))
+            && (!require_coreml(cfg) || m.yes("coreml"))
             && match pref {
                 "cpu" => m.yes("cpu"),
                 "gpu" => m.yes("gpu"),
                 _ => m.yes("cpu") || m.yes("gpu"),
             }
     };
-    let ms = inv["models"].rows();
-    // Explicit model IDs always win. Profiles choose among compatible installed
+    // Explicit compatible IDs win. Profiles choose among compatible installed
     // models; they never trigger downloads or claim a GPU has been verified.
     if pick.is_empty() && matches!(cfg.s("performance"), "light" | "medium" | "performance") {
         let rank = |m: &V| {
@@ -473,6 +562,10 @@ pub(crate) fn selected_model<'a>(cfg: &V, inv: &'a V) -> Option<&'a V> {
             .min_by_key(|m| ((rank(m)-goal).abs(), if pref != "cpu" && m.yes("gpu") {0} else {1})) {
             return Some(m)
         }
+    }
+    if pick.is_empty() && pref != "cpu" && cfg.s("appleEncoder") != "metal" {
+        if let Some(m) = ms.iter().filter(allowed).find(|m| m.yes("coreml")
+            && (!cfg.yes("preferEnglish") || m.yes("english"))) { return Some(m); }
     }
     if cfg.yes("preferEnglish") && pick.is_empty() {
         if let Some(model) = ms
@@ -488,6 +581,28 @@ pub(crate) fn selected_model<'a>(cfg: &V, inv: &'a V) -> Option<&'a V> {
         .filter(allowed)
         .find(|m| m.yes("gpu") && pref != "cpu")
         .or_else(|| ms.iter().find(allowed))
+}
+#[test]
+fn turbo_and_english_only_do_not_replace_translation_models() {
+    let inv = json!({"models":[
+        {"id":"en","englishOnly":true,"cpu":true,"name":"small.en"},
+        {"id":"turbo","english":false,"cpu":true,"name":"large-v3-turbo"},
+        {"id":"large","english":true,"cpu":true,"name":"large-v3"}
+    ]});
+    let mut cfg = json!({"mediaModel":"turbo","language":"tr","compute":"cpu"});
+    assert_eq!(selected_model(&cfg,&inv).unwrap()["id"], "turbo");
+    cfg["directEnglish"] = json!(true);
+    assert_eq!(selected_model(&cfg,&inv).unwrap()["id"], "large");
+    assert_eq!(cfg["mediaModel"], "turbo");
+    cfg["mediaModel"] = json!("en");
+    assert_eq!(selected_model(&cfg,&inv).unwrap()["id"], "large");
+    cfg["directEnglish"] = json!(false);
+    assert!(selected_model(&cfg,&inv).is_none());
+    cfg["language"] = json!("en");
+    assert_eq!(selected_model(&cfg,&inv).unwrap()["id"], "en");
+    cfg["language"] = json!("auto");
+    cfg["mediaModel"] = json!("");
+    assert_ne!(selected_model(&cfg,&inv).unwrap()["id"], "en");
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Options {
@@ -608,7 +723,9 @@ impl WhisperCli {
                     if let Some(kind) = accelerator::device(&answer.1) {
                         *self.selected.lock().unwrap() = Some(Selection {
                             index: i,
-                            label: format!("GPU · {kind}"),
+                            label: if candidate.kind == "Core ML" {
+                                "GPU · Metal + Core ML".into()
+                            } else { format!("GPU · {kind}") },
                             mode,
                         });
                         return Ok(answer);
@@ -697,9 +814,9 @@ impl WhisperCli {
         // search and timestamps. Leave long desktop/file jobs unchanged.
         let short = cancel.is_some() && pcm.len() <= 4 * 32000;
         if short && mode != Options::Legacy {
-            c.args([
-                "-ac", "320", "-bs", "3", "-bo", "3", "-nf", "-t", "3", "-ojf",
-            ]);
+            // Compiled Whisper encoders take a fixed 3000-frame input.
+            if candidate.kind != "Core ML" { c.args(["-ac", "320"]); }
+            c.args(["-bs", "3", "-bo", "3", "-nf", "-t", "3", "-ojf"]);
         } else {
             c.arg("-nt");
         }
@@ -716,7 +833,7 @@ impl WhisperCli {
             );
             c.arg("--translate");
         }
-        let (code, _, err) = command(&mut c, if candidate.force_cpu { 120 } else { 60 }, cancel)
+        let (code, _, err) = command(&mut c, if candidate.kind == "Core ML" { 180 } else if candidate.force_cpu { 120 } else { 60 }, cancel)
             .map_err(|e| {
                 let reason = if e.to_string().contains("timed out") {
                     "timeout"
@@ -734,6 +851,9 @@ impl WhisperCli {
         let transcript = dir.0.join("out.txt");
         if code != 0 || !transcript.is_file() {
             bail!("{}", accelerator::failure(&err, code));
+        }
+        if candidate.kind == "Core ML" {
+            ensure!(accelerator::coreml_verified(&err), "Core ML prediction or Metal not verified");
         }
         let mut timing = V::Null;
         if short && mode != Options::Legacy {
@@ -827,9 +947,20 @@ impl Decoder {
         }
         let inv = inventory();
         let pref = cfg.s("compute");
-        let m = selected_model(cfg, &inv).context(
-            "No compatible speech runtime and model. Check AI Market, GPU/CPU choice and model folders.",
-        )?;
+        let storage = &inv["market"]["storage"];
+        if !storage.yes("available") && !storage.s("path").is_empty()
+            && Path::new(cfg.s("mediaModel")).starts_with(storage.s("path")) {
+            bail!("{}", storage.s("error"));
+        }
+        if require_coreml(cfg) {
+            ensure!(selected_model(cfg, &inv).is_some(),
+                "Core ML requires a paired encoder. Select bundled Tiny or switch Apple encoder to Auto.");
+        }
+        let m = selected_model(cfg, &inv).context(if cfg.yes("directEnglish") {
+            "Speech translation to English needs a multilingual Whisper model such as Small, Medium or Large v3. Check AI Market."
+        } else {
+            "No compatible speech model. Check the spoken language, device and installed models in AI Market."
+        })?;
 
         let path = PathBuf::from(m.req("id")?);
         let runner = if m["kind"] == "ct2" {
@@ -841,14 +972,12 @@ impl Decoder {
             Runner::Whisper(WhisperCli {
                 engines: accelerator::candidates()
                     .into_iter()
-                    .filter(|e| match pref {
-                        "gpu" => !e.force_cpu,
-                        "cpu" => e.force_cpu,
-                        _ => true,
-                    })
+                    .filter(|e| speech_engine(pref,
+                        if accelerator::APPLE_SILICON { cfg.s("appleEncoder") } else { "auto" },
+                        m.yes("coreml"), e))
                     .collect(),
                 selected: Arc::new(Mutex::new(None)),
-                strict: pref == "gpu",
+                strict: pref == "gpu" || require_coreml(cfg),
                 model: path,
                 english: m.yes("english"),
             })
@@ -952,7 +1081,7 @@ pub fn test_gpu(cfg: &V, english: bool) -> Result<V> {
         }
         let inv = inventory();
         let m = selected_model(&cfg, &inv).context(
-            "No GPU candidate for English captions. Install CUDA or Vulkan in AI Market.",
+            "Select a multilingual Whisper model other than Turbo and check GPU support in AI Market.",
         )?;
         ensure!(
             m.yes("english"),
@@ -1075,4 +1204,41 @@ fn speech_edges(pcm: &[u8]) -> V {
         }
     }
     V::Null
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn apple_streaming_proof_and_fallback() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let temp = Temp(env::temp_dir().join(format!("hex-apple-{}", hex_id(10))));
+    fs::create_dir(&temp.0)?;
+    let mock = |kind, body: &str| -> Result<accelerator::Candidate> {
+        let path = temp.0.join(kind);
+        let script = format!(r#"#!/bin/sh
+set -eu
+{body}
+echo "whisper_backend_init_gpu: using MTL0 backend" >&2
+while [ "$1" != "-of" ]; do shift; done
+echo ok > "$2.txt"
+"#);
+        fs::write(&path, script)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+        Ok(accelerator::Candidate {path,kind,force_cpu:false})
+    };
+    let core = mock("Core ML", r#"
+case " $* " in *" -ac "*) exit 7;; esac
+echo "Core ML model loaded" >&2
+if [ "$2" = "paired.bin" ]; then echo "hex_helper: Core ML encoder completed" >&2; fi"#)?;
+    let metal = mock("Metal", r#"case " $* " in *" -ac 320 "*) ;; *) exit 8;; esac"#)?;
+    for (model, expected) in [("paired.bin","Metal + Core ML"), ("missing.bin","Metal")] {
+        let cli = WhisperCli {
+            engines: vec![core.clone(),metal.clone()],
+            selected: Arc::new(Mutex::new(None)),
+            strict: false, model: PathBuf::from(model), english: true,
+        };
+        let (text,_,_) = cli.run(&[1;32000],"en",false,Some(&AtomicBool::new(false)))?;
+        assert_eq!(text,"ok");
+        assert!(cli.label().ends_with(expected));
+    }
+    Ok(())
 }

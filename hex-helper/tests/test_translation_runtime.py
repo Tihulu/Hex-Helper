@@ -199,6 +199,8 @@ code = sys.argv[sys.argv.index("-c")+1]
 sys.argv = ["-c"] + sys.argv[sys.argv.index("-c")+2:]
 sys.modules["torch"]=types.SimpleNamespace(set_num_threads=lambda n:None,
     cuda=types.SimpleNamespace(is_available=lambda:False))
+if (Path.home()/"apple").exists():
+    sys.modules["torch"].backends=types.SimpleNamespace(mps=types.SimpleNamespace(is_available=lambda:True))
 if not (Path.home()/"fixed").exists():
     import builtins
     old=builtins.__import__
@@ -225,7 +227,9 @@ exec(code)
             self.assertNotIn("SECRET_PATH", str(result))
             self.assertNotIn("PRIVATE_INPUT", str(result))
         (self.root/"fixed").touch()
-        self.assertEqual(self.api("neural-check",kind="nllb"),dict(ready=True,cuda=False,private=True))
+        self.assertEqual(self.api("neural-check",kind="nllb"),dict(ready=True,cuda=False,mps=False,private=True))
+        (self.root/"apple").touch()
+        self.assertEqual(self.api("neural-check",kind="nllb"),dict(ready=True,cuda=False,mps=True,private=True))
         self.api("neural-check",400,kind="../arbitrary")
 
     def test_live_check_uses_one_worker_and_rejects_mismatches(self):

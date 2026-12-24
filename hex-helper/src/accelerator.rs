@@ -29,6 +29,9 @@ pub fn model_dirs() -> Vec<PathBuf> {
     if data().join("current/.hex-helper").is_file() {
         dirs.push(data().join("current/models"));
     }
+    if let Some(contents) = mac_contents() {
+        dirs.push(contents.join("Resources/models"));
+    }
     if let Some(bin) = installed_root() {
         dirs.push(bin.join("models"));
     }
@@ -63,6 +66,32 @@ fn bundled_vulkan_compatible(root: &Path) -> bool {
     let _ = root;
     true
 }
+pub const APPLE_SILICON: bool = cfg!(all(target_os = "macos", target_arch = "aarch64"));
+
+// Match whisper.cpp's quantization suffix handling. The encoder must be
+// next to its own model, including the distinction between tiny and tiny.en.
+pub fn encoder_path(model: &Path) -> Option<PathBuf> {
+    let stem = model.file_stem()?.to_str()?;
+    let name = match stem.rsplit_once('-') {
+        Some((base, q)) if matches!(q.as_bytes(), [b'q', b'0'..=b'9', b'_', b'0'..=b'9']) => base,
+        _ => stem,
+    };
+    Some(model.with_file_name(format!("{name}-encoder.mlmodelc")))
+}
+
+pub fn coreml_verified(log: &str) -> bool {
+    device(log) == Some("Metal")
+        && log.contains("Core ML model loaded")
+        && log.contains("hex_helper: Core ML encoder completed")
+        && !log.contains("Core ML prediction failed")
+}
+
+pub fn unified_bytes() -> Option<u64> {
+    if !APPLE_SILICON { return None; }
+    output(Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]), 2)
+        .ok()?.trim().parse::<u64>().ok().filter(|n| *n > 0)
+}
+
 pub fn candidates() -> Vec<Candidate> {
     let mut out: Vec<Candidate> = vec![];
     let mut add = |p: Option<PathBuf>, kind: &'static str, force_cpu: bool| {
@@ -81,16 +110,22 @@ pub fn candidates() -> Vec<Candidate> {
         .into_iter()
         .map(|(h, _)| h.join(".local/share/tihulu-tv-center/whisper-runtime"))
         .collect();
+    let app_helpers = mac_contents().map(|p| p.join("Helpers"));
+    let portable = installed_root().map(|p| p.join("runtimes"));
     let mut bundles = vec![data().join("runtimes")];
-    if let Some(bin) = installed_root() {
-        bundles.push(bin.join("runtimes"));
-    }
+    bundles.extend(app_helpers.iter().chain(&portable).cloned());
     let mut generic = vec![];
     // A native host or desktop launcher may not inherit the user's shell PATH.
     for bin in [home().join(".local/bin"), PathBuf::from("/usr/local/bin")] {
         generic.push(bin.join("whisper-cli"));
     }
     let mut cpu = vec![];
+    if APPLE_SILICON {
+        for dir in app_helpers.iter().chain(&portable) {
+            add(Some(dir.join("whisper-cli-coreml")), "Core ML", false);
+            add(Some(dir.join("whisper-cli-metal")), "Metal", false);
+        }
+    }
     for (name, kind) in [
         ("metal", "Metal"),
         ("cuda", "CUDA"),
@@ -171,7 +206,7 @@ pub fn candidates() -> Vec<Candidate> {
     // Combined builds can normally also run with GPU explicitly disabled.
     let extra = out
         .iter()
-        .filter(|c| !c.force_cpu && !out.iter().any(|s| s.force_cpu && s.path == c.path))
+        .filter(|c| c.kind != "Core ML" && !c.force_cpu && !out.iter().any(|s| s.force_cpu && s.path == c.path))
         .map(|c| Candidate {
             path: c.path.clone(),
             kind: "CPU",
@@ -270,7 +305,15 @@ pub fn configure(c: &mut Command, candidate: &Candidate) {
         }
     }
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+pub fn configure(c: &mut Command, candidate: &Candidate) {
+    // The Metal build doubles as our CPU fallback. Skip device registration
+    // as well as inference (-ng), including on Macs without an accessible GPU.
+    if candidate.force_cpu {
+        c.env("GGML_METAL_DEVICES", "0");
+    }
+}
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn configure(_: &mut Command, _: &Candidate) {}
 
 // Use fixed messages only. Raw subprocess output can contain local paths or
@@ -462,6 +505,7 @@ pub fn device(log: &str) -> Option<&'static str> {
         }
         for (prefix, tag) in [
             ("metal", "Metal"),
+            ("mtl", "Metal"),
             ("vulkan", "Vulkan"),
             ("cuda", "CUDA"),
             ("rocm", "ROCm"),
@@ -499,11 +543,28 @@ pub fn description(list: &[Candidate]) -> Vec<&'static str> {
 mod tests {
     use super::*;
     #[test]
+    fn apple_encoder_pairing_and_proof() {
+        for (file, expected) in [
+            ("ggml-tiny-q5_1.bin", "ggml-tiny-encoder.mlmodelc"),
+            ("ggml-tiny.en.bin", "ggml-tiny.en-encoder.mlmodelc"),
+            ("ggml-large-v3-q8_0.bin", "ggml-large-v3-encoder.mlmodelc"),
+        ] {
+            assert_eq!(encoder_path(Path::new(file)), Some(PathBuf::from(expected)));
+        }
+        let log = "whisper_backend_init_gpu: using MTL0 backend\nCore ML model loaded\n";
+        assert!(!coreml_verified(log));
+        let done = format!("{log}hex_helper: Core ML encoder completed");
+        assert!(coreml_verified(&done));
+        assert!(!coreml_verified(&done.replace("MTL0", "CUDA0")));
+        assert!(!coreml_verified(&(done + "Core ML prediction failed")));
+    }
+    #[test]
     fn selected_backend_only() {
         for (name, expected) in [
             ("CUDA0", "CUDA"),
             ("Vulkan0", "Vulkan"),
             ("Metal", "Metal"),
+            ("MTL0", "Metal"),
             ("ROCm0", "ROCm"),
             ("SYCL1", "SYCL"),
         ] {

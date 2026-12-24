@@ -1,0 +1,133 @@
+name: Verify Mac installer
+on:
+  push:
+    branches: [mac-0.12.15]
+    paths: ['install-mac.sh', '.github/workflows/test-mac-install.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the public installer
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/install-mac.sh"
+          curl -fsSL --retry 4 --retry-all-errors "$url" -o "$RUNNER_TEMP/installer.sh"
+          cmp install-mac.sh "$RUNNER_TEMP/installer.sh"
+          /bin/bash -n "$RUNNER_TEMP/installer.sh"
+      - name: Install from the public release in a temporary profile
+        env:
+          HEX_HELPER_NO_LAUNCH: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/Hex Test Örnek"
+          mkdir -p "$HOME"
+          app="$HOME/Applications/Hex Helper.app"
+          exe="$app/Contents/MacOS/hex-helper"
+          cat "$RUNNER_TEMP/installer.sh" | /bin/bash
+          bash hex-helper/macos/verify-app.sh "$app" 0.12.15
+          "$exe" mac-window >/dev/null
+          trap '"$exe" shutdown >/dev/null || true' EXIT
+          "$exe" status | python3 -c 'import json,sys; assert json.load(sys.stdin)["version"]=="0.12.15"'
+          "$app/Contents/MacOS/HexHelper" --smoke-test
+      - name: Check that repeat installation keeps the verified app
+        env:
+          HEX_HELPER_NO_LAUNCH: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/Hex Test Örnek"
+          cat "$RUNNER_TEMP/installer.sh" | /bin/bash | tee "$RUNNER_TEMP/result.txt"
+          grep -F 'already installed' "$RUNNER_TEMP/result.txt"
+          test -z "$(find "$HOME/Applications" -name 'Hex Helper Backup*' -print)"
+      - name: Upgrade the 0.12.6 Mac release without removing user data or unrelated apps
+        env:
+          HEX_HELPER_NO_LAUNCH: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/Hex Upgrade Örnek"
+          base="$HOME/Applications"
+          prefs="$HOME/Library/Application Support/jarvis/hex-helper"
+          legacy="$RUNNER_TEMP/old-release"
+          mkdir -p "$base" "$prefs/models" "$HOME/Hex-Notlar" "$legacy"
+          cd "$legacy"
+          curl -fsSL --retry 4 --retry-all-errors --max-time 180 \
+            https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.6/Hex-Helper-macOS-AppleSilicon.zip -o old.zip
+          echo 'c06de797574117901cfeb5cdfc63109e5e3a9add94e4c5a1dfea43b963969554  old.zip' | shasum -a 256 -c -
+          ditto -x -k old.zip "$legacy"
+          old="$legacy/Hex Helper.app"
+          test "$(plutil -extract CFBundleShortVersionString raw "$old/Contents/Info.plist")" = 0.12.6
+          test "$(plutil -extract CFBundleIdentifier raw "$old/Contents/Info.plist")" = com.tihulu.hex-helper
+          dest="$base/Hex Helper.app"
+          versioned="$base/Hex Helper 0.12.6.app"
+          backup="$base/Hex Helper Backup 20261224-020304-123.app"
+          other="$base/Hex Helper 0.12.7.app"
+          link="$base/Hex Helper 0.12.8.app"
+          for fixture in "$dest" "$versioned" "$backup" "$other"; do
+            ditto "$old" "$fixture"
+          done
+          plutil -replace CFBundleIdentifier -string org.example.unrelated "$other/Contents/Info.plist"
+          ln -s "$old" "$link"
+          printf 'settings\n' > "$prefs/test-settings"
+          printf 'model\n' > "$prefs/models/test-model.bin"
+          printf 'journal\n' > "$HOME/Hex-Notlar/Örnek kayıt.txt"
+          shasum -a 256 "$other/Contents/Info.plist" "$old/Contents/MacOS/hex-helper" \
+            "$prefs/test-settings" "$prefs/models/test-model.bin" "$HOME/Hex-Notlar/Örnek kayıt.txt" > preserved.sha256
+          cat "$RUNNER_TEMP/installer.sh" | /bin/bash
+          bash "$GITHUB_WORKSPACE/hex-helper/macos/verify-app.sh" "$dest" 0.12.15
+          [[ ! -e "$versioned" && ! -L "$versioned" ]]
+          [[ ! -e "$backup" && ! -L "$backup" ]]
+          test -z "$(find "$base" -maxdepth 1 -name 'Hex Helper Backup*.app' -print)"
+          echo 'Verified replacement of 0.12.6 and removal of the versioned app and timestamped backup.'
+          test -L "$link"
+          test "$(readlink "$link")" = "$old"
+          shasum -a 256 -c preserved.sha256
+          echo 'Verified preservation of unrelated app, symlink, linked app, settings, model and journal.'
+
+      - name: Upgrade 0.12.14 and verify local files and a preconfigured external model library
+        env:
+          HEX_HELPER_NO_LAUNCH: '1'
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/Hex GGUF Upgrade"
+          base="$HOME/Applications"
+          models="$HOME/Library/Application Support/jarvis/hex-helper/text-models"
+          mkdir -p "$base" "$models"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 4 --retry-all-errors --max-time 240 \
+            https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.14-macos/Hex-Helper-0.12.14-arm64.dmg -o previous.dmg
+          echo '7b4b4a932e8ffb8d03844099d2c3787ea7e7a0b3bb46ebf52e8fa99577355ee6  previous.dmg' | shasum -a 256 -c -
+          mount="$RUNNER_TEMP/prev-mount"
+          mkdir "$mount"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" previous.dmg >/dev/null
+          trap 'hdiutil detach "$mount" >/dev/null' EXIT
+          dest="$base/Hex Helper.app"
+          ditto "$mount/Hex Helper.app" "$dest"
+          hdiutil detach "$mount" >/dev/null
+          trap - EXIT
+          test "$("$dest/Contents/MacOS/hex-helper" --version)" = 0.12.14
+          test -x "$dest/Contents/Helpers/llama-server"
+          fixture="$models/67d1659bfe71b89d-Qwen3VL-8B-Instruct-Q4_K_M.gguf"
+          printf 'GGUF fixture for the installer test' > "$fixture"
+          speech="$HOME/Library/Application Support/jarvis/hex-helper/models"
+          mkdir -p "$speech"
+          printf 'Whisper model fixture for the installer test' > "$speech/ggml-medium.bin"
+          library="$RUNNER_TEMP/External SSD Örnek"
+          config="${models%/*}/model-storage.json"
+          mkdir -p "$library/models"
+          printf '0123456789abcdef0123456789abcdef' > "$library/.hex-helper-models"
+          cp "$dest/Contents/Resources/models/ggml-tiny-q5_1.bin" "$library/models/ggml-existing.bin"
+          python3 -c 'import json, pathlib, sys; p=pathlib.Path(sys.argv[1]).resolve(); print(json.dumps(dict(path=str(p), id=(p/".hex-helper-models").read_text())))' "$library" > "$config"
+          shasum -a 256 "$fixture" "$speech/ggml-medium.bin" "$config" "$library/.hex-helper-models" "$library/models/ggml-existing.bin" > retained.sha256
+          cat "$RUNNER_TEMP/installer.sh" | /bin/bash
+          bash "$GITHUB_WORKSPACE/hex-helper/macos/verify-app.sh" "$dest" 0.12.15
+          shasum -a 256 -c retained.sha256
+          test -z "$(find "$base" -maxdepth 1 -name 'Hex Helper Backup*.app' -print)"
+          "$dest/Contents/MacOS/hex-helper" speech-inventory | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["market"]["storage"]["available"] and any(m["name"]=="ggml-existing.bin" for m in v["models"])'
+          echo 'Verified the upgrade from 0.12.14 and discovery of the external Whisper model.'

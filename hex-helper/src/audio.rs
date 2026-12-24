@@ -408,11 +408,14 @@ impl Job {
         let reader = thread::spawn(move || -> Result<()> {
             loop {
                 let mut block = vec![];
-                for p in &mut pipes {
+                for (index, p) in pipes.iter_mut().enumerate() {
                     let mut buf = Vec::with_capacity(6400);
                     p.take(6400).read_to_end(&mut buf)?;
                     buf.truncate(buf.len() / 2 * 2);
                     if buf.is_empty() && !j.stop.load(SeqCst) && !j.pause.load(SeqCst) {
+                        if j.inputs[index].0 == "mac:system" {
+                            bail!("System audio stopped. Check Screen & System Audio Recording in System Settings → Privacy & Security, then reopen Hex Helper.");
+                        }
                         bail!("Audio input disconnected");
                     }
                     if block.is_empty() {
@@ -447,7 +450,10 @@ impl Job {
             }
         });
         loop {
-            match rx.recv_timeout(Duration::from_secs(8)) {
+            // The first system audio packet may wait for a macOS permission sheet.
+            let initial = self.inputs.iter().any(|(id, _)| id == "mac:system")
+                && self.state.lock().unwrap().elapsed == 0;
+            match rx.recv_timeout(Duration::from_secs(if initial { 90 } else { 8 })) {
                 Ok(pcm) => {
                     self.state.lock().unwrap().lag =
                         pending.fetch_sub(1, SeqCst).saturating_sub(1) / 5;
@@ -486,6 +492,12 @@ impl Engine {
             .as_ref()
             .map(|j| j.snapshot())
             .unwrap_or(json!({"state":"idle"}))
+    }
+    pub fn stop_remote(&self) {
+        let job=self.0.lock().unwrap().clone();
+        if let Some(j)=job.filter(|j|j.owner=="controller"&&!j.done.load(SeqCst)) {
+            let _=j.control("stop","");
+        }
     }
     pub fn control(&self, op: &str, a: &V) -> Result<V> {
         let j = self
@@ -585,7 +597,7 @@ impl Engine {
         let job = Arc::new(Job {
             id: writer.id.clone(),
             cfg,
-            owner: if a.yes("ui") { "ui" } else { "cli" }.into(),
+            owner: if a.yes("controller") { "controller" } else if a.yes("ui") { "ui" } else { "cli" }.into(),
             inputs,
             file,
             seconds,

@@ -63,17 +63,19 @@ def check(home, env, connection):
         remote.on("pageerror", lambda e: errors.append(str(e)))
         remote.set_default_timeout(6500)
         remote.goto(private)
-        remote.wait_for_selector("#workspace")
+        remote.wait_for_selector("#creator[open]")
+        assert remote.evaluate("document.getElementById('creator').scrollWidth <= innerWidth")
         assert "#" not in remote.url
-        assert remote.locator("#model").input_value() == "offline"
-        remote.fill("#script", "Record the sample. Measure the echo. Compare the results.")
-        remote.select_option("#output", "slides")
+        assert remote.locator("#makeProvider").input_value() == "offline"
+        remote.fill("#docSource", "Record the sample. Measure the echo. Compare the results.")
+        remote.select_option("#makeIntent", "slides")
         remote.route("**/api/production", lambda route: route.abort("internetdisconnected"), times=1)
-        remote.click("#generate")
-        remote.wait_for_selector("#actions")
-        assert remote.locator("#auto").is_disabled()
+        remote.click("#createDoc")
+        remote.wait_for_selector(".deckViewer")
+        assert not remote.locator("#reviewDock").is_visible()
+        remote.click("#saveTab")
         with remote.expect_download() as request:
-            remote.click("#download")
+            remote.click(".exports button.primary")
         with zipfile.ZipFile(request.value.path()) as archive:
             assert archive.testzip() is None
             assert "ppt/slides/slide2.xml" in archive.namelist()

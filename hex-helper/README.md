@@ -1,8 +1,30 @@
-# Hex Helper 0.12.6 · Rust
+# Hex Helper 0.12.15 · Rust
 
 A Rust desktop and command-line companion for [Hex](https://anoma.ly/hex/linux), maintained in the Hex-Helper repository. Use it as an application, a headless transcription engine, or a read-only MCP server. It does not change the Jarvis assistant, Hex settings, your desktop shortcuts, or OpenCode configuration.
 
 **Assistant → Actions** turns selected speech into a PowerPoint deck, Word report or interactive HTML lesson. Choose **Connect OpenAI** on the main screen for ChatGPT sign-in or an API key. Try it without a microphone or account by choosing **Create → Try example → Offline → Generate draft**. Open **Slides** to present or **Save** for PowerPoint and Word.
+
+## Store models on an external drive
+
+1. Connect the drive and open **AI Market → Storage** on the host computer. Click **Choose folder**, select a dedicated model folder, then **Use this folder**. You can also paste an existing absolute path. Choose a folder you trust. Its location is saved on this computer.
+2. Open **Local models** to select a Whisper model marked **Selected folder**. Use **Find models → Use in place** for GGUF. The app scans the chosen folder and its subfolders and keeps other installed models available. Read-only folders support discovery.
+3. New AI Market downloads and their temporary weight files use the selected disk. **Copy local models** copies single-file Whisper and GGUF downloads from the app's original folders in the background. Hex Helper checks the copy with SHA-256, skips identical files and stops on a conflicting filename. Cancel keeps completed copies and leaves originals untouched. Select the external copy before using it. Existing sessions keep their own model.
+
+| Folder inside the selected library | Contents |
+| --- | --- |
+| `models/` | Whisper GGML speech models. Keep any matching Core ML encoder beside its weights. |
+| `text-models/` | Single-file GGUF chat models |
+| `translation-pairs/` | Extracted Argos packages, one folder per language pair |
+| `translator-models/` | NLLB in `nllb-600m/` and MADLAD in `madlad400-3b-mt/` |
+| `faster-whisper-models/large-v3-turbo/` | Existing CTranslate2 Turbo weights for the local Faster-Whisper CUDA runtime on Linux or Windows |
+
+Stop sessions using the drive, finish transfers and stop any managed server using it before ejecting. A small hidden `.hex-helper-models` file identifies a writable folder. Keep it in place. If the drive is missing or the marker changes, downloads stop. Reconnect it and select **Refresh**. If the mount point changed, choose the new folder. **Restore default** sends future downloads back to this computer and leaves both sets of files intact. If a folder was first selected while read-only, restore the default and select the writable folder again.
+
+The journal, credentials, settings, bundled models and executable runtimes stay on the computer. The copy button excludes translation packages, Core ML encoders, third-party caches and app bundles. For recording exports, choose the destination separately in the export dialog.
+
+## Apple Silicon
+
+See the [macOS guide](macos/README.md) for native builds, the Core ML encoder, Metal, and PyTorch MPS verification. Start with **Local Whisper** and the bundled Tiny model. To switch to Medium, Large v3 or Turbo, use [Search Whisper in AI Market](macos/README.md#search-for-a-whisper-model).
 
 ## Check a caption model before opening a video
 
@@ -28,27 +50,57 @@ In **Source → Research and add online sources**, choose Wikipedia, Crossref, O
 
 A failed provider is reported once per run in the automatic planner. After an OpenAI search failure the planner keeps the other providers active without repeating the failed paid operation. A draft can hold up to 16 selected sources. Some results may be abstracts or excerpts. Check each link and confirm that it supports the claim.
 
-## Run a web studio on a trusted LAN
+## Run Hex Helper on a trusted LAN
 
-The server is off by default. In **LAN · OpenCode & MCP → Local network**, choose the computer's private IPv4 address, an unused port, and either offline extraction or one running local model. Select **Start server** and copy the private link to the other device. A loopback address works only on the host. The remote browser can submit text for summary, reports, interactive pages and slides, revise a draft with the host model, and download the result. The desktop journal, microphone, credentials and file browser stay outside this interface.
+### Phone access
 
-The listener uses unencrypted HTTP. Everyone with the link can submit jobs while it is active. Use a trusted network, avoid sensitive inputs and disable port forwarding. Stopping the server revokes the link. A new start generates a new link. The server stays active when the desktop window closes. Stop it before upgrading.
+Save your work, stop any old server and quit the old engine before upgrading. Reopen Hex Helper. In **Connections → Local network**, select the host computer’s Wi-Fi or Ethernet IPv4, its Tailscale IPv4 or both. Check the addresses on the computer. The server binds to the selected addresses only. Stop and start again to change mode.
+
+#### Full control over HTTPS
+
+1. Choose **Full control · HTTPS** and select **Start server**. Use only a device you control. The paired browser can use connected accounts, incur provider charges, record host audio, read and delete history, access files, install models and change settings.
+2. Expand **Show private link and QR**. Scan from the phone within ten minutes. Keep the entire private link including the fragment. Verify the SHA-256 certificate fingerprint against the computer before proceeding with a temporary certificate. If the browser cannot verify the certificate, use a certificate trusted by that device.
+3. Compare the eight characters on both devices. Choose **Approve device** on the computer within three minutes. Stop immediately for an unexpected request. Each invitation is single-use, with one approved client address per server session. Reloading the same tab reuses its session. Switching networks may require a new pairing.
+4. Use the sidebar for Record, Library, Studio, Research, AI Market, Connections, Settings, Import, Meeting, Queue and Translate. Recording and audio input choices use the computer. A meeting camera preview uses the browser device with its permission. Host media paths use the computer’s file browser. Inside Studio, Open uses the device’s picker, and Save offers both the computer and this device. OAuth sign-in may require interaction on the computer.
+5. Press **Disconnect** on the phone or **Stop server** on the computer to revoke access. Closing the browser alone is not a logout. Access expires after eight hours. If controller requests stop for about 18 seconds, remotely started audio capture stops. Keep the browser active while recording. A submitted job may finish after disconnection. Server administration and pairing approvals stay local.
+
+By default, the server uses OpenSSL to create a fresh self-signed certificate in memory. To use your own trusted certificate, set HEX_HELPER_TLS_CERT and HEX_HELPER_TLS_KEY to the PEM certificate chain and matching private key paths before starting the engine. The certificate should cover the selected IP addresses. Never forward this port to the public internet.
+
+For command-line setup, substitute the actual computer addresses and compare the code before approving.
+
+```bash
+hex-helper serve --full-control --address 192.168.1.23 --also 100.85.2.3 --port 8765
+hex-helper serve --status
+# Replace CODE with the matching 8-character code shown on both devices.
+hex-helper serve --approve CODE
+hex-helper serve --stop
+```
+
+#### Studio only over HTTP
+
+This default mode runs the Creation studio editor with no host journal, account or microphone access. Choose offline extraction or enable one local text model. Start the server and scan **Show private link and QR**. Open text, PPTX, Hex Helper HTML or JSON from your device. Downloads go to the browser. Save a JSON copy to continue later. HTTP is unencrypted, so use a trusted network and keep the link private.
+
+**If the phone cannot connect**, use **Refresh** on the desktop. No page requests means the browser has not reached that address with an accepted request. Check the current IP, guest Wi-Fi or client isolation, inbound TCP access on the chosen port and the phone’s local network permission. On Tailscale check both devices are online, the destination accepts incoming connections, and the tailnet policy permits this port. A page request without a verified request means you should reopen the current private link. A verified request means the server accepted the session key. Model selection is separate from connectivity.
+
+The server is off by default. Anyone who can reach the HTTP studio with the private link can submit document jobs. Closing the desktop window does not stop the listener. Stop the server to revoke both links.
 
 ```bash
 hex-helper serve --port 8765
+# Example only. Substitute the host's actual addresses.
+hex-helper serve --address 192.168.1.23 --also 100.85.2.3 --port 8765
 hex-helper serve --status
 hex-helper serve --stop
 ```
 
-For a local model, add `--model "your-model-id" --model-port 1234` to the start command. Use `--address` to choose a specific private IPv4 interface. This option connects only to a model server on the host's loopback address. No API key is sent to that model.
+Run one start command at a time. For Tailscale alone use its IPv4 as the first address. For a local model add --model "your-model-id" --model-port 1234. The host connects to a local model service on loopback without sending an API key.
 
 ## Find models and repair translation
 
 In Studio, open the review options and choose **Preview text for review** to check the script, selected references and project text before sending. Masking is optional and cannot identify every name or private number. Keep the JSON project if you plan to continue editing. PowerPoint imports group split pages from 0.12.0 exports and flatten diagrams. HTML charts without full source evidence reopen as illustrative examples.
 
-Open **AI Market → Find models**. Scan standard model folders or enter a folder, then select **Use in place** for a trusted single-file GGUF. Direct loading needs `llama-server` on PATH. **Scan local servers** lists running Jan, LM Studio and Ollama text models. The selected model is available in Assistant and Create.
+Open **AI Market → Find models**. Scan standard model folders or enter a folder, then select **Use in place** for a trusted single-file GGUF. The Apple Silicon app bundles `llama-server` and lists its own downloads on opening this panel. On other builds, direct loading needs `llama-server` on PATH. **Scan local servers** lists running Jan, LM Studio and Ollama text models. The selected model is available in Assistant and Create.
 
-Use **Find online → Search & recommend** for public Hugging Face GGUF files. The size estimate uses free NVIDIA VRAM, available Linux RAM or the manual size limit. Model architecture and actual context memory still affect compatibility. Check the publisher and license. A separate install downloads the selected revision to Hex Helper's text-models directory, checks size, SHA-256 and GGUF header, and leaves existing files in place.
+Use **Find online → Search & recommend** for public Hugging Face GGUF files. On the Apple Silicon app, **Install & use** verifies the download and starts the model for text generation. The size estimate uses unified memory on Apple Silicon, free NVIDIA VRAM, available Linux RAM or the manual size limit. Model architecture and actual context memory still affect compatibility. Check the publisher and license. A separate install downloads the selected revision to Hex Helper's text-models directory, checks size, SHA-256 and GGUF header, and leaves existing files in place.
 
 ### Hardware suggestions and NLLB startup
 
@@ -168,7 +220,7 @@ hex-helper stop
 - The model list reads `~/.config/tihulu-tv-center/ai-settings.json`, including `model_path` and `model_dir`, and the usual `~/.local/share/tihulu-tv-center` and TIHULU model roots. For extra whisper.cpp weights, set `HEX_HELPER_MODELS` to an absolute, trusted directory. Use `TIHULU_ASSET_HOME` for an alternate Media Center home. Assets are read in place. The helper leaves existing models untouched. The prebuilt package supplies a separate multilingual Tiny model as a fallback.
 - For GGML, Auto tries installed accelerator builds, the packaged backend and a standard whisper-cli. A successful decode with the backend selection log establishes the active GPU. CPU mode uses the explicit -ng flag. See [runtime discovery](PORTABLE.md#what-auto-checks).
 - For Faster-Whisper Large v3 Turbo it expects the verified Media Center model, its managed CUDA runtime and a trusted installed Media Center package. If discovery misses the package, set `TIHULU_MEDIA_PACKAGE` to the absolute folder containing both `tv_center` and `textcenter` and restart the engine. This option starts Media Center's existing Python worker locally with offline model loading. It keeps the model warm for a session. The standalone whisper.cpp backend works without Python.
-- The subtitle engine and the text generation provider are independent. GPU offloading for the managed llama.cpp model needs a GPU build of `llama-server`. A separate Jan, Ollama or LM Studio server controls its own hardware use.
+- The subtitle engine and the text generation provider are independent. The Apple Silicon app includes the Metal build of `llama-server`. Other systems need a compatible GPU build for offloading. A separate Jan, Ollama or LM Studio server controls its own hardware use.
 
 ## Optional Firefox and Brave add-ons
 
@@ -178,7 +230,7 @@ Run `hex-helper browsers` to print the installed paths. On a standard Linux inst
 
 For a profile under `~/.var/app/com.brave.Browser/`, use the Flatpak build. The installer detects that directory and places the add-on in Brave's data folder. It works through a running Hex Helper engine. There is no native messaging host inside the Flatpak and no need to change its sandbox permissions.
 
-1. Save your work and stop any running caption sessions. Install 0.12.6 and open Hex Helper. Alternatively run `~/.local/bin/hex-helper browser-repair` to prepare the files and start the engine without opening the desktop window.
+1. Save your work and stop any running caption sessions. Install 0.12.15 and open Hex Helper. Alternatively run `~/.local/bin/hex-helper browser-repair` to prepare the files and start the engine without opening the desktop window.
 2. Open `brave://extensions`. Reload the existing unpacked extension first if you already have one. It can switch to **Connected · Desktop link** when the native host is missing.
 3. For the dedicated build use **Developer mode → Load unpacked**. In the file chooser press **Ctrl+L** and enter `~/.var/app/com.brave.Browser/data/hex-helper/brave`. The two builds share an extension ID. If Brave reports a duplicate, save any unsaved captions and remove the previous unpacked copy first. Removing it may reset the panel preferences. Allow access to `http://127.0.0.1/*` for the local connection.
 4. Refresh the video tab. The panel should show **Connected · Flatpak** as soon as the engine responds. **OFF** refers to caption playback. Press **Start captions**. If Hex Helper was closed, reopen it and press **Retry connection**.
@@ -221,7 +273,7 @@ Select **Aa Style** in the extension, even while the video is playing. Use **Cin
 **Buffering.** With a 6, 10 or 16 second delay, a short interruption in the source can use the audio and video already buffered. If that reserve runs out, **Refilling buffer** appears while the player builds up about 3.5 seconds of playable material. The last part of the video can play with less. When the source resumes without a playing event, the capture now follows the advancing media clock. Pausing manually still stops both players. After an interruption the actual delay can be shorter than the selected starting delay. For an unstable connection try 10 or 16 seconds. Use **Live** to keep playback in the original player and show captions as they arrive.
 
 1. In Brave open `brave://extensions`, enable Developer mode and choose **Load unpacked**. Select `~/.local/share/jarvis/hex-helper/browser/brave`. In Firefox 142+ open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and select `~/.local/share/jarvis/hex-helper/browser/firefox/manifest.json`. This [temporary Firefox installation](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) lasts until a browser restart. These development builds are unsigned. Reload after upgrades. Sandboxed browsers may be unable to reach a native host.
-2. After an upgrade, reload the add-on in the browser's extension manager and refresh the video page. The panel should show **0.12.6**. Start a video in a regular tab. On YouTube wait for the intended video, then open the Hex Helper toolbar icon. The add-on prefers the visible main player. There is no all-sites permission.
+2. After an upgrade, reload the add-on in the browser's extension manager and refresh the video page. The panel should show **0.12.15**. Start a video in a regular tab. On YouTube wait for the intended video, then open the Hex Helper toolbar icon. The add-on prefers the visible main player. There is no all-sites permission.
 3. **EN / TR** switches the panel and player controls. New installations start in English. Each browser remembers its settings separately from the desktop. **Spoken language → Auto-detect** uses the recognizer's language when available, then estimates it from recognized text. Short utterances can be ambiguous. Select the language manually to guide the recognizer and translator. The 100 selectable inputs reflect Whisper language codes. Actual coverage depends on the loaded speech model.
 4. **Speech engine → Automatic** tries a compatible Media Center model with the **Compute** setting from the popup. **Automatic** can fall back to CPU or retry with Hex. **GPU only** prevents CPU and Hex fallback. **Desktop** inherits your desktop device choice. Select **Media Center** or **Hex CLI** to require one backend. The desktop speech settings are unchanged. The panel checks the native connection before you start.
 5. **Original only** leaves translation off. Select **EN** beside **Target languages** for English only. **EN + TR** selects two languages. You can add up to six of the 32 targets. **Also show the original** includes the source alongside translations. With that option off, an unavailable or pending translation leaves a gap. The add-on excludes the source from both display and Save unless it is itself a target. If automatic detection is uncertain, set **Spoken language** manually.
