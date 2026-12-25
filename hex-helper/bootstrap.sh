@@ -4,8 +4,8 @@
 (
  set -euo pipefail
  umask 077
- revision=1a2ed4486668fd69c61b06460b3319d93025c87e
- manifest_sha=fddad9238c5bdf129130ec17c9284f71c7c11d1f26a6c523cb6c616c652392dc
+ revision=617021fbdb946a8b641a2dadab0ac40e8d5610fb
+ manifest_sha=ffa8a21d3e7653fa6c43154bb5db8a030721bb28c2191cb2cf52ae41f422827f
  repo=Tihulu/Hex-Helper
  # A source archive carries the exact manifest. Prefer that local copy.
  local_root=
@@ -23,7 +23,7 @@ b2fa9b06e81791da597c3a6ceed2e2d1ddf471342b3656cb5966cdd7570e60de  hex-helper/.gi
 22ec20ed3ee1e6880520aa08ca14d49095dbd4be61bb193104d65609e45ed149  hex-helper/Cargo.toml
 1e5370b48dbbb88d6ee78e5c639dd36291d1e24f0b891a6582c687b826deb9fe  hex-helper/INSTALL.md
 26c89e0719bf9054a5abb52606f973b8d6c74a1ce9d97d6ac373eaffe3e5dfd6  hex-helper/PORTABLE.md
-6cff05e0a20f60e524e02006634bdb24e69a61c6aef85621ef76d9df2b1bbebe  hex-helper/README.md
+65c5474872516c2a4ff33966fc071219e976743c743a0a63376a8b953bb32c40  hex-helper/README.md
 b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d  hex-helper/WHISPER-LICENSE
 e5682391b820bfcb740423cf7edcbefcc4e7981ba97b4b0f3a5341f7b597fb27  hex-helper/build-portable.ps1
 5d8b49f2c287fac07cbd55fc06315698bb1fcd50e47963e238b4454de18577c0  hex-helper/build-portable.sh
@@ -47,7 +47,7 @@ ced97432e267cc648d1f82f569fca274e23197fd5ea922fa8b186d3c7c95e024  hex-helper/ins
 b3329e3eba982af96947434e27434a868cea9836e4c69f7feded950800e16f8e  hex-helper/macos/Build.command
 3ef11fca7b5aedf3ff12b7fa81547e69a353483f6c526d6fc6028ae661e7297f  hex-helper/macos/HexHelper.swift
 01bb51b0e3f15217adb402e474ed9c3ada51636195d25e5208027e4c80df5942  hex-helper/macos/Info.plist
-632780e3149958440e55cf0d513967889b99a18531ac75535d62752b467b8c3b  hex-helper/macos/README.md
+621b55b6bb6d409972a3c09d39e5d306431bea33152ab4fe72f26750213f70cc  hex-helper/macos/README.md
 1b96daab407592f31e84b71c3464086531c47b82f41f4bca8bddd0c4c9aa4c7d  hex-helper/macos/SystemAudio.swift
 b8320a0f3afaf3f19edabf7a1d23d78f27ec14f7ae54097b86a68d0adf9b2b08  hex-helper/macos/bootstrap.sh
 72c8c3411cbd976b5f6a43d51ddc0b8e290c3b2b3c1ccae524859dd3c5b85dd8  hex-helper/macos/build-app.sh
