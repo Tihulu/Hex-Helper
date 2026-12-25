@@ -6,18 +6,27 @@ A Rust desktop and command-line companion for [Hex](https://anoma.ly/hex/linux),
 
 ## Save outputs to an external drive
 
-In the desktop app, choose **AI Market → Storage → Outputs → Choose folder**. Select an existing writable folder on your SSD or USB drive and click **Use this folder**. The **External output folder** shortcut in the recording settings opens the same controls. Use **Fill with model folder** if the two locations should match, then confirm the folder.
+1. On the host computer, connect the drive and create a writable folder outside the app data directory. In **AI Market → Storage → Outputs → Choose folder**, select it and click **Use this folder**. The recording shortcut reads **External output folder** before setup and **Change output folder** afterwards.
+2. Check the path under **Selected folder**. To reuse an available, writable model folder, choose **Fill with model folder** and confirm with **Use this folder**. Both settings work independently.
+3. Save a draft and check the reported file path. In **Create → Save**, the **Destination** field can override the default. The current draft can retain your last choice. Remote studio downloads use the browser's download location.
 
-New transcripts, archived captions, translations, assistant text, saved excerpts, WAV clips and file queue results use the selected folder. When saving a generated report, slide deck, HTML site or project, check **Destination**. Choose a different folder to override the default for that save. CLI `compose` and `start` accept an explicit `--folder` too. Browser downloads from the remote studio still go to the browser.
+| Save operation | Destination |
+| --- | --- |
+| New transcript, archived captions, translation, assistant text or queued file | The selected output folder unless you supply another destination |
+| Report, slide deck, HTML site or editable project | The **Destination** shown when you save |
+| TXT excerpt or WAV clip | The active output folder, even when the transcript was created elsewhere |
+| [Terminal export](#generate-from-the-terminal) | An explicit `--folder` takes priority over **Outputs** |
 
-The change applies to new saves. Finish active recordings and queued jobs before ejecting. Keep the hidden `.hex-helper-outputs` marker on the disk. If the folder becomes unavailable, reconnect the drive and press **Refresh**. If the mount point changed, select the folder again. **Restore default** brings back your previous destination, normally `~/Hex-Notlar`. Existing files stay in place. The history database (including transcript text), settings and credentials remain on the computer.
+**If the drive is missing**, the app blocks writes to that location. Keep the hidden `.hex-helper-outputs` marker. Reconnect the drive and press **Refresh**. Choose the folder again if its mount path changed. **Restore default** restores the previous destination, normally `~/Hex-Notlar`. Finish recordings and queued jobs before ejecting.
 
-**Türkçe** · **AI Market → Depolama → Çıktılar → Klasör seç → Bu klasörü kullan** ile yeni çıktıları harici diske kaydet. Model klasörünü ayrı seçebilirsin. Diski yeniden bağlayınca **Yenile**’ye bas. **Varsayılana dön** önceki kayıt konumunu geri getirir.
+The change applies to new saves. Existing files stay in place. Transcript history, settings and credentials [stay on the computer](#privacy-and-maintenance).
+
+**Türkçe** · **AI Market → Depolama → Çıktılar → Klasör seç → Bu klasörü kullan** ile yeni çıktıları harici diske kaydet. Açık taslağın **Hedef klasör** alanını da kontrol et. Disk bağlantısı kesilirse yeniden bağlayıp **Yenile**'ye bas. [Türkçe kullanım örneği](../README.md#harici-diske-kaydetme)
 
 ## Store models on an external drive
 
-1. Connect the drive and open **AI Market → Storage → Models** on the host computer. Click **Choose folder**, select a dedicated model folder, then **Use this folder**. You can also paste an existing absolute path. Choose a folder you trust. Its location is saved on this computer.
-2. Open **Local models** to select a Whisper model marked **Selected folder**. Use **Find models → Use in place** for GGUF. The app scans the chosen folder and its subfolders and keeps other installed models available. Read-only folders support discovery.
+1. Connect the drive and open **AI Market → Storage → Models** on the host computer. Click **Choose folder**, select a dedicated model folder, then click **Use this folder**. You can also paste an existing absolute path. Choose a folder you trust. Its location is saved on this computer.
+2. Open **Local models** to select a Whisper model marked **Selected folder**. Confirm with **Use selected models**. For GGUF, choose **Find models → On this computer → Use in place**. The app scans the chosen folder and its subfolders and keeps other installed models available. Read-only folders support discovery.
 3. New AI Market downloads and their temporary weight files use the selected disk. **Copy local models** copies single-file Whisper and GGUF downloads from the app's original folders in the background. Hex Helper checks the copy with SHA-256, skips identical files and stops on a conflicting filename. Cancel keeps completed copies and leaves originals untouched. Select the external copy before using it. Existing sessions keep their own model.
 
 | Folder inside the selected library | Contents |
@@ -200,7 +209,7 @@ Requirements
 1. Open Hex Helper, name the session, choose an input and set the destination. An ordinary local folder is created on first save. For an external disk, select an existing folder in [Outputs](#save-outputs-to-an-external-drive). You can type an absolute path or a path beginning with `~/`. The default is `~/Hex-Notlar`. English is the default for new installations. The globe button switches between English and Turkish. The desktop saves the interface, live assistant target and document language independently.
 2. Choose plain text, Markdown or SRT and press **Start recording**. Use **Focus** for larger captions, the downward arrow to enable or disable auto-scroll, and the flag to mark a moment. The flag uses the latest visible speech as a label. A bookmark time is relative to captured audio. It can precede a delayed transcription in arrival order. Pause releases the microphone. Resume starts a fresh stream in the same journal, excluding the gap.
 3. Switch applications freely. Only the explicit copy button writes to the clipboard. The waveform shows recent input peak levels during recording. While idle it is decorative. Provisional text may change. Final segments append to disk immediately. Press **Stop & save** to drain pending audio. If all windows disconnect for about 15 seconds, a GUI-started recording stops automatically. Minimize to keep working.
-4. Use **History** to find notes by title or content. **Export** creates a fresh TXT, Markdown, SRT or JSON copy. No existing note is overwritten. SRT stores speech cues only. Marks remain in the journal and other exports. For existing audio/video, choose **Transcribe file**. Use TXT or Markdown for file imports. SRT export is available for timestamped recordings and saved browser sessions.
+4. Use **History** to find notes by title or content. **Export** creates a fresh TXT, Markdown, SRT or JSON copy. No existing note is overwritten. SRT stores speech cues only. Marks remain in the journal and other exports. For existing audio/video, choose **Transcribe file**. Use TXT or Markdown for file imports. Choose JSON for a timestamped transcript, or SRT when available. To use it in [Voice Map](https://github.com/Tihulu/voice-map#transcript-and-hex-helper), select the matching track and choose **Transcript → Import Hex JSON, SRT or VTT**.
 
 Automatic mode uses the [Hex local streaming API](https://github.com/anomalyco/hex/blob/dev/docs/streams.md) with the model and language already loaded in Hex. Models without partials show finalized segments at pauses. Select a specific speech language or installed model ID to use the [CLI](https://github.com/anomalyco/hex/blob/dev/docs/cli.md) instead. CLI fallback continuously captures while processing short clips, 1–12 seconds plus inference time. Words crossing a hard clip boundary can be less accurate. No automatic model downloads. If a running stream fails, the session reports the error and retains finalized entries. Unfinalized audio can be lost. An input queue of 120 seconds bounds the backlog. Keep the computer awake for continuous recording.
 
@@ -325,7 +334,7 @@ These shortcuts are inactive while editing a field or using a dialog. Open **Sho
 
 **Last moments** lets you preview, copy or save the last 30, 60, 120 or 300 seconds as a separate TXT file. The preview uses the time when you opened the dialog. It includes whole finalized segments that overlap the interval, so a sentence may start before the cutoff. Open the dialog again to include newer lines. You can also use this feature on a completed microphone session.
 
-For audio, choose **Audio buffer** before recording. It is off by default and resets after each start. The buffer keeps the last 30, 60, 120 or 300 seconds of captured 16 kHz mono sound in memory. Pause gaps do not count. Use **Save WAV** while recording or paused. The WAV ends at the click and includes only the sound available then. Both WAV and TXT copies go next to the original transcript. When the session ends, the engine releases the buffer. A finished transcript cannot recover unsaved audio.
+For audio, choose **Audio buffer** before recording. It is off by default and resets after each start. The buffer keeps the last 30, 60, 120 or 300 seconds of captured 16 kHz mono sound in memory. Pause gaps do not count. Use **Save WAV** while recording or paused. The WAV ends at the click and includes only the sound available then. WAV and TXT copies use the [active output folder](#save-outputs-to-an-external-drive). Without an override, copies normally go beside the transcript. After you restore the default, excerpts from a previously selected drive use the local destination. When the session ends, the engine releases the buffer. A finished transcript cannot recover unsaved audio.
 
 ## Create a brief, report or presentation
 
@@ -392,7 +401,15 @@ hex-helper connections
 hex-helper compose --input notes.md --provider chatgpt --profile PROFILE_ID --model MODEL_ID --allow-cloud --format report
 ```
 
-For OAuth, connect in the studio first. Use `connections` to see ChatGPT profile IDs. Use `--project` for Google Cloud. For manual API keys use the environment variable `HEX_HELPER_MODEL_KEY` in the invoking process. Never put secrets in command arguments. External generation requires `--allow-cloud`. Use `--mask` for pattern replacement. Review the source file first. The CLI writes to the selected folder, the recording's directory for a journal ID, or the current directory for text inputs. Run `hex-helper compose --help` for all options.
+For OAuth, connect in the studio first. Use `connections` to see ChatGPT profile IDs. Use `--project` for Google Cloud. For manual API keys use the environment variable `HEX_HELPER_MODEL_KEY` in the invoking process. Never put secrets in command arguments. External generation requires `--allow-cloud`. Use `--mask` for pattern replacement. Review the source file first. Run `hex-helper compose --help` for all options.
+
+For a single export, add `--folder` to the command. Quote paths containing spaces. This example writes a report and a slide deck to an existing folder on a mounted drive.
+
+```sh
+hex-helper compose --input notes.txt --format report --format slides --folder "/Volumes/My SSD/Hex Outputs"
+```
+
+On Linux substitute the actual mount path, such as `"/media/$USER/My SSD/Hex Outputs"`. Without `--folder`, an active **Outputs** selection takes priority. Otherwise `--input` uses the working directory and `--id` normally uses the recording's directory. If that directory is on a previously deselected output drive, the app uses the local destination.
 
 ## Local assistant and history search
 
@@ -460,10 +477,10 @@ All offsets and time fields in speech entries are milliseconds except the sequen
 ## Privacy and maintenance
 
 - Obtain the necessary permission before recording other people. Check the selected input. Hardware and virtual inputs may carry other audio. System or mixed capture includes all audio routed to the chosen output. Desktop and browser capture can run independently. Stop both when finished.
-- The journal and settings live in `$XDG_DATA_HOME/jarvis/hex-helper`, by default `~/.local/share/jarvis/hex-helper`. Plaintext is stored with user-only permissions on filesystems that honor POSIX modes. Files exported to synced folders may be uploaded by other software. **Remove from history** drops the journal entry and MCP visibility, leaving independent files in place. It is not secure erasure.
-- Persistent audio clips require an enabled buffer and an explicit save. The optional buffer uses ordinary process memory and may be subject to OS swap. CLI transcription uses temporary WAV files under `/dev/shm`, removed on normal completion. Hex retains its own settings. Abnormal termination can leave temporary files. Exported files and the journal are separate copies.
+- On Linux the journal and settings live in `$XDG_DATA_HOME/jarvis/hex-helper`, by default `~/.local/share/jarvis/hex-helper`. On macOS they live in `~/Library/Application Support/jarvis/hex-helper`. Plaintext is stored with user-only permissions on filesystems that honor POSIX modes. Files exported to synced folders may be uploaded by other software. **Remove from history** drops the journal entry and MCP visibility, leaving independent files in place. It is not secure erasure.
+- Persistent audio clips require an enabled buffer and an explicit save. The optional buffer uses ordinary process memory and may be subject to OS swap. Temporary WAV files use `/dev/shm` on Linux when available and the private runtime directory otherwise. Normal completion removes them. Hex retains its own settings. Abnormal termination can leave temporary files. Exported files and the journal are separate copies.
 - The live assistant and journal search model calls use numeric loopback only. Studio cloud generation uses fixed HTTPS destinations for the selected provider. It sends the reviewed text, title, instructions, selected excerpts, generation parameters and any intermediate summaries. The speech engine handles audio separately. Account sign-in and model discovery contact the selected service independently. Treat transcripts and model output as untrusted text. External services and MCP clients may process or store data.
-- The installer keeps versioned application directories and points `current` at the newest. To remove the launchers, quit the engine, remove `~/.local/bin/hex-helper` and `$XDG_DATA_HOME/applications/io.github.Tihulu.HexHelper.desktop` (default data home as above). The application data directory contains the journal, preferences and installed code. Back it up before removing it.
+- The Linux installer keeps versioned application directories and points `current` at the newest. To remove the launchers, quit the engine, remove `~/.local/bin/hex-helper` and `$XDG_DATA_HOME/applications/io.github.Tihulu.HexHelper.desktop` (default data home as above). The application data directory contains the journal, preferences and installed code. Back it up before removing it.
 - To remove browser integration, unload the installed add-ons, quit the engine, remove the managed Flatpak add-on folder `~/.var/app/com.brave.Browser/data/hex-helper/brave` if present, and remove only the Hex Helper manifest `io.github.tihulu.hex_helper.json` in `~/.mozilla/native-messaging-hosts/`, `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/` and `~/.config/chromium/NativeMessagingHosts/` as applicable. Check `hex-helper browser-check` for other registered directories, including browser channels and a custom XDG configuration home.
 - For a model issue check `hex model list`, `hex status --json`, and `hex-helper doctor`. For audio issues check `pactl list short sources` or `wpctl status`. Desktop engine logs are in `hex-helper-run/engine.log`. Do not share token files.
 
@@ -478,7 +495,10 @@ python3 -m unittest discover -s tests -v
 node tests/audio_clock.test.cjs
 node tests/ui.test.cjs
 node tests/browser_link.test.cjs
+node tests/storage.test.cjs
 ```
+
+For the storage tests alone, build the current version with `cargo build --locked` and run `python3 -m unittest discover -s tests -p 'test_*storage.py' -v`. Set `HEX_TEST_BIN` to test a specific binary. The tests use temporary profiles and cover model copies, separate output folders, disconnected drives and per-export overrides.
 
 The browser link test uses Node 20+, a simulated extension port, real loopback requests to an isolated Rust engine and fixtures for the speech model and Flatpak filesystem. It covers the missing-host error, the dedicated Flatpak build, plaintext subtitle delivery, translation events, save, and rejection of unauthorized requests.
 

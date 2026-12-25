@@ -2,9 +2,9 @@
 
 Transcribe a recording, caption a browser tab or follow a meeting live. Search the transcript, translate it, or turn it into a report, slide deck or interactive HTML page. Local speech recognition works without a Hex account.
 
-[Apple Silicon](#apple-silicon) · [Linux](#linux) · [Windows](#windows) · [External drives](#external-output-folder) · [Whisper](#whisper-on-apple-silicon) · [Local models](#local-models) · [Türkçe](#türkçe) · [Releases](https://github.com/Tihulu/Hex-Helper/releases)
+[Apple Silicon](#apple-silicon) · [Linux](#linux) · [Windows](#windows) · [Save to a drive](#external-output-folder) · [Models on a drive](#external-model-storage) · [Whisper](#whisper-on-apple-silicon) · [Local models](#local-models) · [Türkçe](#türkçe) · [Releases](https://github.com/Tihulu/Hex-Helper/releases)
 
-**New in 0.12.16 for Apple Silicon and Linux** · [Save generated files directly to an external drive](#external-output-folder)
+**Apple Silicon and Linux · 0.12.16** · Save new files directly to an SSD or USB drive. You can keep the models on your computer, put them on the same drive or choose a separate drive.
 
 ## Apple Silicon
 
@@ -22,7 +22,7 @@ The [installer](install-mac.sh) verifies the download and the new app before rem
 
 Prefer Finder? [Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.16-macos/Hex-Helper-0.12.16-arm64.dmg) and drag **Hex Helper** into **Applications**. Use the Terminal command for automatic cleanup. This preview is ad-hoc signed and has no Apple notarization.
 
-[Mac guide and source](https://github.com/Tihulu/Hex-Helper/tree/mac-0.12.16) · [Release and SHA-256](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.16-macos) · [Upgrade tests](https://github.com/Tihulu/Hex-Helper/actions/runs/51673520655)
+[Mac guide](hex-helper/macos/README.md) · [Mac source](https://github.com/Tihulu/Hex-Helper/tree/mac-0.12.16) · [Release and SHA-256](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.16-macos) · [Upgrade tests](https://github.com/Tihulu/Hex-Helper/actions/runs/51673520655)
 
 ### Floating captions
 
@@ -70,19 +70,29 @@ Extract the entire ZIP into a folder you own and run `hex-helper.exe`. The inter
 
 ## External output folder
 
-1. Connect the drive. In **AI Market → Storage → Outputs → Choose folder**, select an existing writable folder. Click **Use this folder**. The **External output folder** shortcut in recording settings opens the same controls.
-2. Save your next transcript, translation, report, slide deck or HTML page. The selected folder also applies to archived captions, excerpts, WAV clips and file queue results. You can choose a different destination for a single export.
-3. Finish recordings and queued jobs before ejecting. After reconnecting, click **Refresh**. To use the previous location again, click **Restore default**. Existing files stay in place.
+On Apple Silicon and Linux, connect your drive and create a writable folder such as `Hex Outputs`. In the desktop app open **AI Market → Storage**.
 
-The model and output folders are independent. **Fill with model folder** lets you use the same folder for both. The journal (including transcript text) and settings stay on the computer. [Storage details](hex-helper/README.md#save-outputs-to-an-external-drive) · [Flatpak folder access](hex-helper/PORTABLE.md#external-model-storage)
+| What you want to save | Where to set it |
+| --- | --- |
+| New transcripts, archived captions, translations, reports, slides, HTML pages, saved excerpts, WAV clips and file queue results | **Outputs → Choose folder → Use this folder** |
+| Models only | [Models → Choose folder → Use this folder](#external-model-storage) |
+| Files and models in one writable folder | Set **Models** first. Then choose **Outputs → Fill with model folder → Use this folder**. |
+
+**Check the destination before a long job.** Open **Create → Try example**, select **Offline**, then **Generate draft → Save**. Check **Destination**, click **Save file** and open the path shown next to **Saved**. Changing the destination here leaves the storage setting intact. An open draft can remember its last destination.
+
+Existing files stay where they are. The history database retains transcript text on the computer. Settings and credentials also stay on the computer. Downloads from the remote studio use the browser’s download location.
+
+**If the drive disconnects**, Hex Helper blocks new writes to that folder. Reconnect it and select **Refresh**. If the mount path changed, choose the folder again. **Restore default** brings back the previous local destination. Keep the hidden `.hex-helper-outputs` file in the folder. Finish recordings and queued jobs before ejecting the drive.
+
+[Storage details and CLI options](hex-helper/README.md#save-outputs-to-an-external-drive) · [Flatpak folder access](hex-helper/PORTABLE.md#external-model-storage) · [Mac folder examples](hex-helper/macos/README.md#external-ssd-or-usb-drive)
 
 ## External model storage
 
-Connect your SSD or USB drive. In **AI Market → Storage → Models → Choose folder**, select an existing folder on the drive and click **Use this folder**. Hex Helper finds compatible models there and saves new Whisper, GGUF, Argos, NLLB and MADLAD downloads to that folder.
+1. In **AI Market → Storage → Models**, select **Choose folder** and **Use this folder**. A writable folder can receive new Whisper, GGUF, Argos, NLLB and MADLAD downloads. A read-only folder can supply existing models.
+2. Use **Copy local models** to copy Whisper and GGUF files downloaded by Hex Helper. The app verifies the copies and keeps the originals. [Check which files are included](hex-helper/README.md#store-models-on-an-external-drive).
+3. For Whisper, open **Local models**, choose the entry marked **Selected folder** and click **Use selected models**. For GGUF, open **Find models → On this computer** and select **Use in place** for the copy on the drive.
 
-**Copy local models** copies Whisper and GGUF files downloaded by Hex Helper, verifies the copies and keeps the originals. Select the external copy in AI Market to use it. If the drive disconnects, reconnect it and click **Refresh**. To save future downloads on the computer again, choose **Restore default**. [Folder layout and safe removal](hex-helper/README.md#store-models-on-an-external-drive)
-
-Flatpak users can [grant access to just the selected folder](hex-helper/PORTABLE.md#external-model-storage). Restart Hex Helper after changing permissions.
+Stop sessions, transfers and any model server using the drive before ejecting it. Flatpak users can [grant access to each selected folder](hex-helper/PORTABLE.md#external-model-storage) and restart Hex Helper.
 
 ## Local models
 
@@ -112,6 +122,7 @@ For **Linux 0.12.16 and Windows 0.12.6**, direct GGUF loading requires `llama-se
 | Capture a meeting | Use **Meeting** for separate microphone and computer audio tracks. [Meeting setup](hex-helper/README.md#meeting-captions) |
 | Caption a browser tab | Open Hex Helper once, then [load the Brave or Firefox add-on](hex-helper/PORTABLE.md#browser-add-ons). After updates, reload the add-on and refresh the video tab. |
 | Translate Turkish speech into English | Select **Spoken language → Turkish**, **Target languages → EN** and **Whisper → English** in the add-on. Leave **Also show the original** off for English only. [Caption settings](hex-helper/README.md#turkish-speech-with-english-captions) |
+| Edit audio from a transcript | In **History**, choose a timed session and select **Export → JSON** or **SRT** when available. In [Voice Map](https://github.com/Tihulu/voice-map#transcript-and-hex-helper), select the matching recording and choose **Transcript → Import Hex JSON, SRT or VTT**. |
 | Find a line | Press **Ctrl+F** or **⌘F** in the transcript. Use **Enter** and **Shift+Enter** to move between matches. **Esc** clears the filter. |
 | Create a document | Open **Create** and choose a summary, report, presentation or interactive site. [Creation guide](hex-helper/README.md#create-a-brief-report-or-presentation) |
 | Check performance | Open **AI Market → GPU & runtime → Test GPU**. Use **Live caption check** to [test translation separately](hex-helper/README.md#check-a-caption-model-before-opening-a-video). |
@@ -124,15 +135,25 @@ Local Whisper and the bundled Mac text server can run offline once the models ar
 
 ## Türkçe
 
-**Yeni dosyaları harici diske kaydetmek için** diski bağla. **AI Market → Depolama → Çıktılar → Klasör seç** ile yazılabilir bir klasör seç ve **Bu klasörü kullan** düğmesine bas. Yeni transkriptler, çeviriler, raporlar, sunumlar, HTML sayfaları ve toplu işlem çıktıları buraya kaydedilir. Tek bir dışa aktarımda farklı bir klasör de seçebilirsin.
+### Harici diske kaydetme
 
-**Model klasörünü getir** ile modeller ve çıktılar için aynı klasörü kullanabilirsin. **Varsayılana dön** önceki kayıt konumunu geri getirir. Eski dosyaların yerinde kalır. Geçmiş veritabanı ve ayarlar bilgisayarda tutulur. Diski çıkarmadan önce kayıtları ve dosya işlemlerini bitir. Yeniden bağladıktan sonra **Yenile**’ye bas.
+Apple Silicon Mac ve Linux'ta **AI Market → Depolama** bölümünü aç. Diski bağlayıp yazma iznin olan bir klasör oluştur.
 
-**Harici diskteki modelleri kullanmak için** SSD veya USB diski bağla. **AI Market → Depolama → Modeller → Klasör seç** ile diskte bir klasör seçip **Bu klasörü kullan** düğmesine bas. Hex Helper klasördeki modelleri bulur ve yeni Whisper, GGUF ve çeviri modellerini oraya indirir.
+| Amaç | İzlenecek yol |
+| --- | --- |
+| Yeni transkriptleri, çevirileri, raporları, sunumları, HTML sayfalarını, WAV kesitlerini ve toplu işlem sonuçlarını diske kaydetmek | **Çıktılar → Klasör seç → Bu klasörü kullan** |
+| Modelleri harici diskten çalıştırmak veya yeni modelleri oraya indirmek | **Modeller → Klasör seç → Bu klasörü kullan** |
+| Çıktıları ve modelleri aynı klasörde tutmak | Önce yazılabilir model klasörünü seç. Ardından **Çıktılar → Model klasörünü getir → Bu klasörü kullan** yolunu izle. |
 
-**Yerel modelleri kopyala** ile daha önce indirdiğin Whisper ve GGUF dosyalarını diske kopyalayabilirsin. Hex Helper kopyaları doğrular ve asıllarını korur. AI Market’ten harici diskteki kopyayı seç. Diski yeniden bağladığında **Yenile**’ye bas. **Varsayılana dön** ile sonraki indirmeleri tekrar bilgisayara kaydedebilirsin.
+İlk kayıt öncesinde **Üret → Örnek yükle** ile hedef klasörü deneyebilirsin. **Çevrimdışı** seçeneğiyle **Taslağı oluştur → Kaydet** düğmelerine bas. **Hedef klasör** alanını kontrol edip **Dosyayı kaydet**'e tıkla. Açık taslak son kullandığın klasörü hatırlayabilir.
 
-**Linux’ta Flatpak** kullanıyorsan [seçtiğin klasöre erişim izni ver](hex-helper/PORTABLE.md#external-model-storage) ve uygulamayı yeniden başlat.
+**Yerel modelleri kopyala** ile daha önce indirdiğin Whisper ve GGUF modellerinin doğrulanmış kopyalarını oluşturabilirsin. Asıl dosyalar yerinde kalır. Whisper için **Yerel modeller** bölümünde **Seçili klasör** etiketli modeli seçip **Seçili modelleri kullan**'a bas. GGUF için **Model bul → Bu bilgisayarda → Yerinde kullan** yolunu izle.
+
+Diski çıkarmadan önce kayıtları bitir, indirmeler ve toplu işlemler tamamlanınca diski kullanan model sunucusunu durdur. Disk bağlantısı kesilirse o klasöre kayıt durur. Diski yeniden bağlayıp **Yenile**'ye bas. Klasörün yolu değiştiyse yeniden seç. **Varsayılana dön** önceki kayıt konumunu geri getirir. Eski dosyalar taşınmaz. Geçmişteki transkript metinleri, ayarlar ve hesap bilgileri bilgisayarda kalır.
+
+**Linux'ta Flatpak** kullanıyorsan [seçtiğin her klasöre erişim izni ver](hex-helper/PORTABLE.md#external-model-storage) ve uygulamayı yeniden başlat.
+
+### Kurulum ve Türkçe konuşma tanıma
 
 **M serisi Mac** için [tek satırlık kurulum komutu](#install-or-update-in-one-line) ilk kurulumda ve güncellemede aynıdır. Açık kaydı ve altyazıları bitirip Hex Helper’ı kapat. Kurucu yeni uygulamayı doğruladıktan sonra sana ait eski sürümleri kaldırır. İndirdiğin modeller, ayarların ve kayıtların korunur.
 
@@ -146,7 +167,9 @@ Local Whisper and the bundled Mac text server can run offline once the models ar
 
 **GGUF yaması · Ana model gerekli** uyarısı alırsan **Tam model bul** seçeneğini kullan. `patch-all-5.gguf` gibi bir yama tek başına çalışmaz. Hex Helper yamayı diskte bırakır.
 
-**AI Market → Model bul → Bu bilgisayarda → Yerinde kullan** ile mevcut GGUF dosyanı aç. Yeni bir model için **İnternette ara · Hugging Face → Ara ve öner → Kur ve kullan** yolunu izle. Hex Helper modeli doğrulayıp kendi motoruyla başlatır ve Asistan ile Üret için seçer. Jan veya LM Studio kurman gerekmez.
+**M serisi Mac’te** mevcut GGUF dosyanı **AI Market → Model bul → Bu bilgisayarda → Yerinde kullan** ile aç. Yeni bir model için **İnternette ara · Hugging Face → Ara ve öner → Kur ve kullan** yolunu izle. Hex Helper modeli doğrulayıp kendi motoruyla başlatır ve Asistan ile Üret için seçer. Jan veya LM Studio kurman gerekmez.
+
+**Voice Map ile düzenlemek için** zaman damgalı bir kaydı **Geçmiş** bölümünden seç. **Dışa aktar** menüsünde JSON veya varsa SRT biçimini seç. [Voice Map](https://github.com/Tihulu/voice-map#türkçe) içinde aynı ses dosyasını seçip **Transcript → Import Hex JSON, SRT or VTT** ile altyazıyı aç.
 
 [Mac için Türkçe kılavuz](BASLA.txt) · [Linux kurulumu](#linux) · [Windows kurulumu](#windows)
 
