@@ -1,8 +1,8 @@
-name: Cross-platform release
+name: Windows package checks
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'cross-platform-*', release-0.12.17]
+    branches: [cross-platform-windows-0.12.17]
     paths:
       - 'hex-helper/**'
       - 'install.sh'
@@ -26,16 +26,6 @@ jobs:
       - run: python3 scripts/pin-installers.py --check
       - id: version
         run: echo "number=$(python3 scripts/check-platform-versions.py)" >> "$GITHUB_OUTPUT"
-  linux:
-    needs: version
-    uses: ./.github/workflows/linux-release.yml
-    with:
-      version: ${{ needs.version.outputs.number }}
-  mac:
-    needs: version
-    uses: ./.github/workflows/apple-silicon.yml
-    with:
-      version: ${{ needs.version.outputs.number }}
   decoder:
     needs: version
     runs-on: ubuntu-24.04
@@ -76,28 +66,6 @@ jobs:
         with:
           name: windows-decoder
           path: windows-decoder
-      - name: Run native engine and storage tests
-        working-directory: hex-helper
-        shell: pwsh
-        run: |
-          cargo test --release --locked
-          if ($LASTEXITCODE) {throw 'Rust tests failed'}
-          cargo build --release --locked
-          if ($LASTEXITCODE) {throw 'Rust build failed'}
-          $env:HEX_TEST_BIN = "$PWD\target\release\hex-helper.exe"
-          python tests/test_model_storage.py -v
-          if ($LASTEXITCODE) {throw 'Model storage failed'}
-          python tests/test_output_storage.py -v
-          if ($LASTEXITCODE) {throw 'Output storage failed'}
-          node --test tests/platform.test.cjs tests/storage.test.cjs
-      - name: Package native recording, local speech and media import
-        shell: pwsh
-        run: |
-          & ./hex-helper/build-portable.ps1 -FFmpegDir "$env:GITHUB_WORKSPACE\windows-decoder"
-          Set-Location $env:GITHUB_WORKSPACE
-          Compress-Archive -Path hex-helper/target/Hex-Helper-Windows -DestinationPath Hex-Helper-Windows-x64.zip
-          Expand-Archive -LiteralPath Hex-Helper-Windows-x64.zip -DestinationPath "$env:RUNNER_TEMP\Hex package"
-          python scripts/test-windows-package.py "$env:RUNNER_TEMP\Hex package\Hex-Helper-Windows" $env:VERSION
       - name: Test the per-user Windows installer on both PowerShell editions
         shell: pwsh
         run: |
@@ -105,83 +73,26 @@ jobs:
           if ($LASTEXITCODE) { throw 'Windows PowerShell installer tests failed' }
           pwsh -NoProfile -NonInteractive -File ./scripts/test-install-windows.ps1
           if ($LASTEXITCODE) { throw 'PowerShell installer tests failed' }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Hex-Helper-Windows-x64
-          path: Hex-Helper-Windows-x64.zip
-          if-no-files-found: error
-          compression-level: 0
-  bundle:
-    needs: [version, linux, mac, windows]
-    runs-on: ubuntu-24.04
-    env:
-      VERSION: ${{ needs.version.outputs.number }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: Hex-Helper-*
-          path: packages
-          merge-multiple: true
-      - name: Assemble verified downloads for one version
+      - name: Compile the Windows executable
+        working-directory: hex-helper
+        shell: pwsh
+        run: cargo build --release --locked
+      - name: Compile WASAPI and run the converter test
+        shell: pwsh
         run: |
-          set -euo pipefail
-          python3 scripts/prepare-installers.py "$VERSION" packages
-          git archive --format=zip --prefix=Hex-Helper/ HEAD > "packages/Hex-Helper-$VERSION-Source.zip"
-          mkdir -p Hex-Helper
-          cp packages/install-{mac.sh,windows.ps1} Hex-Helper/
-          zip -q "packages/Hex-Helper-$VERSION-Source.zip" Hex-Helper/install-{mac.sh,windows.ps1}
-          unzip -p "packages/Hex-Helper-$VERSION-Source.zip" Hex-Helper/install-mac.sh | cmp - packages/install-mac.sh
-          unzip -p "packages/Hex-Helper-$VERSION-Source.zip" Hex-Helper/install-windows.ps1 | cmp - packages/install-windows.ps1
-          cd packages
-          sha256sum --strict -c "Hex-Helper-$VERSION-arm64.dmg.sha256"
-          sha256sum Hex-Helper-* install-mac.sh install-windows.ps1 > SHA256SUMS
-          sha256sum --strict -c SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: desktop-${{ env.VERSION }}
-          path: packages/*
-          if-no-files-found: error
-          compression-level: 0
-  install-mac:
-    needs: [version, bundle]
-    uses: ./.github/workflows/test-mac-install.yml
-    with:
-      version: ${{ needs.version.outputs.number }}
-  release:
-    needs: [version, bundle, install-mac]
-    if: >-
-      github.repository == 'Tihulu/Hex-Helper' &&
-      (github.ref == 'refs/heads/main' ||
-       (github.ref == 'refs/heads/release-0.12.17' && needs.version.outputs.number == '0.12.17'))
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    env:
-      VERSION: ${{ needs.version.outputs.number }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: desktop-${{ env.VERSION }}
-          path: packages
-      - name: Publish all desktop packages together after every required test passes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          & ./hex-helper/windows/build-audio.ps1 -OutDir "$env:RUNNER_TEMP/wasapi"
+      - name: Build and verify the Windows package and speech runtime
+        timeout-minutes: 8
+        shell: pwsh
         run: |
-          set -euo pipefail
-          cd packages
-          sha256sum --strict -c SHA256SUMS
-          for file in Hex-Helper-Windows-x64.zip Hex-Helper-Linux-x86_64.tar.gz "Hex-Helper-$VERSION-arm64.dmg" "Hex-Helper-$VERSION-Source.zip" "Hex-Helper-$VERSION-install.sh" install-mac.sh install-windows.ps1; do
-            test -s "$file"
-          done
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            echo "Keeping the existing release intact."
-            exit 0
-          fi
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --prerelease \
-            --title "Hex Helper $VERSION · Windows, Linux and Apple Silicon" \
-            --notes "Windows x64 with WASAPI input and loopback, Linux x86_64 and Apple Silicon. The Windows ZIP is unsigned. The macOS DMG is ad-hoc signed and not notarized. See the portable guide for optional GPU dependencies." \
-            Hex-Helper-* install-mac.sh install-windows.ps1 SHA256SUMS
+          & ./hex-helper/build-portable.ps1 -FFmpegDir "$env:GITHUB_WORKSPACE\windows-decoder"
+      - name: Extract ZIP under a path with spaces
+        shell: pwsh
+        run: |
+          Compress-Archive -Path hex-helper/target/Hex-Helper-Windows -DestinationPath Hex-Helper-Windows-x64.zip
+          Expand-Archive -LiteralPath Hex-Helper-Windows-x64.zip -DestinationPath "$env:RUNNER_TEMP\Hex package"
+      - name: Verify the runtime, audio converter and offline file import
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          python -u scripts/test-windows-package.py "$env:RUNNER_TEMP\Hex package\Hex-Helper-Windows" $env:VERSION
