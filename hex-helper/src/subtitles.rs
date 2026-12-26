@@ -26,7 +26,7 @@ impl Profile {
     fn scan(home: PathBuf, dir: PathBuf) -> Self {
         let rt = home.join(".local/share/tihulu-tv-center/ai-runtime");
         let ready =
-            rt.join(".tihulu-owned-ai-runtime").is_file() && executable(&rt.join("bin/python3"));
+            rt.join(".tihulu-owned-ai-runtime").is_file() && executable(&crate::runtime::interpreter(&rt));
         let root = dir.join("translator-models");
         let n = root.join("nllb-600m");
         let m = root.join("madlad400-3b-mt");
@@ -1118,7 +1118,7 @@ impl Worker {
         Self {legacy_protocol:false,live:false,test:String::new(),stats:V::Null,device:String::new(),active: Some(worker), legacy: None}
     }
     fn start(kind: &str, package: &Path, profile: &Profile, performance: &str) -> Result<Self> {
-        let mut command = Command::new(profile.runtime.join("bin/python3"));
+        let mut command = crate::runtime::media_worker(&profile.runtime, &profile.home, package);
         if profile.home != home() {
             command
                 .env("XDG_CONFIG_HOME", profile.home.join(".config"))
@@ -1128,25 +1128,13 @@ impl Worker {
         if kind == "argos" {
             command.env("ARGOS_PACKAGES_DIR", &profile.argos);
         }
-        command
-            .args([
-                "-u",
-                "-m",
-                "tv_center.translation_worker",
-                &format!("--serve-{kind}"),
-            ])
-            .current_dir(package)
-            .env("HOME", &profile.home)
-            .env("PYTHONPATH", package)
-            .env("ARGOS_DEVICE_TYPE", "cpu")
-            .env("HF_HUB_OFFLINE", "1")
-            .env("TRANSFORMERS_OFFLINE", "1")
-            .env("PYTHONDONTWRITEBYTECODE", "1");
+        command.args(["-m", "tv_center.translation_worker", &format!("--serve-{kind}")])
+            .env("ARGOS_DEVICE_TYPE", "cpu");
         // A Media Center update can change its --serve-* protocol. When the
         // full model is available, speak our own line protocol using the
         // matching interpreter and this profile's files. Keep the legacy
         // entry point for older packages and incompatible inference ABIs.
-        let py = profile.runtime.join("bin/python3");
+        let py = crate::runtime::interpreter(&profile.runtime);
         let direct = if kind == "argos" {
             let pairs = market::pairs_in(vec![profile.argos.clone()]);
             if !pairs.is_empty() {

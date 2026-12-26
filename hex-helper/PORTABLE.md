@@ -1,4 +1,4 @@
-# Hex Helper 0.12.16 · Local speech on Linux, Windows and macOS
+# Hex Helper 0.12.17 · Local speech on Linux, Windows and macOS
 
 Start with **Speech engine → Automatic** and **Compute → Automatic** in the browser. Play a video with speech, select the spoken language or Auto-detect, then press **Start captions**. On the desktop choose **TIHULU Media Center → Auto** for local Whisper. This works independently of a Hex account. Choose **TR** in the extension or the globe in the desktop app for Turkish.
 
@@ -17,15 +17,22 @@ flatpak override --user --filesystem="/media/$USER/My SSD/Hex Outputs" io.github
 
 | Package | Start | Local speech | Desktop recording |
 | --- | --- | --- | --- |
-| Linux x86_64 | Run the .run installer with Bash as your regular user. Open Hex Helper from Applications. | Vulkan and a separate CPU executable. Compatible installed CUDA, HIP or SYCL builds are also candidates. | PulseAudio or PipeWire |
-| Windows x64 preview | Extract the entire ZIP into a folder you own. Run hex-helper.exe there. | Vulkan and CPU. An installed CUDA, HIP or SYCL executable can also be selected. | FFmpeg on PATH with DirectShow audio input |
+| Linux x86_64 | Extract the tar.gz and run `./hex-helper` from its folder, or run `bash install.sh` there to add it to Applications. | Vulkan and a separate CPU executable. Compatible installed CUDA, HIP or SYCL builds are also candidates. | PulseAudio or PipeWire |
+| Windows x64 preview | Extract the entire ZIP into a folder you own. Run hex-helper.exe there. | CPU included. Optional Vulkan, CUDA, HIP or SYCL executable. | Native WASAPI input and playback loopback, plus DirectShow through FFmpeg |
 | macOS 13.3+ preview | Open the installed Hex Helper.app. | Apple Silicon supports Core ML + Metal with Tiny, standard Metal and CPU. See the [Mac guide](macos/README.md). | Bundled FFmpeg and optional ScreenCaptureKit system audio |
 
 Windows uses the default browser. Apple Silicon uses a native window and an optional browser view. The macOS application uses an ad-hoc signature without notarization. The Windows preview is unsigned. Platform policies can prevent an untrusted app from opening. The release workflow compiles and packages the application on native Linux x86_64, Apple Silicon macOS and Windows x64 runners. Native device testing of the GUI, audio permissions, driver behavior and browser connections is still recommended. For a locally compiled version, including Intel Mac source builds, see the build instructions below.
 
 On compatible x86-64 machines, CPU-only mode can use the optimized AVX2 code in the bundled Vulkan executable with GPU processing disabled. The baseline CPU executable remains available if that program cannot run. A slow model may miss speech during live transcription. Try the smaller starter model or a verified GPU backend if the overlay reports that the model is falling behind.
 
-Keep the application running for the desktop link. Video audio comes from the enabled tab and does not require FFmpeg, a microphone, or a system audio loopback device. For protected players, the add-on first tries player subtitles. Optional computer audio in the app or browser requires an OS output monitor. Windows needs a loopback source such as Stereo Mix. The Apple Silicon app can use ScreenCaptureKit or BlackHole. Select the input explicitly. No driver is installed or changed by Hex Helper.
+Keep the application running for the desktop link. Video audio comes from the enabled tab and does not require FFmpeg, a microphone, or a system audio loopback device. For protected players, the add-on first tries player subtitles. Optional computer audio in the app or browser requires an OS output monitor. On Windows, choose a WASAPI playback device for loopback. Older DirectShow-only packages need a loopback source such as Stereo Mix. The Apple Silicon app can use ScreenCaptureKit or BlackHole. Select the input explicitly. No driver is installed or changed by Hex Helper.
+
+### Windows recording and installation
+
+- Use the Windows ZIP and PowerShell installer **from the same release**. In the folder containing both, run `.\install-windows.ps1 -ArchivePath .\Hex-Helper-Windows-x64.zip`. The installer verifies the SHA-256 digest and adds **Hex Helper** to Start. Program files live under `%LOCALAPPDATA%\Programs\Hex Helper\0.12.17`. Keep your data folder at `%LOCALAPPDATA%\jarvis\hex-helper`.
+- For a portable setup, extract the whole ZIP. Keep `runtimes` and `models` next to `hex-helper.exe`. Run `.\hex-helper.exe devices` or use the desktop source selectors. Microphone and system output are separate selections. **Default** follows the current Windows default at the start of each recording. Select a named endpoint to keep using it across sessions.
+- To record the microphone, enable desktop microphone access in Windows Privacy settings. System audio captures apps playing through the selected output. If you switch from speakers to headphones, stop and reselect the output. Close apps using exclusive mode if Windows cannot open it.
+- Under **AI Market → Storage**, use the **Drive** selector to choose a mounted drive. For example, select `D:\Hex Models` and `D:\Hex Outputs`. Re-select the folders on each machine if the drive gets a different letter.
 
 ## Browser add-ons
 
@@ -66,8 +73,8 @@ Place a trusted model in the application's per-user `models` directory, alongsid
 Run builds from the hex-helper folder in a checkout with the repository LICENSE in its parent. Rust 1.88+ with Cargo, CMake and a C++17 toolchain are required. The build downloads pinned [whisper.cpp](https://github.com/ggml-org/whisper.cpp/tree/v1.9.5) source and a [multilingual starter model](https://huggingface.co/ggerganov/whisper.cpp) and verifies their SHA-256 digests. Network access is required at build time. Normal local recognition does not download drivers, executables or models.
 
 - For the native Mac app run `bash macos/Build.command`. For a command-line version on Linux and macOS run `bash build-portable.sh`. Launch the executable from the output directory. Apple builds use the native Metal CLI with embedded shaders. The current release workflow packages the native CLI. The upstream Whisper framework and the small WAV adapter in whisper-framework.c remain available for framework-based builds. An existing Homebrew installation of whisper.cpp can provide whisper-cli as well.
-- For a source installation on Linux run `HEX_HELPER_BUILD_SPEECH=1 bash install.sh`. A plain source installation reuses existing local runtimes and models. The prebuilt .run already contains the speech components.
-- For Windows use a Visual Studio Developer PowerShell with C++ tools. Run `.\build-portable.ps1`. Launch `target\Hex-Helper-Windows\hex-helper.exe`.
+- For a source installation on Linux run `HEX_HELPER_BUILD_SPEECH=1 bash install.sh`. A plain source installation reuses existing local runtimes and models. The portable Linux archive already contains the speech components and an offline user installer.
+- For Windows use a Visual Studio Developer PowerShell with C++ tools. Run `.\build-portable.ps1`. Launch `target\Hex-Helper-Windows\hex-helper.exe`. WASAPI and the CPU speech engine are included. For media imports, provide FFmpeg on PATH or build the offline decoder on Linux with MinGW-w64 using `bash build-windows-ffmpeg.sh windows-decoder`. Copy the output directory to Windows and pass `-FFmpegDir .\windows-decoder` to the PowerShell build. CI performs this step for release ZIPs.
 - For Vulkan source builds install the Vulkan development headers, glslc and SPIRV-Headers before building. CUDA is optional when a suitable toolkit is present. If an accelerator build is skipped, check the compiler output. Linux and Windows builds include a separate CPU runtime.
 - For application-only development use `cargo build --release --locked` and supply an existing speech runtime and model.
 

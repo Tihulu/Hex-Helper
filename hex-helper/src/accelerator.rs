@@ -92,6 +92,40 @@ pub fn unified_bytes() -> Option<u64> {
         .ok()?.trim().parse::<u64>().ok().filter(|n| *n > 0)
 }
 
+#[cfg(windows)]
+pub fn physical_memory() -> Option<(u64, u64)> {
+    // MEMORYSTATUSEX has two DWORDs followed by seven DWORDLONG fields.
+    #[repr(C)]
+    struct Status {
+        size: u32,
+        load: u32,
+        total: u64,
+        available: u64,
+        other: [u64; 5],
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalMemoryStatusEx(status: *mut Status) -> i32;
+    }
+    let mut status = Status {
+        size: std::mem::size_of::<Status>() as u32,
+        load: 0, total: 0, available: 0, other: [0; 5],
+    };
+    // SAFETY: size matches the writable C structure passed to the OS.
+    if unsafe { GlobalMemoryStatusEx(&mut status) } == 0
+        || status.total == 0 || status.available > status.total {
+        return None;
+    }
+    Some((status.total, status.available))
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_memory_reports_physical_bytes() {
+    let (total, available) = physical_memory().expect("Windows physical memory");
+    assert!(total >= 1 << 20 && available <= total);
+}
+
 pub fn candidates() -> Vec<Candidate> {
     let mut out: Vec<Candidate> = vec![];
     let mut add = |p: Option<PathBuf>, kind: &'static str, force_cpu: bool| {

@@ -26,8 +26,13 @@ chmod 700 "$base"
 stage=$(mktemp -d "$base/stage-XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 exe="${HEX_HELPER_BINARY:-}"
+prebuilt=./prebuilt
 if [[ -z "$exe" ]]; then
- if [[ -f ./prebuilt/hex-helper && -f ./prebuilt/checksums ]]; then
+ if [[ -f ./portable.sha256 && -x ./hex-helper ]]; then
+   sha256sum --strict --check --quiet portable.sha256
+   prebuilt=.
+   exe=./hex-helper
+ elif [[ -f ./prebuilt/hex-helper && -f ./prebuilt/checksums ]]; then
    sha256sum --strict --check --quiet prebuilt/checksums
    exe=./prebuilt/hex-helper
  else
@@ -42,7 +47,7 @@ if [[ -z "$exe" ]]; then
    exe="$target/release/hex-helper"
  fi
 fi
-[[ "$("$exe" --version)" == "0.12.16" ]] || { echo 'Expected Hex Helper Rust 0.12.16'; exit 1; }
+[[ "$("$exe" --version)" == "0.12.17" ]] || { echo 'Expected Hex Helper Rust 0.12.17'; exit 1; }
 version="$stage/release"
 mkdir "$version"
 install -m 755 "$exe" "$version/hex-helper"
@@ -71,18 +76,22 @@ if [[ -f "$base/current/.hex-helper" ]]; then
   fi
  done
 fi
-if [[ "$exe" == ./prebuilt/hex-helper && -d ./prebuilt/runtimes ]]; then
- for item in ./prebuilt/runtimes/whisper-cli-{cpu,vulkan,cuda,hip}; do
+if [[ "$exe" == "$prebuilt/hex-helper" && -d "$prebuilt/runtimes" ]]; then
+ for item in "$prebuilt"/runtimes/whisper-cli-{cpu,vulkan,cuda,hip}; do
   if [[ -f "$item" ]]; then
    rm -f -- "$version/runtimes/${item##*/}"
    install -m 755 "$item" "$version/runtimes/"
   fi
  done
- if [[ -f ./prebuilt/runtimes/.avx2-vulkan && ! -e "$version/runtimes/.avx2-vulkan" ]]; then touch "$version/runtimes/.avx2-vulkan"; fi
- if [[ $reuse == 0 && -f ./prebuilt/models/ggml-tiny-q5_1.bin ]]; then
-  install -m 644 ./prebuilt/models/ggml-tiny-q5_1.bin "$version/models/"
+ if [[ -f "$prebuilt/runtimes/.avx2-vulkan" && ! -e "$version/runtimes/.avx2-vulkan" ]]; then touch "$version/runtimes/.avx2-vulkan"; fi
+ if [[ $reuse == 0 && -f "$prebuilt/models/ggml-tiny-q5_1.bin" ]]; then
+  install -m 644 "$prebuilt/models/ggml-tiny-q5_1.bin" "$version/models/"
  fi
- if [[ -d ../THIRD_PARTY/speech ]]; then cp -R --remove-destination ../THIRD_PARTY/speech "$version/"; fi
+ if [[ $prebuilt == . ]]; then
+   cp -R --remove-destination speech "$version/"
+ elif [[ -d ../THIRD_PARTY/speech ]]; then
+   cp -R --remove-destination ../THIRD_PARTY/speech "$version/"
+ fi
 elif [[ "${HEX_HELPER_BUILD_SPEECH:-0}" == 1 ]]; then
  if [[ $inventory == *'"whisperCPU":true'* || -x "$version/runtimes/whisper-cli-cpu" ]]; then
   echo "Using the installed speech runtime."
@@ -117,7 +126,8 @@ if [[ ${HEX_HELPER_BUILD_GPU:-0} == 1 ]]; then
  fi
 fi
 cp README.md PORTABLE.md ui/icon.svg "$version/"
-if [[ -f ../LICENSE ]]; then cp ../LICENSE "$version/"; fi
+if [[ $prebuilt == . ]]; then cp LICENSE "$version/"
+elif [[ -f ../LICENSE ]]; then cp ../LICENSE "$version/"; fi
 touch "$version/.hex-helper"
 "$version/hex-helper" opencode > "$version/opencode-v2.json"
 "$version/hex-helper" opencode --v1 > "$version/opencode-v1.json"
@@ -164,11 +174,11 @@ if [[ -z "${HEX_HELPER_NO_HOSTS:-}" ]]; then
  "$bin" browser-repair --no-start
 fi
 command -v update-desktop-database >/dev/null && update-desktop-database "$data/applications" >/dev/null 2>&1 || :
-echo "Installed Hex Helper Rust 0.12.16 • $bin"
+echo "Installed Hex Helper Rust 0.12.17 • $bin"
 echo "OpenCode and MCP guide • $base/current/Hex-Helper-MCP.md"
 echo "Optional browser add-ons are ready in $browser"
 if ! command -v parec >/dev/null && ! command -v pw-record >/dev/null; then echo 'Audio capture needs pulseaudio-utils or pipewire-bin.'; fi
-if active=$("$bin" status 2>/dev/null) && [[ $active != *'"version":"0.12.16"'* ]]; then
+if active=$("$bin" status 2>/dev/null) && [[ $active != *'"version":"0.12.17"'* ]]; then
  echo "An older Hex Helper is still running. Save, quit the engine, then reopen Hex Helper."
  exit 0
 fi

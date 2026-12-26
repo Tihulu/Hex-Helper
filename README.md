@@ -4,7 +4,17 @@ Transcribe a recording, caption a browser tab or follow a meeting live. Search t
 
 [Apple Silicon](#apple-silicon) · [Linux](#linux) · [Windows](#windows) · [Save to a drive](#external-output-folder) · [Models on a drive](#external-model-storage) · [Whisper](#whisper-on-apple-silicon) · [Local models](#local-models) · [Türkçe](#türkçe) · [Releases](https://github.com/Tihulu/Hex-Helper/releases)
 
-**Apple Silicon and Linux · 0.12.16** · Save new files directly to an SSD or USB drive. You can keep the models on your computer, put them on the same drive or choose a separate drive.
+## Cross-platform preview · 0.12.17
+
+This source tree targets three desktop platforms. The [build workflow](.github/workflows/release.yml) checks the engine and browser extension versions together and collects the three packages in one release. See [Releases](https://github.com/Tihulu/Hex-Helper/releases) for published downloads. The previous builds below remain available while the new packages are tested.
+
+| Platform | Audio capture in 0.12.17 | Package |
+| --- | --- | --- |
+| Windows x64 | WASAPI microphone and playback loopback, optional DirectShow input | ZIP with a per-user PowerShell installer |
+| Apple Silicon, macOS 13.3+ | Microphone and ScreenCaptureKit system audio | Native application in a DMG |
+| Linux x86_64 | PipeWire or PulseAudio | Portable tar.gz and source installer, optional Flatpak |
+
+The multilingual Whisper model runs locally. Save models and outputs to separate folders or use one drive. To carry a draft between computers, export the editable JSON project and open it on the other computer. Set model and output folders separately on each computer. The local journal, accounts and settings stay on the original device.
 
 ## Apple Silicon
 
@@ -64,13 +74,15 @@ The [Linux installer](install.sh) verifies the source manifest and builds in you
 
 ## Windows
 
-**0.12.6 · x64 preview** · [Download the Windows ZIP](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.6/Hex-Helper-Windows-x64.zip)
+**0.12.17 source preview** · In the [release assets](https://github.com/Tihulu/Hex-Helper/releases), choose the matching `Hex-Helper-Windows-x64.zip` and `install-windows.ps1` when available. Run `.\install-windows.ps1 -ArchivePath .\Hex-Helper-Windows-x64.zip` in PowerShell to verify the archive and install for your account. The installer adds a Start menu shortcut and preserves your previous version. The portable ZIP works independently. Extract the entire folder and run `hex-helper.exe`. The interface opens in your browser.
 
-Extract the entire ZIP into a folder you own and run `hex-helper.exe`. The interface opens in your browser. Desktop recording requires FFmpeg on PATH with DirectShow input. The Windows preview is unsigned. [Windows setup](hex-helper/PORTABLE.md#first-use)
+Choose **Microphone**, **System audio** or both. Select the WASAPI output corresponding to your speakers or headphones. Loopback records every app routed to that device. The release build includes an offline FFmpeg decoder for file import and DirectShow. The Windows preview is unsigned. [Windows setup](hex-helper/PORTABLE.md#first-use)
+
+**Previous Windows build** · [0.12.16 CI archive](https://github.com/Tihulu/Hex-Helper/actions/runs/51673668971/artifacts/17804028478) requires GitHub sign-in and expires. Extract both ZIPs. This version uses FFmpeg with DirectShow on PATH for desktop recording and a loopback device such as Stereo Mix for system audio. [Older 0.12.6 release](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.6/Hex-Helper-Windows-x64.zip)
 
 ## External output folder
 
-On Apple Silicon and Linux, connect your drive and create a writable folder such as `Hex Outputs`. In the desktop app open **AI Market → Storage**.
+On all three platforms, connect your drive and create a writable folder such as `Hex Outputs`. In the desktop app open **AI Market → Storage**.
 
 | What you want to save | Where to set it |
 | --- | --- |
@@ -112,7 +124,7 @@ Hex Helper starts its own server on this Mac and selects the model in **Assistan
 
 The [Apple Silicon test](https://github.com/Tihulu/Hex-Helper/actions/runs/51671706928) loaded **Qwen3-VL 8B Instruct Q4_K_M**, answered a question about a transcript and stopped the server. This integration accepts **text only**. The app includes the server. You choose and download the model separately.
 
-For **Linux 0.12.16 and Windows 0.12.6**, direct GGUF loading requires `llama-server` on PATH. You can also use a running Jan, LM Studio or Ollama server. [Model setup](hex-helper/README.md#find-models-and-repair-translation)
+For **Linux and Windows**, direct GGUF loading requires `llama-server` on PATH. You can also use a running Jan, LM Studio or Ollama server. [Model setup](hex-helper/README.md#find-models-and-repair-translation)
 
 ## First session
 
@@ -135,9 +147,11 @@ Local Whisper and the bundled Mac text server can run offline once the models ar
 
 ## Türkçe
 
+**0.12.17 kaynak önizlemesi** Windows x64, Apple Silicon Mac ve Linux x86_64 için hazırlanır. [Yayınlar](https://github.com/Tihulu/Hex-Helper/releases) sayfasında kullanacağın paketin sürümünü kontrol et. Windows’ta ZIP’in tamamını açıp `hex-helper.exe` dosyasını çalıştır. Sistem sesini almak için WASAPI listesinden kullandığın kulaklık veya hoparlörü seç. Bu çıkışa ses gönderen tüm uygulamalar kayda girer.
+
 ### Harici diske kaydetme
 
-Apple Silicon Mac ve Linux'ta **AI Market → Depolama** bölümünü aç. Diski bağlayıp yazma iznin olan bir klasör oluştur.
+Windows, Apple Silicon Mac ve Linux’ta **AI Market → Depolama** bölümünü aç. Diski bağlayıp yazma iznin olan bir klasör oluştur.
 
 | Amaç | İzlenecek yol |
 | --- | --- |
@@ -175,7 +189,9 @@ Diski çıkarmadan önce kayıtları bitir, indirmeler ve toplu işlemler tamaml
 
 ## Development and release history
 
-Apple Silicon and Linux share the **0.12.16** engine. See the [Mac build guide](hex-helper/macos/README.md#build-or-install-from-source) and the [Linux release branch](https://github.com/Tihulu/Hex-Helper/tree/linux-0.12.16). The Windows binary is still the [0.12.6 preview](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.6).
+[Build from source](hex-helper/PORTABLE.md#existing-installations-and-source-builds) · [Mac build guide](hex-helper/macos/README.md#build-or-install-from-source) · [Cross-platform checks](.github/workflows/release.yml)
+
+The `cross-platform-*` branches run package tests without publishing. On the main branch the final job creates a prerelease only after the combined checks pass. Look for the version-specific installers and `SHA256SUMS` in its assets. The Windows package includes a CPU runtime. Extra GPU backends depend on the build tools and the destination drivers.
 
 [Desktop manual](hex-helper/README.md) · [Verification](hex-helper/README.md#verification) · [Earlier release notes](https://github.com/Tihulu/Hex-Helper/blob/a32c307a898227174ebd5c8c639f00b12182b63c/README.md#0126--creation-studio) · [All releases](https://github.com/Tihulu/Hex-Helper/releases) · [AGPL-3.0-only](LICENSE)
 

@@ -1,15 +1,14 @@
 name: Apple Silicon
 on:
-  workflow_dispatch:
-  push:
-    branches: [mac-0.12.16]
-    paths:
-      - '.github/workflows/apple-silicon.yml'
-      - 'hex-helper/**'
-      - 'BASLA.txt'
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
 permissions:
   contents: read
 env:
+  VERSION: ${{ inputs.version }}
   MACOSX_DEPLOYMENT_TARGET: "13.3"
   CARGO_TERM_COLOR: never
 jobs:
@@ -100,7 +99,7 @@ jobs:
       - name: Check desktop, control, mobile, captions and projects
         working-directory: hex-helper
         run: |
-          node --test tests/{audio_clock,language_timing,pairing,popup_devices,project,stop_bridge,ui,mac_bridge,storage}.test.cjs
+          node --test tests/{audio_clock,language_timing,pairing,popup_devices,project,stop_bridge,ui,mac_bridge,storage,platform}.test.cjs
           node tests/ui.test.cjs --control
           node tests/ui.test.cjs --remote
       - uses: actions/cache@v4
@@ -161,7 +160,7 @@ jobs:
           exe="$STAGE/Hex Helper.app/Contents/MacOS/hex-helper"
           "$exe" mac-window >/dev/null
           trap '"$exe" shutdown >/dev/null || true' EXIT
-          "$exe" status | python3 -c 'import json,sys; assert json.load(sys.stdin)["version"]=="0.12.16"'
+          "$exe" status | python3 -c 'import json,os,sys; assert json.load(sys.stdin)["version"] == os.environ["VERSION"]'
           "$STAGE/Hex Helper.app/Contents/MacOS/HexHelper" --smoke-test
       - name: Search, install and transcribe Turkish and English with Whisper Large v3 Turbo Q5
         env:
@@ -173,39 +172,8 @@ jobs:
         run: bash hex-helper/macos/test-text-model.sh "$STAGE/Hex Helper.app"
       - uses: actions/upload-artifact@v4
         with:
-          name: Hex-Helper-0.12.16-arm64
+          name: Hex-Helper-${{ inputs.version }}-arm64
           path: ${{ steps.pack.outputs.stage }}/Hex-Helper-*.dmg*
           if-no-files-found: error
           compression-level: 0
           retention-days: 30
-  publish:
-    needs: dmg
-    if: github.ref == 'refs/heads/mac-0.12.16' && github.repository == 'Tihulu/Hex-Helper'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Hex-Helper-0.12.16-arm64
-      - name: Verify the disk image and publish a separate Mac preview
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          name=Hex-Helper-0.12.16-arm64.dmg
-          tag=v0.12.16-macos
-          sha256sum --check "$name.sha256"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo "Leaving the published preview untouched. New build retained as a workflow artifact."
-            exit 0
-          fi
-          notes="Choose an output folder on an external drive in AI Market → Storage → Outputs. Save new transcripts, translations, reports and slides there while keeping models in their own location."
-          notes+=$'\n\n'"AI Market → Depolama → Çıktılar bölümünden harici diskte bir çıktı klasörü seçebilirsin. Model klasörünü değiştirmeden yeni transkriptleri, çevirileri, raporları ve sunumları buraya kaydedebilirsin."
-          notes+=$'\n\n'"For Apple Silicon on macOS 13.3 or later. Ad-hoc signed, without Apple notarization."
-          gh release create "$tag" --prerelease --target "$GITHUB_SHA" \
-            --title "Hex Helper 0.12.16 · Apple Silicon" \
-            --notes "$notes" \
-            "$name" "$name.sha256"

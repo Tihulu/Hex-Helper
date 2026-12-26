@@ -108,7 +108,12 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 
 printf 'Downloading Hex Helper %s for Apple Silicon…\n' "$version"
-curl -q --proto '=https' --proto-redir '=https' -fLsS --retry 3 --max-time 900 "$url" -o "$image"
+if [[ -n ${HEX_HELPER_DMG_PATH:-} ]]; then
+    [[ $HEX_HELPER_DMG_PATH == /* && -f "$HEX_HELPER_DMG_PATH" ]] || fail 'Choose a local disk image using its full path.'
+    cp "$HEX_HELPER_DMG_PATH" "$image"
+else
+    curl -q --proto '=https' --proto-redir '=https' -fLsS --retry 3 --max-time 900 "$url" -o "$image"
+fi
 digest=$(shasum -a 256 "$image")
 [[ ${digest%% *} == "$sha" ]] || fail 'The disk image checksum failed. Your existing app was left in place.'
 mkdir "$mount"

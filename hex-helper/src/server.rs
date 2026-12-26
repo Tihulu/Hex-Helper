@@ -99,6 +99,25 @@ pub(crate) fn static_file(route: &str) -> Option<(&'static str, &'static str)> {
 pub fn discovery() -> PathBuf {
     run().join("engine.json")
 }
+// The parent of C:\ is C:\. Offer the other drive letters without opening
+// removable media or contacting network shares until a user chooses one.
+// Only the local desktop calls this function. The controller has its own reply.
+#[cfg(windows)]
+fn choose(a: &V) -> Result<V> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetLogicalDrives() -> u32;
+    }
+    // SAFETY: this API accepts no arguments. Zero means no drives were reported.
+    let mask = unsafe { GetLogicalDrives() };
+    let drives = (b'A'..=b'Z')
+        .filter(|&letter| mask & (1u32 << (letter - b'A')) != 0)
+        .map(|letter| format!("{}:\\", letter as char))
+        .collect::<Vec<_>>();
+    let start = folder(a.s("path"), false).unwrap_or_else(|_| home());
+    Ok(json!({"fallback":true,"path":start,"drives":drives}))
+}
+#[cfg(not(windows))]
 fn choose(a: &V) -> Result<V> {
     let dir = a["kind"] == "directory";
     let start = folder(a.s("path"), false).unwrap_or_else(|_| home());

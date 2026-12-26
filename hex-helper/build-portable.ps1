@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Run from a Visual Studio Developer PowerShell with Rust and CMake.
+[CmdletBinding()]
+param([string]$FFmpegDir)
 $ErrorActionPreference = 'Stop'
+if (-not [Environment]::Is64BitProcess) { throw 'Use x64 PowerShell.' }
+if ($FFmpegDir) { $FFmpegDir = (Resolve-Path -LiteralPath $FFmpegDir).Path }
 Set-Location $PSScriptRoot
 function Get-VerifiedResource([string]$Uri,[string]$Destination,[string]$Digest) {
     Invoke-WebRequest -Uri $Uri -OutFile $Destination
@@ -14,7 +18,15 @@ try {
     if ($LASTEXITCODE) {throw "Rust build failed"}
     Copy-Item target\release\hex-helper.exe $Out
     & "$Out\hex-helper.exe" app-icon "$Out\icon.png" --large
+    if ($LASTEXITCODE) {throw 'Failed to generate application icon'}
     Copy-Item ..\LICENSE,README.md,PORTABLE.md $Out
+    & "$PSScriptRoot\windows\build-audio.ps1" -OutDir "$Out\runtimes"
+    if ($FFmpegDir) {
+        if (!(Test-Path -LiteralPath "$FFmpegDir\source\COPYING.LGPLv2.1")) {throw 'Missing decoder source bundle'}
+        Copy-Item -LiteralPath "$FFmpegDir\ffmpeg.exe" -Destination "$Out\runtimes" -Force
+        New-Item -ItemType Directory -Force -Path "$Out\FFmpeg" | Out-Null
+        Copy-Item -Path "$FFmpegDir\source\*" -Destination "$Out\FFmpeg" -Force
+    }
     Get-VerifiedResource 'https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.5' "$Temp\source.tar.gz" 'ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720'
     tar.exe -xzf "$Temp\source.tar.gz" -C $Temp
     if ($LASTEXITCODE) {throw "Extraction failed"}
@@ -25,7 +37,7 @@ try {
     if (Get-Command glslc.exe -ErrorAction SilentlyContinue) { $Engines += 'vulkan' }
     if (Get-Command nvcc.exe -ErrorAction SilentlyContinue) { $Engines += 'cuda' }
     foreach ($Engine in $Engines) {
-        $Options = @('-DGGML_NATIVE=OFF','-DBUILD_SHARED_LIBS=OFF','-DWHISPER_BUILD_TESTS=OFF')
+        $Options = @('-DGGML_NATIVE=OFF','-DBUILD_SHARED_LIBS=OFF','-DWHISPER_BUILD_TESTS=OFF','-DGGML_OPENMP=OFF','-DCMAKE_POLICY_DEFAULT_CMP0091=NEW','-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded')
         if ($Engine -eq 'vulkan') { $Options += '-DGGML_VULKAN=ON' }
         if ($Engine -eq 'cuda') { $Options += @('-DGGML_CUDA=ON','-DCMAKE_CUDA_ARCHITECTURES=native') }
         if ($Engine -eq 'cpu') { $Options += @('-DGGML_BMI2=OFF','-DGGML_AVX=OFF','-DGGML_AVX2=OFF','-DGGML_F16C=OFF','-DGGML_FMA=OFF','-DGGML_SSE42=OFF') }
@@ -40,5 +52,7 @@ try {
         Copy-Item $Cli.FullName "$Out\runtimes\whisper-cli-$Engine.exe"
     }
     Get-VerifiedResource 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin' "$Out\models\ggml-tiny-q5_1.bin" '818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7'
+    & "$Out\runtimes\whisper-cli-cpu.exe" --help
+    if ($LASTEXITCODE) {throw 'Bundled CPU runtime failed to launch'}
     Write-Output "Portable build created at $Out"
 } finally { Remove-Item -Recurse -Force -LiteralPath $Temp }

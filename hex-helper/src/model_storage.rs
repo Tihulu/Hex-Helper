@@ -97,7 +97,20 @@ pub(crate) fn writable(root: &Path) -> bool {
         CString::new(root.as_os_str().as_bytes())
             .is_ok_and(|p| unsafe { libc::access(p.as_ptr(), libc::W_OK | libc::X_OK) == 0 })
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // Explorer also marks customized directories as read-only. Check
+        // directory access without writing a probe file or changing its ACL.
+        const FILE_ADD_FILE: u32 = 0x0002;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        OpenOptions::new()
+            .access_mode(FILE_ADD_FILE)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(root)
+            .is_ok()
+    }
+    #[cfg(not(any(unix, windows)))]
     root.metadata().is_ok_and(|m| !m.permissions().readonly())
 }
 

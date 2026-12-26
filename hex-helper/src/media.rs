@@ -6,7 +6,7 @@ pub fn hex() -> Option<PathBuf> {
     exe("hex").or_else(|| {
         [".local/bin/hex", ".local/share/hex/bin/hex"]
             .iter()
-            .map(|p| home().join(p))
+            .map(|p| binary(home().join(p)))
             .find(|p| executable(p))
     })
 }
@@ -113,8 +113,18 @@ pub fn gpu() -> V {
         labels.retain(|d| !d.contains("NVIDIA"));
         labels.push(plain(&info, 240));
     }
-    let mem=fs::read_to_string("/proc/meminfo").unwrap_or_default();
-    json!({"memory":memory_snapshot(&info,&mem),"platform":env::consts::OS,"arch":env::consts::ARCH,"adapters":adapters,"nvidia":!info.is_empty(),"description":labels.join(" · ")})
+    #[cfg(not(windows))]
+    let memory = memory_snapshot(&info, &fs::read_to_string("/proc/meminfo").unwrap_or_default());
+    #[cfg(windows)]
+    let memory = {
+        let mut summary = memory_snapshot(&info, "");
+        if let Some((total, available)) = accelerator::physical_memory() {
+            summary["ram"] = json!(total >> 20);
+            summary["available"] = json!(available >> 20);
+        }
+        summary
+    };
+    json!({"memory":memory,"platform":env::consts::OS,"arch":env::consts::ARCH,"adapters":adapters,"nvidia":!info.is_empty(),"description":labels.join(" · ")})
 }
 pub(crate) fn root() -> PathBuf {
     env::var_os("TIHULU_ASSET_HOME")
@@ -170,7 +180,7 @@ pub fn enable_faster()->Result<V>{
 fn media_cuda_ready(h: &Path) -> bool {
     let rt = cuda_root(h);
     rt.join(".tihulu-owned-faster-whisper-cuda").is_file()
-        && executable(&rt.join("bin/python3"))
+        && executable(&crate::runtime::interpreter(&rt))
         && package().is_some()
 }
 fn cuda_ready(h:&Path)->bool{media_cuda_ready(h)||standalone_cuda().is_some()}
@@ -238,22 +248,64 @@ pub(crate) fn package() -> Option<PathBuf> {
             && p.join("textcenter/compute.py").is_file()
     })
 }
+// Restrict NVIDIA library lookup changes to the chosen Python child. A Windows
+// venv stores wheel DLLs under Lib/site-packages, without a python3.x directory.
+fn cuda_libraries(cmd: &mut Command, root: &Path) -> Result<()> {
+    #[cfg(windows)]
+    let (key, subdir, packages) = ("PATH", "bin", vec![root.join("Lib/site-packages/nvidia")]);
+    #[cfg(not(windows))]
+    let (key, subdir, packages) = ("LD_LIBRARY_PATH", "lib",
+        fs::read_dir(root.join("lib")).into_iter().flatten().flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("python"))
+            .map(|e| e.path().join("site-packages/nvidia")).collect::<Vec<_>>());
+    let mut libs = Vec::new();
+    for package in packages {
+        for name in ["cudnn", "cublas", "cuda_runtime"] {
+            let path = package.join(name).join(subdir);
+            if path.is_absolute() && path.is_dir() {
+                libs.push(path);
+            }
+        }
+    }
+    if !libs.is_empty() {
+        if let Some(paths) = env::var_os(key) {
+            libs.extend(env::split_paths(&paths));
+        }
+        cmd.env(key, env::join_paths(libs)?);
+    }
+    Ok(())
+}
+#[test]
+fn cuda_worker_uses_the_platform_library_path() -> Result<()> {
+    let temp = Temp(env::temp_dir().join(format!("hex-cuda-{}", hex_id(10))));
+    let mut cmd = Command::new(crate::runtime::interpreter(&temp.0));
+    cuda_libraries(&mut cmd, &temp.0)?;
+    assert_eq!(cmd.get_envs().count(), 0);
+    let (key, relative) = if cfg!(windows) {
+        ("PATH", "Lib/site-packages/nvidia/cudnn/bin")
+    } else {
+        ("LD_LIBRARY_PATH", "lib/python3.12/site-packages/nvidia/cudnn/lib")
+    };
+    let library = temp.0.join(relative);
+    fs::create_dir_all(&library)?;
+    cuda_libraries(&mut cmd, &temp.0)?;
+    let paths = cmd.get_envs().find(|(k, _)| *k == key).and_then(|(_, v)| v).unwrap();
+    assert_eq!(env::split_paths(paths).next(), Some(library));
+    Ok(())
+}
 fn cuda_command(model: &Path) -> Result<Command> {
     if !profiles().iter().any(|(h,cfg)|turbo(cfg)==model&&media_cuda_ready(h)){
         let py=standalone_cuda().context("Enable Faster-Whisper CUDA in AI Market")?;
         let mut c=Command::new(&py);
-        c.args(["-I","-u","-c",include_str!("faster.py")]).arg(model);
-        let mut libs=vec![];
-        if let Some(rt)=py.parent().and_then(Path::parent){
-            for dir in fs::read_dir(rt.join("lib")).into_iter().flatten().flatten() {
-                for lib in ["cudnn","cublas"]{
-                    let p=dir.path().join("site-packages/nvidia").join(lib).join("lib");
-                    if p.is_dir(){libs.push(p)}
-                }
-            }
+        c.args(["-I","-B","-X","utf8","-u","-c",include_str!("faster.py")]).arg(model);
+        if let Some(bin) = py.parent() {
+            #[cfg(windows)]
+            let rt = if bin.ends_with("Scripts") { bin.parent() } else { Some(bin) };
+            #[cfg(not(windows))]
+            let rt = bin.parent();
+            if let Some(rt) = rt { cuda_libraries(&mut c, rt)?; }
         }
-        if let Some(paths)=env::var_os("LD_LIBRARY_PATH"){libs.extend(env::split_paths(&paths));}
-        c.env("LD_LIBRARY_PATH",env::join_paths(libs)?).env("HF_HUB_OFFLINE","1").env("TRANSFORMERS_OFFLINE","1").env_remove("HEX_HELPER_MODEL_KEY");
+        c.env("HF_HUB_OFFLINE","1").env("TRANSFORMERS_OFFLINE","1").env_remove("HEX_HELPER_MODEL_KEY");
         return Ok(c);
     }
     let (h, _) = profiles()
@@ -264,35 +316,13 @@ fn cuda_command(model: &Path) -> Result<Command> {
         "Set TIHULU_MEDIA_PACKAGE to the trusted folder containing tv_center and textcenter.",
     )?;
     let rt = cuda_root(&h);
-    let mut libs = vec![];
-    for dir in fs::read_dir(rt.join("lib"))?.flatten() {
-        for lib in ["cudnn", "cublas"] {
-            let path = dir
-                .path()
-                .join("site-packages/nvidia")
-                .join(lib)
-                .join("lib");
-            if path.is_dir() {
-                libs.push(path)
-            }
-        }
-    }
-    if let Some(paths) = env::var_os("LD_LIBRARY_PATH") {
-        libs.extend(env::split_paths(&paths));
-    }
-    let mut c = Command::new(rt.join("bin/python3"));
-    c.current_dir(&p)
-        .args(["-u", "-m", "tv_center.cuda_faster_whisper"])
-        .env("HOME", &h)
+    let mut c = crate::runtime::media_worker(&rt, &h, &p);
+    cuda_libraries(&mut c, &rt)?;
+    c.args(["-m", "tv_center.cuda_faster_whisper"])
         .env("TIHULU_ASSET_HOME", &h)
         .env("XDG_CONFIG_HOME", h.join(".config"))
         .env("XDG_DATA_HOME", h.join(".local/share"))
-        .env("PYTHONPATH", p)
-        .env("LD_LIBRARY_PATH", env::join_paths(libs)?)
-        .env("HF_HUB_OFFLINE", "1")
-        .env("TRANSFORMERS_OFFLINE", "1")
-        .env_remove("HEX_HELPER_MODEL_KEY")
-        .env("PYTHONDONTWRITEBYTECODE", "1");
+        .env_remove("HEX_HELPER_MODEL_KEY");
     Ok(c)
 }
 pub(crate) fn ggml(path: &Path) -> bool {

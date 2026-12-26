@@ -7,8 +7,8 @@
 <key>CFBundleExecutable</key><string>HexHelper</string>
 <key>CFBundleIconFile</key><string>HexHelper.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.12.16</string>
-<key>CFBundleVersion</key><string>0.12.16</string>
+<key>CFBundleShortVersionString</key><string>0.12.17</string>
+<key>CFBundleVersion</key><string>0.12.17</string>
 <key>NSLocalNetworkUsageDescription</key><string>Connect approved devices on your private network when you start the server.</string>
 <key>NSAppTransportSecurity</key>
 <dict>

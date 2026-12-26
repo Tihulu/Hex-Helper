@@ -26,4 +26,7 @@ if [[ $(uname -s)-$(uname -m) == Darwin-arm64 ]]; then
 fi
 cp ../LICENSE README.md PORTABLE.md "$out"
 "$out/hex-helper" app-icon "$out/icon.png" --large
+if [[ $(uname -s) == Linux ]]; then
+ bash package-linux-installer.sh "$out"
+fi
 echo "Portable build created at $out"

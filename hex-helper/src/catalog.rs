@@ -202,6 +202,11 @@ fn memory_budget() -> (u64,&'static str) {
             }
         }
     }
+    #[cfg(windows)]
+    if let Some((_, available)) = crate::accelerator::physical_memory() {
+        return ((available / 2).min(MAX_SIZE), "ram");
+    }
+    #[cfg(target_os = "linux")]
     if let Ok(info)=fs::read_to_string("/proc/meminfo") {
         if let Some(kib)=info.lines().find(|line|line.starts_with("MemAvailable:"))
             .and_then(|line|line.split_whitespace().nth(1)?.parse::<u64>().ok()) {

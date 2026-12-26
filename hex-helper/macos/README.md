@@ -1,10 +1,10 @@
-# Hex Helper 0.12.16 for Apple Silicon
+# Hex Helper 0.12.17 for Apple Silicon
 
 Use macOS 13.3 or later on an Apple Silicon Mac. For captions, project editing, slides, research and model settings see the [desktop manual](../README.md).
 
 ## Install or update
 
-Save drafts, stop recordings and quit Hex Helper. Run this in Terminal as your regular user.
+Save drafts, stop recordings and quit Hex Helper. The command below installs the version currently pinned on main. For a specific build, check the release version or build from source.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.sh | /bin/bash
@@ -12,7 +12,7 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.
 
 Open `~/Applications/Hex Helper.app` in Finder. If you already own a writable copy in `/Applications`, the installer can update it there. It verifies the new app before removing older copies and dated app backups you own. Your settings, recordings and models stay in place.
 
-[Download the 0.12.16 DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.16-macos/Hex-Helper-0.12.16-arm64.dmg) · [Release and checksum](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.16-macos) · [Türkçe başlangıç](../../BASLA.txt)
+[Published DMGs and checksums](https://github.com/Tihulu/Hex-Helper/releases) · [Türkçe başlangıç](../../BASLA.txt)
 
 ## Start the app
 

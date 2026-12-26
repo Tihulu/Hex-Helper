@@ -359,8 +359,10 @@ function render(){
  const error=!connected?tr("Connection lost. Reopen Hex Helper.","Bağlantı kesildi. Hex Helper'ı tekrar aç."):
     session?.error||(!selected?(audio.error||(val("speechEngine")!=="media"&&!audio.cli&&!audio.api?tr("Open Hex and load a speech model.","Hex'i aç ve bir konuşma modeli yükle."):"")):"");
  $("fixInputs").hidden=!connected||selected||!audio.error;
- const noInput=mac||setup.gpu?.memory?.platform==="macos"
+ const noInput=mac||setup.gpu?.platform==="macos"
    ?tr("Check the selected audio device and Microphone access in System Settings → Privacy & Security. You can still transcribe files.","Ses aygıtını ve Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon iznini kontrol et. Dosyadan deşifre kullanılabilir.")
+   :setup.gpu?.platform==="windows"
+    ?tr("Check the input and output devices in Windows Sound settings. Allow desktop apps to access the microphone in Privacy settings.", "Windows Ses ayarlarından giriş ve çıkış aygıtlarını kontrol et. Gizlilik ayarlarından masaüstü uygulamalarının mikrofona erişmesine izin ver.")
    :tr(error,"Ses girişi bulunamadı. PipeWire ve ses aygıtlarını kontrol et. Dosyadan deşifre kullanılabilir.");
  $("issue").hidden=!error;set("issue",error===audio.error&&error?noInput:error);
  const path=session?.path||outputFolder()+"  /  "+format.toUpperCase();
@@ -413,6 +415,14 @@ async function choose(kind,initial,done,keepOpen=false){
  const list=async path=>{
   const dir=await api("browse",{kind,path});
   const box=dialog(kind!=="directory"?tr("Choose a file","Dosya seç"):tr("Choose a folder","Klasör seç"));
+  if(v.drives?.length&&!globalThis.HexControl&&!globalThis.HexRemote){
+   const drive=field(box,tr("Drive","Sürücü"),"",[["",tr("Choose drive…","Sürücü seç…")],...v.drives.map(d=>[d,d])]);
+   drive.onchange=async()=>{
+    const root=drive.value;
+    drive.value="";
+    if(root)await list(root).catch(failure)
+   }
+  }
   const text=field(box,tr("Location","Konum"),dir.path);
   text.onkeydown=e=>{if(e.key==="Enter")list(text.value).catch(failure)};
   button(box,tr("Home","Ev dizini"),()=>list(dir.home),"");
@@ -718,7 +728,7 @@ async function diagnostics(){
    [tr("Session","Oturum"),stateLabel(job.state)]]){
     const p=el("p");p.append(el("b",k+"   "),el("span",v));box.append(p)
  }
- box.append(el("pre","hex-helper engine\nhex-helper start\nhex-helper watch --text\nhex-helper stop\nhex-helper toggle"));
+ box.append(el("pre",["engine","start","watch --text","stop","toggle"].map(desktopCommand).join("\n")));
  box.append(el("p",tr("Closing all windows stops a microphone session started here after about 15 seconds. CLI sessions continue until stopped.",
   "Tüm pencereler kapandığında arayüzden başlatılan mikrofon kaydı yaklaşık 15 saniyede durur. Komut satırından başlatılan kayıtlar sen durdurana kadar sürer.")));
  if(!active())button(box,tr("Quit engine","Motoru kapat"),async()=>{await api("shutdown");closeDialog();window.close()},"outline full")
@@ -909,10 +919,14 @@ function paintDevices(){
  $("appleEncoder").disabled=val("compute")==="cpu";
  $("mcFields").hidden=!media;$("hexMode").hidden=$("hexStt").hidden=media;
  $("micLine").hidden=val("captureSource")==="system";$("monitorLine").hidden=$("systemNotice").hidden=val("captureSource")==="mic";
- if(audio.monitors?.some(item=>item.id==="mac:system")){
+ if(setup.gpu?.platform==="windows"&&(val("monitor")||audio.monitor||"").startsWith("wasapi:system")){
+  set("systemNotice",tr("Windows records all apps playing through this output. Choose the headphones or speakers you are using.","Windows bu çıkıştan ses veren tüm uygulamaları kaydeder. Kullandığın kulaklık veya hoparlörü seç."))
+ }else if(audio.monitors?.some(item=>item.id==="mac:system")){
   set("systemNotice",(val("monitor")||audio.monitor)==="mac:system"
    ?tr("Captures audio from other apps. Allow Screen & System Audio Recording in Privacy & Security. No screen images are saved.","Diğer uygulamaların sesi alınır. Gizlilik ve Güvenlik bölümünde ekran ve sistem sesi kaydına izin ver. Ekran görüntüsü kaydedilmez.")
    :tr("Records all apps routed to this audio device.","Bu aygıta yönlendirilen tüm uygulamaların sesi kaydedilir."))
+ }else if(setup.gpu?.platform==="windows"){
+  set("systemNotice",tr("Records all apps routed to this audio device.","Bu aygıta yönlendirilen tüm uygulamaların sesi kaydedilir."))
  }
  $("mediaModel").replaceChildren(new Option(tr("Auto · installed models","Otomatik · kurulu modeller"),""));
  for(const m of models)$("mediaModel").add(new Option(speechModelName(m)+" · "+([m.coreml&&"Core ML",m.gpu&&tr("GPU candidate","GPU adayı"),m.cpu&&"CPU"].filter(Boolean).join(" / ")||tr("Runtime missing","Motor eksik")),m.id));

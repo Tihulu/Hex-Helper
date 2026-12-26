@@ -1,4 +1,4 @@
-Hex Helper 0.12.16 • Apple Silicon • macOS 13.3 ve üzeri
+Hex Helper 0.12.17 • Apple Silicon • macOS 13.3 ve üzeri
 
 Kurulum
 Disk imajındaki Hex Helper uygulamasını Uygulamalar klasörüne sürükle.

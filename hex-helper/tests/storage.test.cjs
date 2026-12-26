@@ -102,3 +102,41 @@ test("Models in similarly named sibling folders do not get the selected folder l
  assert.match(ctx.speechModelName({name:"Tiny",id:external+"/models/tiny.bin"}),/Selected folder/);
  assert.equal(ctx.speechModelName({name:"Tiny",id:external+" 2/models/tiny.bin"}),"Tiny");
 });
+test("A desktop picker switches Windows drives without probing other letters or changing the selected folder",async()=>{
+ const nodes=[],visited=[],selected=[],errors=[];
+ const home="C:\\Users\\Örnek",drives=["C:\\","E:\\","F:\\"],folder="E:\\Dersler · Köln";
+ const ctx=vm.createContext({
+  language:"tr",Option:class{constructor(label,value){this.label=label;this.value=value}},
+  dialog:()=>{nodes.length=0;return {append(){}}},
+  document:{createElement:tag=>{
+   const node={tag,options:[],append(){},prepend(){},add(option){this.options.push(option)}};
+   nodes.push(node);return node
+  }},
+  icon:()=>"",failure:e=>errors.push(e.message),
+  async api(name,args){
+   assert.equal(args.kind,"directory");
+   if(name==="choose")return {fallback:true,path:home,drives};
+   assert.equal(name,"browse");visited.push(args.path);
+   if(args.path===drives[2])throw Error("Drive unavailable");
+   const items=args.path===drives[1]?[{dir:true,name:"Dersler · Köln",path:folder}]:[];
+   return {path:args.path,items,home,parent:drives[1]}
+  }
+ });
+ vm.runInContext([slice("const el=","const any="),slice("function button(","function translate("),
+  slice("async function choose(","function exportDialog(")].join("\n"),ctx);
+ const dropdown=()=>nodes.find(n=>n.tag==="select");
+ const click=label=>nodes.find(n=>n.tag==="button"&&n.textContent===label).onclick();
+ await ctx.choose("directory",home,p=>selected.push(p),true);
+ assert.deepEqual(visited,[home]);
+ assert.deepEqual(dropdown().options.map(o=>o.value),["",...drives]);
+ dropdown().value=drives[2];await dropdown().onchange();
+ assert.deepEqual(errors,["Drive unavailable"]);assert.equal(dropdown().value,"");
+ dropdown().value=drives[1];await dropdown().onchange();
+ await click("Dersler · Köln");
+ assert.deepEqual(visited,[home,drives[2],drives[1],folder]);
+ assert.deepEqual(selected,[]);
+ await click("Klasörü kullan");assert.deepEqual(selected,[folder]);
+ ctx.HexControl={};
+ await ctx.choose("directory",home,()=>assert.fail("Unexpected selection"));
+ assert.equal(dropdown(),undefined);
+});

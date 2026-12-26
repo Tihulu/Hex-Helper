@@ -417,6 +417,13 @@ impl Job {
                         if j.inputs[index].0 == "mac:system" {
                             bail!("System audio stopped. Check Screen & System Audio Recording in System Settings → Privacy & Security, then reopen Hex Helper.");
                         }
+                        #[cfg(windows)]
+                        if j.inputs[index].0.starts_with("wasapi:") {
+                            if j.inputs[index].1 {
+                                bail!("Windows system audio stopped. Reconnect or select an active playback device and close apps using it in exclusive mode.");
+                            }
+                            bail!("Windows microphone stopped. Check the input device and allow desktop apps in Settings → Privacy & security → Microphone.");
+                        }
                         bail!("Audio input disconnected");
                     }
                     if block.is_empty() {

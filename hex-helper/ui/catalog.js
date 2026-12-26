@@ -35,7 +35,7 @@ function modelDiscoveryPanel(row,chip){
  folder.parentElement.className="catalogFolder";
  local.append(disk,el("p",tr("Scan other folders for single-file GGUF models, or select a running local server.","Diğer klasörlerde tek dosyalı GGUF modelleri ara veya çalışan bir yerel sunucu seç.")),options,localActions,servers);
  let lastScan=[],pollTimer=0,scanRevision=0,bundled=false,useAfterInstall=null;
- const modelName=path=>path.split("/").pop().replace(/^[a-f0-9]{16}-/i,"");
+ const modelName=path=>path.split(/[\\/]/).pop().replace(/^[a-f0-9]{16}-/i,"");
  const busy=()=>maker.busy||maker.researchBusy||workspaceBusy||sending;
  const busyText=()=>tr("Finish the current job first.","Önce geçerli işi tamamla.");
  function loadingStatus(text,bad=false,finished=false){

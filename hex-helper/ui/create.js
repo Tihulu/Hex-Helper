@@ -97,7 +97,7 @@ function showAccess(){
   $("runModel").disabled=!r.running&&!r.installed[val("runner")];
   const exe=val("runner")==="gguf"?"llama-server":"ollama";
   const selected=r.kind==="gguf"&&r.path&&val("makeModel")==="hex-helper";
-  set("providerHint",selected?r.path.split("/").pop().replace(/^[a-f0-9]{16}-/i,"")+" · 127.0.0.1:"+r.port:
+  set("providerHint",selected?r.path.split(/[\\/]/).pop().replace(/^[a-f0-9]{16}-/i,"")+" · 127.0.0.1:"+r.port:
     r.running?tr("Started on 127.0.0.1:","127.0.0.1 üzerinde başlatıldı · ")+r.port+
     tr(". List models after loading finishes.",". Yükleme bitince modelleri listele."):
     r.bundled&&val("runner")==="gguf"?tr("Choose a trusted GGUF for local text chat. Hex Helper includes llama.cpp.","Yerel metin sohbeti için güvendiğin bir GGUF seç. llama.cpp Hex Helper’a dahildir."):

@@ -20,7 +20,7 @@ CUES = [dict(start=0, end=2500, text="İstanbul ile Köln")]
 TRANSLATION = dict(title="Example", target="de", text="Guten Morgen")
 
 
-@unittest.skipUnless(sys.platform in ("linux", "darwin"), "Linux and macOS storage layouts")
+@unittest.skipUnless(sys.platform in ("linux", "darwin", "win32"), "Desktop storage layouts")
 class OutputStorage(unittest.TestCase):
     # Reuse the isolated executable, profile and volume without inheriting model tests.
     setUp = fixtures.ModelStorage.setUp
@@ -69,7 +69,7 @@ class OutputStorage(unittest.TestCase):
         self.assertEqual(restored["folder"], str(default))
         self.assertTrue(library.samefile(self.api("model-storage", action="status")["path"]))
         self.saved("save-translation", default, **TRANSLATION)
-        self.assertEqual(first.read_text(), TRANSLATION["text"])
+        self.assertEqual(first.read_text(encoding="utf-8"), TRANSLATION["text"])
 
     def test_offline_generation_and_document_exports(self):
         # A single SSD folder can hold both collections without changing model identity.
@@ -108,9 +108,9 @@ class OutputStorage(unittest.TestCase):
         new = self.api("archive-video", title="After", cues=CUES)["id"]
         transcript = Path(self.api("read", id=new)["session"]["path"])
         self.assertTrue(self.drive.samefile(transcript.parent))
-        self.assertIn(CUES[0]["text"], transcript.read_text())
+        self.assertIn(CUES[0]["text"], transcript.read_text(encoding="utf-8"))
         subtitle = self.saved("export", self.drive, id=old, fmt="srt")
-        self.assertIn(CUES[0]["text"], subtitle.read_text())
+        self.assertIn(CUES[0]["text"], subtitle.read_text(encoding="utf-8"))
         self.saved("excerpt", self.drive, id=old, seconds=30, save=True)
         self.saved("export", self.home, id=old, fmt="json", folder=str(self.home))
         self.assertEqual(original.read_bytes(), contents)
@@ -119,9 +119,9 @@ class OutputStorage(unittest.TestCase):
         def compose(*args):
             run = subprocess.run([fixtures.BINARY, "compose", "--format", "brief", *args],
                                  input="Measure the echo. Compare results.", cwd=self.home, env=self.env,
-                                 capture_output=True, text=True, timeout=20, check=True)
+                                 capture_output=True, encoding="utf-8", timeout=20, check=True)
             path = Path(json.loads(run.stdout)["path"])
-            self.assertTrue(path.read_text().strip())
+            self.assertTrue(path.read_text(encoding="utf-8").strip())
             return path.parent
 
         old = self.api("archive-video", title="Before", cues=CUES)["id"]
@@ -160,7 +160,7 @@ class OutputStorage(unittest.TestCase):
         unplugged.rename(self.drive)
         self.assertTrue(self.output()["writable"])
         self.saved("save-translation", self.drive, **TRANSLATION)
-        self.assertEqual(saved.read_text(), TRANSLATION["text"])
+        self.assertEqual(saved.read_text(encoding="utf-8"), TRANSLATION["text"])
 
     def test_subfolder_and_previous_destination_checks(self):
         self.output("set", path=str(self.drive))
@@ -169,7 +169,7 @@ class OutputStorage(unittest.TestCase):
         other = self.home / "Unrelated"
         other.mkdir()
         link = self.drive / "Redirect"
-        link.symlink_to(other, target_is_directory=True)
+        fixtures.link_directory(link, other)
         self.api("save-translation", expected=400, folder=str(link / "Nested"), **TRANSLATION)
         self.assertEqual(list(other.iterdir()), [])
         self.drive.rename(self.drive.with_name("Unplugged"))
@@ -181,14 +181,14 @@ class OutputStorage(unittest.TestCase):
 
     def test_parent_alias_keeps_output_folder_checks(self):
         shortcut = self.home / "Drives"
-        shortcut.symlink_to(self.drive.parent, target_is_directory=True)
+        fixtures.link_directory(shortcut, self.drive.parent)
         sibling = self.drive.with_name("Sibling")
         sibling.mkdir()
         self.output("set", path=str(self.drive))
         # A parent alias (e.g. /var on macOS) is fine. A child redirect is not.
         alias = shortcut / self.drive.name
         self.saved("save-translation", self.drive, folder=str(alias), **TRANSLATION)
-        (self.drive / "Redirect").symlink_to(sibling, target_is_directory=True)
+        fixtures.link_directory(self.drive / "Redirect", sibling)
         self.api("save-translation", expected=400, folder=str(alias / "Redirect" / "Nested"), **TRANSLATION)
         self.assertEqual(list(sibling.iterdir()), [])
         self.drive.rename(self.drive.with_name("Unplugged"))
@@ -212,7 +212,7 @@ class OutputStorage(unittest.TestCase):
         self.assertFalse(missing.exists())
         self.assertEqual(marker.read_text(), "unrelated file")
 
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root bypasses write permissions")
+    @unittest.skipIf(fixtures.WINDOWS or os.geteuid() == 0, "requires unprivileged POSIX directory modes")
     def test_read_only_folder_rejected(self):
         self.drive.chmod(0o555)
         self.addCleanup(self.drive.chmod, 0o700)

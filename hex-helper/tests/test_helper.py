@@ -713,7 +713,7 @@ class Suite(unittest.TestCase):
         for _ in range(2):
             sp.run(["bash",str(ROOT/"install.sh")],check=True,env=self.env,stdout=sp.DEVNULL)
         app=self.root/".local/bin/hex-helper"
-        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.12.16")
+        self.assertEqual(sp.check_output([str(app),"--version"],env=self.env,text=True).strip(),"0.12.17")
         current=self.root/"data/jarvis/hex-helper/current"
         self.assertIn(str(app),(current/"Hex-Helper-MCP.md").read_text())
         self.assertEqual(json.loads((current/"opencode-v2.json").read_text())["mcp"]["servers"]["hex-helper"]["command"],[str(app),"mcp"])
@@ -816,8 +816,9 @@ if 'install' in args and (home/'pip-fail').exists():sys.exit(1)
         self.assertIn("Mikrofon denemesi",Path(item["session"]["path"]).read_text())
 
     def test_gui_launcher_uses_private_file_and_no_auto_record(self):
+        # Publish the full argument list atomically before the test reads it.
         fake=self.root/"brave-browser"
-        fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/args"\n')
+        fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/args.tmp" && mv "$HOME/args.tmp" "$HOME/args"\n')
         fake.chmod(0o700)
         self.cli_run("gui")
         for _ in range(50):
@@ -835,7 +836,7 @@ if 'install' in args and (home/'pip-fail').exists():sys.exit(1)
 
     def test_flatpak_gui_uses_private_profile(self):
         fake=self.root/"flatpak"
-        fake.write_text('#!/bin/sh\nif [ "$1" = info ]; then [ "$2" = com.brave.Browser ]; exit $?; fi\nprintf "%s\\n" "$@" > "$HOME/flatpak-args"\n')
+        fake.write_text('#!/bin/sh\nif [ "$1" = info ]; then [ "$2" = com.brave.Browser ]; exit $?; fi\nprintf "%s\\n" "$@" > "$HOME/flatpak-args.tmp" && mv "$HOME/flatpak-args.tmp" "$HOME/flatpak-args"\n')
         fake.chmod(0o700)
         self.env["HEX_HELPER_BROWSER"]="flatpak"
         self.cli_run("gui")
@@ -1247,7 +1248,7 @@ with wave.open(sys.argv[2]) as w:
         pcm=base64.b64encode(b"\x20\x10"*3200).decode()
         hello,bad,small,voice,done=self.native(dict(op="hello"),dict(op="list"),dict(op="pcm",data="AQ=="),
             dict(op="pcm",data=pcm),dict(op="close"))
-        self.assertEqual(hello["version"],"0.12.16")
+        self.assertEqual(hello["version"],"0.12.17")
         self.assertNotIn("token",hello)
         self.assertIn("error",bad)
         self.assertIn("error",small)

@@ -549,22 +549,36 @@ function memoryDialog(){
  box.append(results);query.onkeydown=e=>{if(e.key==="Enter")search()};query.focus()
 }
 
+// Use the host launch command, even when viewing from another OS. The
+// installed launcher stays stable across upgrades and Flatpak needs its ID.
+function desktopCommand(op){
+ const launch=setup.opencode1?.mcp?.["hex-helper"]?.command;
+ const windows=setup.gpu?.platform==="windows";
+ const args=Array.isArray(launch)&&launch.length>1&&launch.at(-1)==="mcp"
+   ?launch.slice(0,-1):["hex-helper"];
+ const quote=arg=>"'"+arg.replaceAll("'",windows?"''":"'\\''")+"'";
+ return (windows?"& ":"")+args.map(quote).join(" ")+" "+op
+}
 function shortcutList(){
  const box=dialog(tr("Shortcuts","Kısayollar"));
+ const platform=setup.gpu?.platform;
  box.append(el("p",tr("In the main window, outside text fields","Ana pencerede, metin alanlarının dışında")));
  for(const [key,name] of [
-  ["Alt + C",tr("Captions","Altyazı")],["Alt + P",tr("Pause or resume","Duraklat veya sürdür")],
-  ["Alt + M",tr("Bookmark","İşaretle")],["Alt + R",tr("Last moments","Son bölüm")],
-  ["Alt + G",tr("Focus mode","Odak modu")],["Alt + S",tr("Stop and save","Bitir ve kaydet")]
+  ["C",tr("Captions","Altyazı")],["P",tr("Pause or resume","Duraklat veya sürdür")],
+  ["M",tr("Bookmark","İşaretle")],["R",tr("Last moments","Son bölüm")],
+  ["G",tr("Focus mode","Odak modu")],["S",tr("Stop and save","Bitir ve kaydet")]
  ]){
   const line=el("div",null,"shortcut");
-  line.append(el("span",name),el("kbd",key));box.append(line)
+  line.append(el("span",name),el("kbd",(platform==="macos"?"Option":"Alt")+" + "+key));box.append(line)
  }
- box.append(el("hr"),el("p",tr("To use from other apps, assign these commands in COSMIC keyboard settings. Existing bindings stay intact.",
-  "Başka uygulamalardan kullanmak için bu komutları COSMIC klavye ayarlarına ata. Mevcut kısayolların korunur.")));
+ const hint=platform==="windows"
+  ?tr("Copy a command to run in PowerShell on this PC.","Bu bilgisayarda PowerShell ile çalıştırmak için bir komut kopyala.")
+  :platform==="macos"
+   ?tr("Copy a command for Terminal or Run Shell Script in Shortcuts.","Terminal veya Kestirmeler’deki Kabuk Betiğini Çalıştır için bir komut kopyala.")
+   :tr("Copy a command for your terminal or keyboard shortcut settings.","Terminal veya klavye kısayolu ayarları için bir komut kopyala.");
+ box.append(el("hr"),el("p",hint));
  for(const op of ["toggle","mark","pause","resume","stop","excerpt 30 --save","clip 30"]){
-    const command='"'+setup.home+'/.local/bin/hex-helper" '+op;
-    button(box,op+"  ⧉",()=>clipboard(command),"outline")
+    button(box,op+"  ⧉",()=>clipboard(desktopCommand(op)),"outline")
  }
 }
 function studioKeys(ev){

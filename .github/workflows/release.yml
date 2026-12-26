@@ -2,180 +2,186 @@ name: Cross-platform release
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, 'cross-platform-*', release-0.12.17]
     paths:
       - 'hex-helper/**'
-      - '.github/workflows/release.yml'
+      - 'install.sh'
+      - 'install-mac.sh'
+      - 'scripts/**'
+      - '.github/workflows/**'
 permissions:
   contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  published:
+  version:
     runs-on: ubuntu-24.04
     outputs:
-      reuse: ${{ steps.check.outputs.reuse }}
-      version: ${{ steps.check.outputs.version }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Match both published tags to the exact application tree
-        id: check
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version=$(awk -F'"' '/^version = /{print $2; exit}' hex-helper/Cargo.toml)
-          test -n "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          tree=$(git rev-parse HEAD:hex-helper)
-          for tag in "v$version" "v$version-macos"; do
-            [[ $(git rev-parse --verify --quiet "refs/tags/$tag:hex-helper") == "$tree" ]] || exit 0
-          done
-          assets() {
-            gh release view "$1" --json isDraft,assets --jq 'select(.isDraft == false) | .assets[].name'
-          }
-          linux=$(assets "v$version") || exit 0
-          mac=$(assets "v$version-macos") || exit 0
-          dmg="Hex-Helper-$version-arm64.dmg"
-          grep -Fxq Hex-Helper-Linux-x86_64.tar.gz <<< "$linux" || exit 0
-          grep -Fxq SHA256SUMS <<< "$linux" || exit 0
-          grep -Fxq "$dmg" <<< "$mac" || exit 0
-          grep -Fxq "$dmg.sha256" <<< "$mac" || exit 0
-          echo "reuse=true" >> "$GITHUB_OUTPUT"
-  package:
-    needs: published
-    env:
-      VERSION: ${{ needs.published.outputs.version }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-24.04
-            platform: Linux-x86_64
-          - os: macos-15
-            platform: macOS-AppleSilicon
-          - os: windows-2022
-            platform: Windows-x64
-    runs-on: ${{ matrix.os }}
+      number: ${{ steps.version.outputs.number }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify the pinned one-line installer manifest
-        if: runner.os == 'Linux'
-        run: python3 scripts/pin-installers.py --check
-      - name: Install Linux GPU build dependencies
-        if: runner.os == 'Linux' && needs.published.outputs.reuse != 'true'
-        run: sudo apt-get update && sudo apt-get install -y cmake glslc libvulkan-dev spirv-headers ffmpeg
-      - name: Verify native Apple Silicon runner
-        if: runner.os == 'macOS'
-        run: test "$(uname -m)" = arm64
-      - name: Build and unit-test Rust engine
-        working-directory: hex-helper
-        run: cargo test --release --locked
-      - name: Verify workspace UI logic
-        if: runner.os == 'Linux'
-        working-directory: hex-helper
+      - run: python3 scripts/pin-installers.py --check
+      - id: version
+        run: echo "number=$(python3 scripts/check-platform-versions.py)" >> "$GITHUB_OUTPUT"
+  linux:
+    needs: version
+    uses: ./.github/workflows/linux-release.yml
+    with:
+      version: ${{ needs.version.outputs.number }}
+  mac:
+    needs: version
+    uses: ./.github/workflows/apple-silicon.yml
+    with:
+      version: ${{ needs.version.outputs.number }}
+  decoder:
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: windows-decoder
+          key: windows-ffmpeg-ubuntu24-${{ hashFiles('hex-helper/build-windows-ffmpeg.sh') }}
+      - name: Cross-compile the offline Windows FFmpeg decoder
+        if: steps.cache.outputs.cache-hit != 'true'
         run: |
-          node tests/ui.test.cjs
-          node tests/storage.test.cjs
-          cargo build --release --locked
-          HEX_TEST_BIN="$PWD/target/release/hex-helper" python3 tests/test_model_storage.py -v
-          HEX_TEST_BIN="$PWD/target/release/hex-helper" python3 tests/test_output_storage.py -v
-      - name: Check existing Linux release
-        if: runner.os == 'Linux' && needs.published.outputs.reuse == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          archive=Hex-Helper-Linux-x86_64.tar.gz
-          gh release download "v$VERSION" -p "$archive" -p Hex-Helper-Linux-x86_64.flatpak -p SHA256SUMS
-          unset GH_TOKEN
-          test -s "$archive"
-          for file in Hex-Helper-Linux-x86_64.*; do
-            awk -v file="$file" '$2 == file {print $1 "  " file}' SHA256SUMS | sha256sum --strict -c -
-          done
-          tar -xzf "$archive" -C "$RUNNER_TEMP"
-          test "$("$RUNNER_TEMP/Hex-Helper-Linux-x86_64/hex-helper" --version)" = "$VERSION"
-      - name: Package Linux
-        if: runner.os == 'Linux' && needs.published.outputs.reuse != 'true'
-        run: |
-          cd hex-helper
-          bash build-portable.sh
-          target/Hex-Helper-Linux-x86_64/hex-helper --version
-          tar -czf ../Hex-Helper-Linux-x86_64.tar.gz -C target Hex-Helper-Linux-x86_64
-      - name: Build and verify Flatpak preview
-        if: runner.os == 'Linux' && needs.published.outputs.reuse != 'true'
-        continue-on-error: true
-        run: |
-          sudo apt-get install -y flatpak flatpak-builder pulseaudio-utils
-          # Enable distro source packages for a minimal FFmpeg fallback.
-          sudo sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
           sudo apt-get update
-          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
-          flatpak install --user -y flathub org.gnome.Platform//49 org.gnome.Sdk//49
-          bash hex-helper/flatpak/build.sh
-      - name: Check existing Apple Silicon release
-        if: runner.os == 'macOS' && needs.published.outputs.reuse == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          dmg="Hex-Helper-$VERSION-arm64.dmg"
-          gh release download "v$VERSION-macos" -p "$dmg" -p "$dmg.sha256"
-          unset GH_TOKEN
-          awk -v file="$dmg" '$2 == file {print $1 "  " file}' "$dmg.sha256" | shasum -a 256 -c -
-          mount=$(mktemp -d)
-          hdiutil attach -nobrowse -readonly -mountpoint "$mount" "$dmg" >/dev/null
-          trap 'hdiutil detach "$mount" >/dev/null' EXIT
-          bash hex-helper/macos/verify-app.sh "$mount/Hex Helper.app" "$VERSION"
-          ditto -c -k --sequesterRsrc --keepParent "$mount/Hex Helper.app" Hex-Helper-macOS-AppleSilicon.zip
-      - name: Build native macOS app
-        id: mac
-        if: runner.os == 'macOS' && needs.published.outputs.reuse != 'true'
-        run: HEX_INSTALL_DIRECT=1 bash hex-helper/macos/build-app.sh
-      - name: Package native macOS app
-        if: runner.os == 'macOS' && needs.published.outputs.reuse != 'true'
-        env:
-          STAGE: ${{ steps.mac.outputs.stage }}
-        run: ditto -c -k --sequesterRsrc --keepParent "$STAGE/Hex Helper.app" Hex-Helper-macOS-AppleSilicon.zip
-      - name: Package Windows
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          cd hex-helper
-          ./build-portable.ps1
-          ./target/Hex-Helper-Windows/hex-helper.exe --version
-          Compress-Archive -Path target/Hex-Helper-Windows -DestinationPath ../Hex-Helper-Windows-x64.zip
+          sudo apt-get install -y gcc-mingw-w64-x86-64
+          bash hex-helper/build-windows-ffmpeg.sh windows-decoder
       - uses: actions/upload-artifact@v4
         with:
-          name: Hex-Helper-${{ matrix.platform }}
-          path: Hex-Helper-${{ matrix.platform }}.*
+          name: windows-decoder
+          path: windows-decoder/
           if-no-files-found: error
+          retention-days: 1
+  windows:
+    needs: [version, decoder]
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ needs.version.outputs.number }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-decoder
+          path: windows-decoder
+      - name: Run native engine and storage tests
+        working-directory: hex-helper
+        shell: pwsh
+        run: |
+          cargo test --release --locked
+          if ($LASTEXITCODE) {throw 'Rust tests failed'}
+          cargo build --release --locked
+          if ($LASTEXITCODE) {throw 'Rust build failed'}
+          $env:HEX_TEST_BIN = "$PWD\target\release\hex-helper.exe"
+          python tests/test_model_storage.py -v
+          if ($LASTEXITCODE) {throw 'Model storage failed'}
+          python tests/test_output_storage.py -v
+          if ($LASTEXITCODE) {throw 'Output storage failed'}
+          node --test tests/platform.test.cjs tests/storage.test.cjs
+      - name: Package native recording, local speech and media import
+        shell: pwsh
+        run: |
+          & ./hex-helper/build-portable.ps1 -FFmpegDir "$env:GITHUB_WORKSPACE\windows-decoder"
+          Set-Location $env:GITHUB_WORKSPACE
+          Compress-Archive -Path hex-helper/target/Hex-Helper-Windows -DestinationPath Hex-Helper-Windows-x64.zip
+          Expand-Archive -LiteralPath Hex-Helper-Windows-x64.zip -DestinationPath "$env:RUNNER_TEMP\Hex package"
+          python scripts/test-windows-package.py "$env:RUNNER_TEMP\Hex package\Hex-Helper-Windows" $env:VERSION
+      - name: Test the per-user Windows installer on both PowerShell editions
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -NonInteractive -File ./scripts/test-install-windows.ps1
+          if ($LASTEXITCODE) { throw 'Windows PowerShell installer tests failed' }
+          pwsh -NoProfile -NonInteractive -File ./scripts/test-install-windows.ps1
+          if ($LASTEXITCODE) { throw 'PowerShell installer tests failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hex-Helper-Windows-x64
+          path: Hex-Helper-Windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+  bundle:
+    needs: [version, linux, mac, windows]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Hex-Helper-*
+          path: packages
+          merge-multiple: true
+      - name: Assemble verified downloads for one version
+        run: |
+          set -euo pipefail
+          python3 scripts/prepare-installers.py "$VERSION" packages
+          git archive --format=zip --prefix=Hex-Helper/ HEAD > "packages/Hex-Helper-$VERSION-Source.zip"
+          mkdir -p Hex-Helper
+          cp packages/install-{mac.sh,windows.ps1} Hex-Helper/
+          zip -q "packages/Hex-Helper-$VERSION-Source.zip" Hex-Helper/install-{mac.sh,windows.ps1}
+          unzip -p "packages/Hex-Helper-$VERSION-Source.zip" Hex-Helper/install-mac.sh | cmp - packages/install-mac.sh
+          unzip -p "packages/Hex-Helper-$VERSION-Source.zip" Hex-Helper/install-windows.ps1 | cmp - packages/install-windows.ps1
+          cd packages
+          sha256sum --strict -c "Hex-Helper-$VERSION-arm64.dmg.sha256"
+          sha256sum Hex-Helper-* install-mac.sh install-windows.ps1 > SHA256SUMS
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ env.VERSION }}
+          path: packages/*
+          if-no-files-found: error
+          compression-level: 0
+  install-mac:
+    needs: [version, bundle]
+    uses: ./.github/workflows/test-mac-install.yml
+    with:
+      version: ${{ needs.version.outputs.number }}
   release:
-    needs: [published, package]
-    if: needs.published.outputs.reuse != 'true'
+    needs: [version, bundle, install-mac]
+    if: >-
+      github.repository == 'Tihulu/Hex-Helper' &&
+      (github.ref == 'refs/heads/main' ||
+       (github.ref == 'refs/heads/release-0.12.17' && needs.version.outputs.number == '0.12.17'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.number }}
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
+          name: desktop-${{ env.VERSION }}
           path: packages
-          merge-multiple: true
-      - name: Publish preview release after all native builds pass
+      - name: Publish all desktop packages together after every required test passes
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' hex-helper/Cargo.toml | head -n1)"
-          git archive --format=zip --prefix=Hex-Helper/ HEAD > "packages/Hex-Helper-${version}-Source.zip"
-          cp install.sh "packages/Hex-Helper-${version}-install.sh"
-          (cd packages && sha256sum Hex-Helper-* > SHA256SUMS)
-          if gh release view "v$version" >/dev/null 2>&1; then
-            echo "Version already released; artifacts retained for inspection."
-          else
-            gh release create "v$version" --target "$GITHUB_SHA" --prerelease --title "Hex Helper $version" --notes "Native build previews. Includes the verified version-pinned Linux source installer. See the README for research-driven visual creation and other changes. A Flatpak bundle is included if its runtime smoke checks pass. macOS is ad-hoc signed, not notarized. See the portable guide for FFmpeg and optional model runtime requirements." packages/*
+          cd packages
+          sha256sum --strict -c SHA256SUMS
+          for file in Hex-Helper-Windows-x64.zip Hex-Helper-Linux-x86_64.tar.gz "Hex-Helper-$VERSION-arm64.dmg" "Hex-Helper-$VERSION-Source.zip" "Hex-Helper-$VERSION-install.sh" install-mac.sh install-windows.ps1; do
+            test -s "$file"
+          done
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Keeping the existing release intact."
+            exit 0
           fi
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --prerelease \
+            --title "Hex Helper $VERSION · Windows, Linux and Apple Silicon" \
+            --notes "Windows x64 with WASAPI input and loopback, Linux x86_64 and Apple Silicon. The Windows ZIP is unsigned. The macOS DMG is ad-hoc signed and not notarized. See the portable guide for optional GPU dependencies." \
+            Hex-Helper-* install-mac.sh install-windows.ps1 SHA256SUMS

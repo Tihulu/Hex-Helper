@@ -124,6 +124,10 @@ pub fn run() -> PathBuf {
     base.join(if env::var_os("FLATPAK_ID").is_some() {"hex-helper-flatpak-run"} else {"hex-helper-run"})
 }
 pub fn expand(name: &str) -> PathBuf {
+    #[cfg(windows)]
+    if let Some(t) = name.strip_prefix("~\\") {
+        return home().join(t);
+    }
     if name == "~" {
         home()
     } else if let Some(t) = name.strip_prefix("~/") {
@@ -178,6 +182,14 @@ pub fn atomic(p: &Path, b: &[u8]) -> Result<()> {
     }
     Ok(r?)
 }
+// A portable export can land on a drive shared with Windows. DOS device
+// names stay reserved even with a file extension or a second suffix.
+fn device_name(stem: &str) -> bool {
+    let first = stem.split('.').next().unwrap_or_default().trim_end().to_ascii_uppercase();
+    matches!(first.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || first.strip_prefix("COM").or_else(|| first.strip_prefix("LPT"))
+            .is_some_and(|s| matches!(s, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+}
 pub fn new_file(dir: &Path, stem: &str, fmt: &str) -> Result<(File, PathBuf)> {
     ensure!(
         matches!(
@@ -193,6 +205,8 @@ pub fn new_file(dir: &Path, stem: &str, fmt: &str) -> Result<(File, PathBuf)> {
     }
     if base.is_empty() {
         base = "Transcript".into()
+    } else if device_name(&base) {
+        base.insert(0, '_');
     }
     for n in 0..1000 {
         let suffix = if n == 0 {
@@ -215,11 +229,19 @@ pub fn new_file(dir: &Path, stem: &str, fmt: &str) -> Result<(File, PathBuf)> {
     bail!("Choose a different file name")
 }
 pub fn binary(path: PathBuf) -> PathBuf {
-    if cfg!(windows) && path.extension().is_none() {
-        path.with_extension("exe")
-    } else {
-        path
+    // Keep dotted executable names such as python3.12 intact.
+    if cfg!(windows) && !path.extension().is_some_and(|s| s.eq_ignore_ascii_case("exe")) {
+        let mut name = path.into_os_string();
+        name.push(".exe");
+        return PathBuf::from(name);
     }
+    path
+}
+#[test]
+fn executable_suffix_preserves_versions() {
+    let path = binary(PathBuf::from("python3.12"));
+    assert_eq!(path, Path::new(if cfg!(windows) { "python3.12.exe" } else { "python3.12" }));
+    assert_eq!(binary(PathBuf::from("Tool.EXE")), Path::new("Tool.EXE"));
 }
 // Finder, command-line launches and App Translocation can put the same
 // application at different locations. Never resolve a helper using cwd.
@@ -258,6 +280,20 @@ pub fn exe(name: &str) -> Option<PathBuf> {
     let mut dirs: Vec<_> = env::split_paths(&path)
         .filter(|p| p.is_absolute())
         .collect();
+    #[cfg(windows)]
+    {
+        if name == "ffmpeg" {
+            // Only the shipped offline decoder gets this lookup. Do not search
+            // the working directory, which may be an untrusted media folder.
+            if let Some(app) = env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)) {
+                dirs.insert(0, app.join("runtimes"));
+            }
+        }
+        if name.starts_with("python") {
+            // Windows Store aliases can launch an interactive installer when probed.
+            dirs.retain(|d| !d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("WindowsApps")));
+        }
+    }
     if cfg!(target_os = "macos") {
         if cfg!(target_arch = "aarch64") {
             dirs.insert(0, PathBuf::from("/opt/homebrew/bin"));
@@ -646,6 +682,25 @@ impl ChildGroup for Command {
         self.creation_flags(0x08000000 | 0x00000200)
     }
 }
+// Rust canonicalizes Windows paths to the extended namespace. Explorer
+// expects a normal drive or UNC path. Only change the spelling if the two
+// names resolve to the same target. Keep canonical paths in storage records.
+#[cfg(windows)]
+fn shell_target(value: &std::ffi::OsStr) -> std::ffi::OsString {
+    let Some(rest) = value.to_str().and_then(|s| s.strip_prefix(r"\\?\")) else {
+        return value.to_owned();
+    };
+    let path = if let Some(unc) = rest.strip_prefix(r"UNC\") {
+        PathBuf::from(format!(r"\\{unc}"))
+    } else {
+        PathBuf::from(rest)
+    };
+    if path.is_absolute() && path.canonicalize().is_ok_and(|p| p.as_os_str() == value) {
+        path.into_os_string()
+    } else {
+        value.to_owned()
+    }
+}
 pub fn open_default(value: impl AsRef<std::ffi::OsStr>) -> Result<()> {
     #[cfg(windows)]
     {
@@ -661,7 +716,8 @@ pub fn open_default(value: impl AsRef<std::ffi::OsStr>) -> Result<()> {
                 show: i32,
             ) -> isize;
         }
-        let wide: Vec<u16> = value.as_ref().encode_wide().chain([0]).collect();
+        let target = shell_target(value.as_ref());
+        let wide: Vec<u16> = target.encode_wide().chain([0]).collect();
         let null = std::ptr::null();
         // SAFETY: wide is NUL terminated and remains alive throughout the call.
         ensure!(
@@ -681,4 +737,35 @@ pub fn open_default(value: impl AsRef<std::ffi::OsStr>) -> Result<()> {
             .arg(value),
         )
     }
+}
+
+#[test]
+fn portable_export_names() -> Result<()> {
+    for ordinary in ["Conference", "COM10", "Treffen", "auxiliary", "Öğrenme"] {
+        assert!(!device_name(ordinary));
+    }
+    for reserved in ["CON", "nul", "PrN", "aux.txt", "com1", "LPT9 .notes", "COM¹"] {
+        assert!(device_name(reserved));
+    }
+    let dir = env::temp_dir().join(hex_id(16));
+    fs::create_dir(&dir)?;
+    let (file, path) = new_file(&dir, "aux.notes", "txt")?;
+    drop(file);
+    assert_eq!(path, dir.join("_aux.notes.txt"));
+    fs::remove_file(path)?;
+    fs::remove_dir(dir)?;
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn explorer_path_round_trip() -> Result<()> {
+    let canonical = env::temp_dir().canonicalize()?;
+    let explorer = PathBuf::from(shell_target(canonical.as_os_str()));
+    assert_eq!(explorer.canonicalize()?, canonical);
+    assert!(!explorer.as_os_str().to_string_lossy().starts_with(r"\\?\"));
+    assert_eq!(expand(r"~\Hex-Notlar"), home().join("Hex-Notlar"));
+    let url = std::ffi::OsStr::new("https://example.test/a?b=c");
+    assert_eq!(shell_target(url).as_os_str(), url);
+    Ok(())
 }

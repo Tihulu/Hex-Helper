@@ -14,7 +14,9 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-BINARY = Path(os.environ.get("HEX_TEST_BIN", ROOT / "target/debug/hex-helper")).resolve()
+WINDOWS = sys.platform == "win32"
+BINARY = Path(os.environ.get("HEX_TEST_BIN", ROOT / "target/debug" /
+                             ("hex-helper.exe" if WINDOWS else "hex-helper"))).resolve()
 MARKER = ".hex-helper-models"
 # Valid headers for discovery. These fixtures never enter a model runtime.
 SPEECH = b"lmgg" + struct.pack("<13I", 51865, 1500, 384, 6, 4, 448, 384, 6, 4, 80, 1, 80, 201) + bytes(1 << 20)
@@ -30,7 +32,16 @@ def models(root, managed=False):
     return speech, chat
 
 
-@unittest.skipUnless(sys.platform in ("linux", "darwin"), "Linux and macOS storage layouts")
+def link_directory(link, target):
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as error:
+        if WINDOWS and getattr(error, "winerror", None) == 1314:
+            raise unittest.SkipTest("This Windows account cannot create symbolic links") from error
+        raise
+
+
+@unittest.skipUnless(sys.platform in ("linux", "darwin", "win32"), "Desktop storage layouts")
 class ModelStorage(unittest.TestCase):
     def setUp(self):
         profile = tempfile.TemporaryDirectory()
@@ -38,7 +49,7 @@ class ModelStorage(unittest.TestCase):
         self.home = Path(profile.name).resolve() / "Isolated home"
         self.home.mkdir()
         shm = Path("/dev/shm")
-        separate = (shm.is_dir() and os.access(shm, os.W_OK | os.X_OK)
+        separate = (not WINDOWS and shm.is_dir() and os.access(shm, os.W_OK | os.X_OK)
                     and shm.stat().st_dev != self.home.stat().st_dev
                     and shutil.disk_usage(shm).free > (16 << 20))
         volume = tempfile.TemporaryDirectory(dir=shm if separate else None)
@@ -49,12 +60,17 @@ class ModelStorage(unittest.TestCase):
         self.env = dict(PATH=os.environ["PATH"], HOME=str(self.home), HEX_HELPER_NO_LAUNCH="1",
                         HEX_HELPER_BINARY=str(BINARY), XDG_DATA_HOME=str(self.home / "data"),
                         XDG_CONFIG_HOME=str(self.home / ".config"), XDG_RUNTIME_DIR=str(self.home / "run"))
+        if WINDOWS:
+            # Windows uses the profile rather than XDG, including for the engine lock.
+            self.env.update(USERPROFILE=str(self.home), LOCALAPPDATA=str(self.home / "data"),
+                            APPDATA=str(self.home / "Roaming"), SYSTEMROOT=os.environ["SYSTEMROOT"],
+                            TEMP=str(self.home), TMP=str(self.home))
         self.start()
 
     def start(self):
         self.engine = subprocess.Popen([BINARY, "engine"], env=self.env, stdout=subprocess.DEVNULL)
         self.addCleanup(self.stop, self.engine)
-        info = self.home / "run/hex-helper-run/engine.json"
+        info = (self.data if WINDOWS else self.home / "run") / "hex-helper-run/engine.json"
         deadline = time.monotonic() + 10
         while not info.exists():
             self.assertIsNone(self.engine.poll(), "Engine exited before discovery")
@@ -91,7 +107,24 @@ class ModelStorage(unittest.TestCase):
     def inventory(self):
         speech = self.api("media")["media"]["models"]
         chat = self.api("model-market", action="scan", managedOnly=True)["items"]
-        return {Path(m["id"]).resolve() for m in speech}, {Path(m["path"]).resolve() for m in chat}
+        # Windows canonical paths may use \\?\ while the original paths do not.
+        def normalized(raw):
+            if WINDOWS and raw.startswith("\\\\?\\") and raw[5:7] == ":\\":
+                raw = raw[4:]
+            return Path(raw).resolve()
+        return {normalized(m["id"]) for m in speech}, {normalized(m["path"]) for m in chat}
+
+    @unittest.skipUnless(WINDOWS, "Windows drive selector")
+    def test_windows_drive_picker_and_unicode_path(self):
+        response = self.api("choose", kind="directory", path=str(self.drive))
+        self.assertTrue(response["fallback"])
+        self.assertIn(self.drive.anchor.upper(), response["drives"])
+        self.assertTrue(self.drive.samefile(response["path"]))
+        for root in response["drives"]:
+            self.assertRegex(root, r"^[A-Z]:\\$")
+        listing = self.api("browse", kind="directory", path=str(self.drive.parent))
+        self.assertTrue(any(item["name"] == self.drive.name and self.drive.samefile(item["path"])
+                            for item in listing["items"]))
 
     def copy(self):
         job = self.storage("copy")["copy"]
@@ -203,7 +236,7 @@ class ModelStorage(unittest.TestCase):
         self.assertTrue(self.storage()["writable"])
         self.assertEqual(self.copy()["copied"], 2)
 
-    @unittest.skipIf(hasattr(os, "geteuid") and os.geteuid() == 0, "root bypasses directory write permissions")
+    @unittest.skipIf(WINDOWS or os.geteuid() == 0, "requires unprivileged POSIX directory modes")
     def test_read_only_library(self):
         external = models(self.drive)
         models(self.data, managed=True)
@@ -222,7 +255,7 @@ class ModelStorage(unittest.TestCase):
         models(self.data, managed=True)
         other = self.home / "Unrelated"
         other.mkdir()
-        (self.drive / "models").symlink_to(other, target_is_directory=True)
+        link_directory(self.drive / "models", other)
         self.storage("set", path=str(self.drive))
         self.assertTrue(self.copy()["error"])
         self.assertEqual(list(other.iterdir()), [])

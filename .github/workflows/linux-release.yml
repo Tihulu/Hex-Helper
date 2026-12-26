@@ -1,18 +1,17 @@
-name: Linux external output storage
+name: Linux x86_64
 on:
-  push:
-    branches: [linux-0.12.16]
-    paths:
-      - 'install.sh'
-      - 'hex-helper/bootstrap.sh'
-      - '.github/workflows/linux-release.yml'
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
 permissions:
   contents: read
 concurrency:
-  group: hex-helper-linux-0.12.16
+  group: hex-helper-linux-${{ github.ref }}
   cancel-in-progress: true
 env:
-  VERSION: '0.12.16'
+  VERSION: ${{ inputs.version }}
 jobs:
   package:
     runs-on: ubuntu-24.04
@@ -38,6 +37,7 @@ jobs:
           cargo test --release --locked
           node tests/ui.test.cjs
           node tests/storage.test.cjs
+          node tests/platform.test.cjs
       - name: Install the pinned Linux source and test the installed desktop API
         run: |
           set -euo pipefail
@@ -51,6 +51,7 @@ jobs:
           cli="$HOME/.local/bin/hex-helper"
           test "$("$cli" --version)" = "$VERSION"
           "$cli" speech-inventory | python3 -c 'import json,sys; assert "models" in json.load(sys.stdin)'
+          HEX_TEST_BIN="$PWD/hex-helper/target/release/hex-helper" node hex-helper/tests/browser_link.test.cjs
           HEX_TEST_BIN="$cli" python3 hex-helper/tests/test_model_storage.py -v
           HEX_TEST_BIN="$cli" python3 hex-helper/tests/test_output_storage.py -v
       - name: Build and verify portable CPU and Vulkan runtimes
@@ -66,6 +67,19 @@ jobs:
           "$out/hex-helper" speech-inventory | python3 -c 'import json,sys; m=json.load(sys.stdin); assert m["whisperCPU"] and any(x["name"]=="ggml-tiny-q5_1.bin" for x in m["models"])'
           mkdir -p ../packages
           tar -czf ../packages/Hex-Helper-Linux-x86_64.tar.gz -C target Hex-Helper-Linux-x86_64
+      - name: Verify the offline installer and a repeat installation
+        run: |
+          set -euo pipefail
+          export HOME="$RUNNER_TEMP/Hex offline Örnek" HEX_HELPER_NO_LAUNCH=1
+          export XDG_DATA_HOME="$HOME/data" XDG_CONFIG_HOME="$HOME/config" XDG_RUNTIME_DIR="$HOME/run"
+          mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
+          cd hex-helper/target/Hex-Helper-Linux-x86_64
+          bash install.sh
+          "$HOME/.local/bin/hex-helper" speech-inventory | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["whisperCPU"] and any(m["name"]=="ggml-tiny-q5_1.bin" for m in v["models"])'
+          echo keep > "$XDG_DATA_HOME/jarvis/hex-helper/test-note"
+          bash install.sh
+          grep -Fxq keep "$XDG_DATA_HOME/jarvis/hex-helper/test-note"
+          test "$("$HOME/.local/bin/hex-helper" --version)" = "$VERSION"
       - name: Build and smoke-test optional Flatpak
         continue-on-error: true
         timeout-minutes: 25
@@ -79,42 +93,12 @@ jobs:
           bash hex-helper/flatpak/build.sh
           test -s Hex-Helper-Linux-x86_64.flatpak
           mv Hex-Helper-Linux-x86_64.flatpak packages/
-      - name: Archive source and checksums
+      - name: Include the verified Linux installer
         run: |
           set -euo pipefail
-          git archive --format=zip --prefix=Hex-Helper/ HEAD > "packages/Hex-Helper-${VERSION}-Source.zip"
           cp install.sh "packages/Hex-Helper-${VERSION}-install.sh"
-          (cd packages && sha256sum Hex-Helper-* > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: Hex-Helper-Linux-x86_64
           path: packages/*
           if-no-files-found: error
-  release:
-    needs: package
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Hex-Helper-Linux-x86_64
-          path: packages
-      - name: Publish Linux preview after the required checks pass
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          (cd packages && sha256sum --strict --check SHA256SUMS)
-          if gh release view "v$VERSION" >/dev/null 2>&1; then
-            echo "Release already exists. The checked artifacts are available in this run."
-            exit 0
-          fi
-          notes="Choose an output folder on an external drive in AI Market → Storage → Outputs. Save new transcripts, translations, reports and slides there while keeping models in their own location."
-          notes+=$'\n\n'"AI Market → Depolama → Çıktılar bölümünden harici diskte bir çıktı klasörü seçebilirsin. Model klasörünü değiştirmeden yeni transkriptleri, çevirileri, raporları ve sunumları buraya kaydedebilirsin."
-          notes+=$'\n\n'"Linux x86_64 preview with CPU and Vulkan Whisper runtimes in the portable archive. Includes the pinned Linux source installer and checksums."
-          if test -s packages/Hex-Helper-Linux-x86_64.flatpak; then
-            notes+=" Flatpak users should grant write access to their output folder. Flatpak kullanıyorsan çıktı klasörüne yazma izni ver."
-          fi
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --prerelease --title "Hex Helper $VERSION · Linux" --notes "$notes" packages/*

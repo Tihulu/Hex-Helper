@@ -514,7 +514,14 @@ fn main() -> Result<()> {
     }
     let empty = json!({});
     let (op, body) = match args.cmd.unwrap_or(Action::Gui) {
-        Action::Gui => return desktop::open(),
+        Action::Gui => {
+            // A portable ZIP can be opened beside an older installation. Avoid
+            // serving the previous UI or replacing an engine with active jobs.
+            if call("status", json!({})).is_ok_and(|s| s.s("version") != VERSION) {
+                prepare_upgrade(false)?;
+            }
+            return desktop::open();
+        }
         Action::AppIcon { path, large } => return desktop::write_icon(&path,large),
         #[cfg(target_os = "linux")]
         Action::DesktopEntry { launcher } => {print!("{}",desktop::entry(&launcher)?);return Ok(())},
