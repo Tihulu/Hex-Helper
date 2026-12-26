@@ -100,11 +100,16 @@ jobs:
         run: |
           Compress-Archive -Path hex-helper/target/Hex-Helper-Windows -DestinationPath Hex-Helper-Windows-x64.zip
           Expand-Archive -LiteralPath Hex-Helper-Windows-x64.zip -DestinationPath "$env:RUNNER_TEMP\Hex package"
+      - name: Stage the same pinned speech sample used on macOS
+        shell: pwsh
+        run: |
+          curl.exe -fsSL --retry 3 --max-time 90 -o "$env:RUNNER_TEMP\speech.wav" https://raw.githubusercontent.com/ggml-org/whisper.cpp/d1be6fde11ac6e0407606b4e42fe72d34add8037/samples/jfk.wav
+          if ($LASTEXITCODE) { throw 'Cannot download the speech test fixture' }
       - name: Verify the Windows package and offline transcription
         timeout-minutes: 5
         shell: pwsh
         run: |
-          python -u scripts/test-windows-package.py "$env:RUNNER_TEMP\Hex package\Hex-Helper-Windows" $env:VERSION
+          python -u scripts/test-windows-package.py "$env:RUNNER_TEMP\Hex package\Hex-Helper-Windows" $env:VERSION "$env:RUNNER_TEMP\speech.wav"
       - name: Test the per-user Windows installer on both PowerShell editions
         shell: pwsh
         run: |

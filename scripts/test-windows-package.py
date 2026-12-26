@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
 """Test the extracted ZIP outside the build tree. No physical audio access."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,9 @@ import wave
 
 base = Path(sys.argv[1]).resolve()
 version = sys.argv[2]
+speech = Path(sys.argv[3]).read_bytes()
+if hashlib.sha256(speech).hexdigest() != "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e":
+    raise ValueError("Unexpected speech test fixture")
 exe = base / "hex-helper.exe"
 tools = base / "runtimes"
 with tempfile.TemporaryDirectory() as tmp:
@@ -51,11 +55,15 @@ with tempfile.TemporaryDirectory() as tmp:
         "-of", home / "cpu", "-ojf")
     result = json.loads((home / "cpu.json").read_bytes())
     assert result["model"]["multilingual"] and isinstance(result["transcription"], list)
+    # Silence above verifies the exact PCM conversion but correctly produces
+    # "No speech detected" on import. Use spoken audio for a complete session.
+    wav = home / "Konuşma kaydı.wav"
+    wav.write_bytes(speech)
     print("Verified the CPU runtime. Checking that start returns JSON and closes its pipe.")
     # Keep the output pipe under test. On Windows check_output can wait forever
     # for EOF during timeout cleanup if a detached engine inherits the writer.
     start = sp.Popen([exe, "start", "--file", wav, "--compute", "cpu", "--speech", "media",
-                      "--language", "tr"], cwd=home, env=env, stdout=sp.PIPE, stdin=sp.DEVNULL)
+                      "--language", "en"], cwd=home, env=env, stdout=sp.PIPE, stdin=sp.DEVNULL)
     try:
         output, _ = start.communicate(timeout=50)
         assert start.returncode == 0 and isinstance(json.loads(output), dict)
