@@ -2,7 +2,7 @@ name: Cross-platform release
 on:
   workflow_dispatch:
   push:
-    branches: [main, 'cross-platform-*', release-0.12.17]
+    branches: [main, 'cross-platform-*']
     paths:
       - 'hex-helper/**'
       - 'install.sh'
@@ -164,10 +164,7 @@ jobs:
       version: ${{ needs.version.outputs.number }}
   release:
     needs: [version, bundle, install-mac]
-    if: >-
-      github.repository == 'Tihulu/Hex-Helper' &&
-      (github.ref == 'refs/heads/main' ||
-       (github.ref == 'refs/heads/release-0.12.17' && needs.version.outputs.number == '0.12.17'))
+    if: github.ref == 'refs/heads/main' && github.repository == 'Tihulu/Hex-Helper'
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -6,19 +6,19 @@ Transcribe a recording, caption a browser tab or follow a meeting live. Search t
 
 ## Cross-platform preview · 0.12.17
 
-This source tree targets three desktop platforms. The [build workflow](.github/workflows/release.yml) checks the engine and browser extension versions together and collects the three packages in one release. See [Releases](https://github.com/Tihulu/Hex-Helper/releases) for published downloads. The previous builds below remain available while the new packages are tested.
+[Download Hex Helper 0.12.17](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.17) for Windows, macOS or Linux. The three packages share one version and one [SHA-256 list](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.17/SHA256SUMS). [See the build and installation tests](https://github.com/Tihulu/Hex-Helper/actions/runs/51874580225).
 
 | Platform | Audio capture in 0.12.17 | Package |
 | --- | --- | --- |
-| Windows x64 | WASAPI microphone and playback loopback, optional DirectShow input | ZIP with a per-user PowerShell installer |
-| Apple Silicon, macOS 13.3+ | Microphone and ScreenCaptureKit system audio | Native application in a DMG |
-| Linux x86_64 | PipeWire or PulseAudio | Portable tar.gz and source installer, optional Flatpak |
+| Windows x64 | WASAPI microphone and playback loopback, optional DirectShow input | [ZIP](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.17/Hex-Helper-Windows-x64.zip) and [PowerShell installer](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.17/install-windows.ps1) |
+| Apple Silicon, macOS 13.3+ | Microphone and ScreenCaptureKit system audio | [Native app in a DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.17/Hex-Helper-0.12.17-arm64.dmg) |
+| Linux x86_64 | PipeWire or PulseAudio | [Portable archive](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.17/Hex-Helper-Linux-x86_64.tar.gz) and [source installer](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.17/Hex-Helper-0.12.17-install.sh) |
 
 The multilingual Whisper model runs locally. Save models and outputs to separate folders or use one drive. To carry a draft between computers, export the editable JSON project and open it on the other computer. Set model and output folders separately on each computer. The local journal, accounts and settings stay on the original device.
 
 ## Apple Silicon
 
-**Hex Helper 0.12.16** for M-series Macs running macOS 13.3 or later. The native app includes Whisper Tiny, Core ML, Metal, FFmpeg and **llama.cpp for local GGUF text models**. No Homebrew, Xcode or separate model server is required.
+**Hex Helper 0.12.17** for M-series Macs running macOS 13.3 or later. The native app includes Whisper Tiny, Core ML, Metal, FFmpeg and **llama.cpp for local GGUF text models**. No Homebrew, Xcode or separate model server is required.
 
 ### Install or update in one line
 
@@ -30,9 +30,9 @@ curl -fsSL https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-mac.
 
 The [installer](install-mac.sh) verifies the download and the new app before removing older Hex Helper copies and dated app backups you own in the two Applications folders. **Your recordings, settings and downloaded models stay in place.** New installs go to `~/Applications/Hex Helper.app`. A writable copy you own in `/Applications` is updated there.
 
-Prefer Finder? [Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.16-macos/Hex-Helper-0.12.16-arm64.dmg) and drag **Hex Helper** into **Applications**. Use the Terminal command for automatic cleanup. This preview is ad-hoc signed and has no Apple notarization.
+Prefer Finder? [Download the DMG](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.17/Hex-Helper-0.12.17-arm64.dmg) and drag **Hex Helper** into **Applications**. Use the Terminal command for automatic cleanup. This preview is ad-hoc signed and has no Apple notarization.
 
-[Mac guide](hex-helper/macos/README.md) · [Mac source](https://github.com/Tihulu/Hex-Helper/tree/mac-0.12.16) · [Release and SHA-256](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.16-macos) · [Upgrade tests](https://github.com/Tihulu/Hex-Helper/actions/runs/51673520655)
+[Mac guide](hex-helper/macos/README.md) · [Mac source](https://github.com/Tihulu/Hex-Helper/tree/v0.12.17) · [Release and SHA-256](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.17) · [Upgrade tests](https://github.com/Tihulu/Hex-Helper/actions/runs/51874580225)
 
 ### Floating captions
 
@@ -60,7 +60,7 @@ For community models, enter a public name or `owner/repository` and click **Sear
 
 ## Linux
 
-**0.12.16 · x86_64** · [Portable archive](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.16/Hex-Helper-Linux-x86_64.tar.gz) · [Flatpak](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.16/Hex-Helper-Linux-x86_64.flatpak) · [Flatpak setup](hex-helper/PORTABLE.md#standalone-flatpak-preview) · [Release and SHA-256](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.16) · [Linux tests](https://github.com/Tihulu/Hex-Helper/actions/runs/51671713325)
+**0.12.17 · x86_64** · [Portable archive](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.17/Hex-Helper-Linux-x86_64.tar.gz) · [Flatpak](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.17/Hex-Helper-Linux-x86_64.flatpak) · [Flatpak setup](hex-helper/PORTABLE.md#standalone-flatpak-preview) · [Release and SHA-256](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.17) · [Linux tests](https://github.com/Tihulu/Hex-Helper/actions/runs/51874580225)
 
 For a native install or update, save your work and stop recordings, captions and the LAN server. Run as your regular user.
 
@@ -74,11 +74,17 @@ The [Linux installer](install.sh) verifies the source manifest and builds in you
 
 ## Windows
 
-**0.12.17 source preview** · In the [release assets](https://github.com/Tihulu/Hex-Helper/releases), choose the matching `Hex-Helper-Windows-x64.zip` and `install-windows.ps1` when available. Run `.\install-windows.ps1 -ArchivePath .\Hex-Helper-Windows-x64.zip` in PowerShell to verify the archive and install for your account. The installer adds a Start menu shortcut and preserves your previous version. The portable ZIP works independently. Extract the entire folder and run `hex-helper.exe`. The interface opens in your browser.
+**0.12.17 · x64** · [Portable ZIP](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.17/Hex-Helper-Windows-x64.zip) · [Per-user installer](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.17/install-windows.ps1) · [Release and SHA-256](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.17)
+
+Save your work, quit Hex Helper and run this in PowerShell as your regular user.
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod 'https://raw.githubusercontent.com/Tihulu/Hex-Helper/main/install-windows.ps1')))
+```
+
+The installer checks the ZIP against the release SHA-256, adds a Start menu shortcut and keeps your previous version. To install offline, download both files and run `.\install-windows.ps1 -ArchivePath .\Hex-Helper-Windows-x64.zip` in their folder. For portable use, extract the full ZIP and run `hex-helper.exe`. The interface opens in your browser.
 
 Choose **Microphone**, **System audio** or both. Select the WASAPI output corresponding to your speakers or headphones. Loopback records every app routed to that device. The release build includes an offline FFmpeg decoder for file import and DirectShow. The Windows preview is unsigned. [Windows setup](hex-helper/PORTABLE.md#first-use)
-
-**Previous Windows build** · [0.12.16 CI archive](https://github.com/Tihulu/Hex-Helper/actions/runs/51673668971/artifacts/17804028478) requires GitHub sign-in and expires. Extract both ZIPs. This version uses FFmpeg with DirectShow on PATH for desktop recording and a loopback device such as Stereo Mix for system audio. [Older 0.12.6 release](https://github.com/Tihulu/Hex-Helper/releases/download/v0.12.6/Hex-Helper-Windows-x64.zip)
 
 ## External output folder
 
@@ -110,7 +116,7 @@ Stop sessions, transfers and any model server using the drive before ejecting it
 
 **Whisper** transcribes speech. A **GGUF chat model** can answer questions about the transcript and draft documents. You can start transcribing without downloading a chat model.
 
-On **Apple Silicon 0.12.16**, open **AI Market → Find models**.
+On **Apple Silicon 0.12.17**, open **AI Market → Find models**.
 
 | What you have | What to select |
 | --- | --- |
@@ -147,7 +153,7 @@ Local Whisper and the bundled Mac text server can run offline once the models ar
 
 ## Türkçe
 
-**0.12.17 kaynak önizlemesi** Windows x64, Apple Silicon Mac ve Linux x86_64 için hazırlanır. [Yayınlar](https://github.com/Tihulu/Hex-Helper/releases) sayfasında kullanacağın paketin sürümünü kontrol et. Windows’ta ZIP’in tamamını açıp `hex-helper.exe` dosyasını çalıştır. Sistem sesini almak için WASAPI listesinden kullandığın kulaklık veya hoparlörü seç. Bu çıkışa ses gönderen tüm uygulamalar kayda girer.
+**Hex Helper 0.12.17** sürümünü [Windows x64](#windows), [Apple Silicon Mac](#apple-silicon) veya [Linux x86_64](#linux) için yukarıdaki tek satırlık komutlarla kurabilirsin. [İndirme sayfasında](https://github.com/Tihulu/Hex-Helper/releases/tag/v0.12.17) tüm paketler ve SHA-256 değerleri var. Windows’ta kurmadan çalıştırmak için ZIP’in tamamını açıp `hex-helper.exe` dosyasını çalıştır. Sistem sesini almak için WASAPI listesinden kullandığın kulaklık veya hoparlörü seç. Bu çıkışa ses gönderen tüm uygulamalar kayda girer.
 
 ### Harici diske kaydetme
 
