@@ -4,8 +4,8 @@
 (
  set -euo pipefail
  umask 077
- revision=d476709e512cfb678f2b3d96bbca780b8a60ea03
- manifest_sha=15427ed864976380566020fb617f0b065bc43c0a16f29ff7ed7adffd735ab08f
+ revision=8e575d8511eb317630e06e6415471df258d4b5d6
+ manifest_sha=52d99385c5d33bf57769854db77add6b33dd92c2f2f009dc7436259500f4df17
  repo=Tihulu/Hex-Helper
  # A source archive carries the exact manifest. Prefer that local copy.
  local_root=
@@ -77,7 +77,7 @@ e48983dcc704ddf57dc65fc084acbd2df6f9e1c2838e522263a8a8bed77150ed  hex-helper/src
 34542e967c581634ef688d1e90dc59452cab53662a0aa918ae8541577b79eceb  hex-helper/src/illustrations.rs
 703530e14df6d50b78d3f17c432efc447b7e928d656d47df5ce288383014b7aa  hex-helper/src/lan.rs
 07c14000dbb519da8490cefa1a22c8328128e186f997aa7560a0a95114e83ed0  hex-helper/src/layout.rs
-d0a0631909dbb0d319cf3c8a77cdfa57871c8892b2f20e3fcb84434eb5e4b4ec  hex-helper/src/main.rs
+179665a3a5fcdb353e3ce8d4f5f8419c7e783fe8ed157d4d9827ce885974b175  hex-helper/src/main.rs
 1e86fc79c59edbc4db3c2a2e9f62483a8610ee8b29b5386eeb13adbacb077ee3  hex-helper/src/market.rs
 1165f0364f5889b002389f10102f120a2451d340c2f6ac0eb0be505c0090dd32  hex-helper/src/mcp.rs
 94e61518a26b5237a14659647b9eef68cc224a5646a4f1ff91316c043a5b981d  hex-helper/src/media.rs
