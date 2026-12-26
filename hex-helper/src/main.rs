@@ -294,6 +294,30 @@ fn call(op: &str, a: V) -> Result<V> {
         _ => bail!("Cannot reach Hex Helper engine"),
     }
 }
+#[cfg(windows)]
+fn isolate_launcher_pipes() -> Result<()> {
+    use std::os::windows::io::{AsRawHandle, RawHandle};
+    const FILE_TYPE_PIPE: u32 = 3;
+    const HANDLE_FLAG_INHERIT: u32 = 1;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetFileType(handle: RawHandle) -> u32;
+        fn SetHandleInformation(handle: RawHandle, mask: u32, flags: u32) -> i32;
+    }
+    // An inherited extra writer prevents a caller reading the CLI's JSON from
+    // seeing EOF until the background engine exits, even with logs redirected.
+    let (input, output, error) = (std::io::stdin(), std::io::stdout(), std::io::stderr());
+    for h in [input.as_raw_handle(), output.as_raw_handle(), error.as_raw_handle()] {
+        // SAFETY: these handles are borrowed for the duration of the calls.
+        // Unavailable standard streams are not pipes. No handle is closed.
+        if unsafe { GetFileType(h) } == FILE_TYPE_PIPE
+            && unsafe { SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0) } == 0
+        {
+            return Err(std::io::Error::last_os_error()).context("Cannot isolate CLI pipes");
+        }
+    }
+    Ok(())
+}
 fn launch(desktop: bool) -> Result<()> {
     if call("status", json!({})).is_ok() {
         return Ok(());
@@ -311,6 +335,8 @@ fn launch(desktop: bool) -> Result<()> {
     if desktop {
         c.arg("--desktop");
     }
+    #[cfg(windows)]
+    isolate_launcher_pipes()?;
     let mut child = detached(&mut c)
         .stdout(log.try_clone()?)
         .stderr(log)

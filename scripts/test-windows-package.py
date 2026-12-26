@@ -51,8 +51,15 @@ with tempfile.TemporaryDirectory() as tmp:
         "-of", home / "cpu", "-ojf")
     result = json.loads((home / "cpu.json").read_bytes())
     assert result["model"]["multilingual"] and isinstance(result["transcription"], list)
+    print("Verified the CPU runtime. Checking that start returns JSON and closes its pipe.")
+    # Keep the output pipe under test. On Windows check_output can wait forever
+    # for EOF during timeout cleanup if a detached engine inherits the writer.
+    start = sp.Popen([exe, "start", "--file", wav, "--compute", "cpu", "--speech", "media",
+                      "--language", "tr"], cwd=home, env=env, stdout=sp.PIPE, stdin=sp.DEVNULL)
     try:
-        cli("start", "--file", wav, "--compute", "cpu", "--speech", "media", "--language", "tr")
+        output, _ = start.communicate(timeout=50)
+        assert start.returncode == 0 and isinstance(json.loads(output), dict)
+        print("The start pipe closed. Waiting for the imported file to finish.")
         deadline = time.monotonic() + 90
         while True:
             status = cli("status")
@@ -64,6 +71,9 @@ with tempfile.TemporaryDirectory() as tmp:
         assert status["state"] == "done", status
         assert status["version"] == version
     finally:
+        if start.poll() is None:
+            start.kill()
+            start.wait(timeout=10)
         sp.run([exe, "shutdown"], env=env, cwd=home, timeout=15, stdout=sp.DEVNULL)
         for _ in range(50):
             if not (home / "Local/jarvis/hex-helper/hex-helper-run/engine.json").exists():

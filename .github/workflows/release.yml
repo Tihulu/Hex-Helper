@@ -90,14 +90,21 @@ jobs:
           python tests/test_output_storage.py -v
           if ($LASTEXITCODE) {throw 'Output storage failed'}
           node --test tests/platform.test.cjs tests/storage.test.cjs
-      - name: Package native recording, local speech and media import
+      - name: Build WASAPI, Whisper and offline file support
+        timeout-minutes: 12
         shell: pwsh
         run: |
           & ./hex-helper/build-portable.ps1 -FFmpegDir "$env:GITHUB_WORKSPACE\windows-decoder"
-          Set-Location $env:GITHUB_WORKSPACE
+      - name: Create the Windows ZIP and extract it to a path with spaces
+        shell: pwsh
+        run: |
           Compress-Archive -Path hex-helper/target/Hex-Helper-Windows -DestinationPath Hex-Helper-Windows-x64.zip
           Expand-Archive -LiteralPath Hex-Helper-Windows-x64.zip -DestinationPath "$env:RUNNER_TEMP\Hex package"
-          python scripts/test-windows-package.py "$env:RUNNER_TEMP\Hex package\Hex-Helper-Windows" $env:VERSION
+      - name: Verify the Windows package and offline transcription
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          python -u scripts/test-windows-package.py "$env:RUNNER_TEMP\Hex package\Hex-Helper-Windows" $env:VERSION
       - name: Test the per-user Windows installer on both PowerShell editions
         shell: pwsh
         run: |
